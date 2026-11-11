@@ -1,0 +1,29 @@
+{
+  "decisions": [
+    {
+      "id": "platform",
+      "title": "What should the app run on?",
+      "options": ["Native iPhone app", "Mobile-first web app", "Android alongside iPhone"],
+      "recommended": "Native iPhone app",
+      "answer": "Native iPhone app"
+    },
+    {
+      "id": "data-storage",
+      "title": "Where should a user's cycle data live?",
+      "options": ["On the device, with an optional account needed only for sharing", "Account required, data stored in the cloud"],
+      "recommended": "On the device, with an optional account needed only for sharing",
+      "answer": "On the device, with an optional account needed only for sharing"
+    },
+    {
+      "id": "fertile-window",
+      "title": "Should the app offer a fertile-window estimate?",
+      "options": ["Not offered in the first version", "Off by default, available as an opt-in"],
+      "recommended": "Not offered in the first version",
+      "answer": "Not offered in the first version"
+    }
+  ],
+  "blocking": null,
+  "context": {
+    "template": "none (greenfield project, no existing module to model on)"
+  }
+}

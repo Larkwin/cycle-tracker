@@ -1,0 +1,5 @@
+# Local tool output
+.playwright-mcp/
+.DS_Store
+
+# Do not ignore .kiro: the Kiroween rules require it in the repo.
