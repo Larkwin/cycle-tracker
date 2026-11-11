@@ -13,6 +13,8 @@ Three things set it apart from the large existing apps:
 - **Requirements:** [`.kiro/specs/we-want-to-build-an/requirements.md`](.kiro/specs/we-want-to-build-an/requirements.md)
 - **Decisions, research summary and workflow board:** https://claude.ai/artifact/959YsaejUnAe7f8szxNHQU (ask Ian for access). Add the workflows you want the app to support there.
 
+- **Research reports:** [`docs/research/`](docs/research/README.md)
+
 ## Hackathon constraints
 
 - Submission closes **4 December 2026, 2:00pm PT**. No extensions.
