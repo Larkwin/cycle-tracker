@@ -26,6 +26,7 @@ These three choices shape the rest of this document. The team decided them on 11
 |---|---|
 | Cycle | The span from the first day of one bleed to the day before the next. |
 | Bleed | The word this document uses for a period. In the app, the user chooses their own word during onboarding and can change it later. |
+| Full cycle | A completed cycle, from one bleed start to the next. A cycle shorter than 10 days or longer than 90 days, or one that overlaps a paused span, is kept in history but is not counted in predictions or insights. |
 | Log entry | Everything recorded for one calendar day. |
 | Tracker | One thing a user can record on a day, such as flow, pain, or mood. |
 | Prediction | The app's estimate of when the next bleed will start, shown as a date range. |
@@ -128,13 +129,14 @@ These three choices shape the rest of this document. The team decided them on 11
 #### Acceptance criteria
 
 1. THE app SHALL use gender-neutral wording in all built-in text, and SHALL NOT use "women", "female", "feminine", "ladies", or "girl" to describe the user or their body.
-2. THE app SHALL use the word the user chose during onboarding everywhere, including notifications and what Viewers see, and SHALL let the user change that word at any time in settings.
+2. THE app SHALL use the word the user chose during onboarding everywhere in the app and in what Viewers see, except in default reminder text (Requirement 10.3), and SHALL let the user change that word at any time in settings.
 3. THE app SHALL offer at least four colour themes, and the default theme SHALL NOT be pink.
 4. THE app SHALL NOT use flowers, hearts, or gendered figures as default iconography.
 5. THE app SHALL contain no pregnancy mode, no pregnancy articles, and no prompts to take a pregnancy test. The "More reasons" list in Requirement 4.5 SHALL be the only place the app mentions pregnancy.
 6. THE app SHALL work for users whose cycles are absent, suppressed, or irregular, including users on hormone therapy or contraception, without showing error or warning states for a lack of bleeds.
 7. WHEN no bleed has been logged for 90 days THEN the app SHALL offer once to pause predictions, and SHALL NOT repeat the offer if declined.
 8. WHEN the user dismisses or ignores the offer to pause predictions THEN the app SHALL treat the offer as declined and SHALL permanently suppress it.
+9. THE app SHALL include a Kiroween costume theme, and the hackathon build SHALL start in that theme. The user SHALL be able to switch to any other theme, and the costume theme SHALL meet Requirements 7.4, 10.3 and 11.5 to 11.7 like every other theme.
 
 ### Requirement 8: Sharing with chosen people
 
@@ -157,7 +159,7 @@ These three choices shape the rest of this document. The team decided them on 11
 13. THE app SHALL let two users share with each other, with each direction controlled separately.
 14. THE app SHALL show the user a list of everyone in their Circle and the categories each can see, reachable in no more than two taps from the home screen.
 15. WHEN the user chooses "stop all sharing" THEN the app SHALL remove access for every Viewer in one action.
-16. WHEN the user removes a person or switches off a category THEN the app SHALL NOT send that person any notice of the change.
+16. WHEN the user removes a person or switches off a category THEN the app SHALL NOT send that person any notice of the change, and a removed person's app SHALL show the same view as when nothing is shared with them.
 17. THE app SHALL bind each invite link to its intended recipient so that only that recipient can redeem it.
 
 ### Requirement 9: Privacy and control of data
@@ -172,10 +174,10 @@ These three choices shape the rest of this document. The team decided them on 11
 4. THE app SHALL let the user lock the app with a passcode, and with device biometrics where the device supports them.
 5. WHEN the app is locked THEN the app SHALL show no log data, predictions, or Circle details until unlocked.
 6. THE app SHALL let the user export all of their data as a CSV file and as a JSON file.
-7. WHEN the user chooses "delete everything" and confirms THEN the app SHALL erase all log data from the device, end all sharing, and erase every copy held for sharing, applying these three steps atomically so that either all take effect or none do.
+7. WHEN the user chooses "delete everything" and confirms THEN the app SHALL make all log data on the device unreadable immediately, whether or not the device is online, and SHALL then end all sharing and erase every copy held for sharing.
 8. THE delete confirmation SHALL state that the action cannot be undone.
 9. THE app SHALL present a privacy summary in plain language of no more than 200 words, reachable from settings and from onboarding, and the summary SHALL state that data cannot be recovered from a lost or replaced phone.
-10. IF "delete everything" fails to complete all three steps, THEN the app SHALL leave the data unchanged and SHALL retry the deletion.
+10. IF ending sharing or erasing the copies held for sharing cannot complete, for example because the device is offline, THEN the app SHALL retry until it completes, SHALL show no log data in the meantime, and SHALL tell the user that sharing has not yet ended.
 
 ### Requirement 10: Reminders
 
@@ -188,7 +190,7 @@ These three choices shape the rest of this document. The team decided them on 11
 3. THE default notification text SHALL be discreet and SHALL NOT include the words "period", "bleed", "cycle", or the user's replacement word.
 4. THE app SHALL let the user write their own text for each reminder.
 5. THE app SHALL let the user choose the time of day for each reminder, and how many days ahead the "expected soon" reminder fires, from one to five.
-6. WHILE predictions are paused THE app SHALL NOT send the "expected soon", daily log, or medication reminders.
+6. WHILE predictions are paused THE app SHALL NOT send the "expected soon" reminder, and SHALL keep sending the daily log and medication reminders the user has turned on.
 
 ### Requirement 11: Simple, fun, polished experience
 
