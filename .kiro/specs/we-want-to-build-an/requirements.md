@@ -50,6 +50,7 @@ These three choices shape the rest of this document. The team decided them on 11
 7. WHERE the user chooses to give a name or pronouns THE app SHALL store them as free text and SHALL use them only in the user's own interface and in what Viewers see.
 8. WHEN onboarding runs THEN the app SHALL offer the user a choice of word for a period (period, bleed, cycle, or a word they type), and SHALL let the user skip the choice.
 9. WHEN the user skips the choice of word THEN the app SHALL use "bleed" until the user chooses a word in settings.
+10. WHEN the user answers the last bleed start date and typical cycle length questions THEN the app SHALL show no prediction until the user logs a bleed within the app.
 
 ### Requirement 2: Logging a bleed
 
@@ -64,6 +65,7 @@ These three choices shape the rest of this document. The team decided them on 11
 5. THE app SHALL NOT let the user log a bleed day on a future date.
 6. WHEN the user changes any past bleed day THEN the app SHALL recalculate cycle history and the prediction immediately.
 7. WHEN the user logs a bleed day by mistake THEN the app SHALL offer an undo for at least five seconds.
+8. WHEN the user changes any past bleed day THEN the app SHALL update cycle history and the prediction together as one atomic change, so that the user never sees one updated before the other.
 
 ### Requirement 3: Daily trackers
 
@@ -114,7 +116,7 @@ These three choices shape the rest of this document. The team decided them on 11
 #### Acceptance criteria
 
 1. WHEN at least three full cycles are logged THEN the app SHALL show average cycle length, shortest and longest cycle, and average bleed length.
-2. WHEN a tracker has entries in at least three cycles THEN the app SHALL show where in the cycle that tracker's entries most often fall.
+2. WHEN a tracker has entries in at least three full cycles THEN the app SHALL show where in the cycle that tracker's entries most often fall.
 3. THE app SHALL word every insight as an observation about the user's own data and SHALL NOT compare the user to a "normal" range.
 4. THE app SHALL NOT give a diagnosis or name a medical condition.
 5. WHEN fewer than three full cycles are logged THEN the app SHALL show how many more cycles are needed before insights appear.
@@ -132,6 +134,7 @@ These three choices shape the rest of this document. The team decided them on 11
 5. THE app SHALL contain no pregnancy mode, no pregnancy articles, and no prompts to take a pregnancy test. The "More reasons" list in Requirement 4.5 SHALL be the only place the app mentions pregnancy.
 6. THE app SHALL work for users whose cycles are absent, suppressed, or irregular, including users on hormone therapy or contraception, without showing error or warning states for a lack of bleeds.
 7. WHEN no bleed has been logged for 90 days THEN the app SHALL offer once to pause predictions, and SHALL NOT repeat the offer if declined.
+8. WHEN the user dismisses or ignores the offer to pause predictions THEN the app SHALL treat the offer as declined and SHALL permanently suppress it.
 
 ### Requirement 8: Sharing with chosen people
 
@@ -155,6 +158,7 @@ These three choices shape the rest of this document. The team decided them on 11
 14. THE app SHALL show the user a list of everyone in their Circle and the categories each can see, reachable in no more than two taps from the home screen.
 15. WHEN the user chooses "stop all sharing" THEN the app SHALL remove access for every Viewer in one action.
 16. WHEN the user removes a person or switches off a category THEN the app SHALL NOT send that person any notice of the change.
+17. THE app SHALL bind each invite link to its intended recipient so that only that recipient can redeem it.
 
 ### Requirement 9: Privacy and control of data
 
@@ -168,9 +172,10 @@ These three choices shape the rest of this document. The team decided them on 11
 4. THE app SHALL let the user lock the app with a passcode, and with device biometrics where the device supports them.
 5. WHEN the app is locked THEN the app SHALL show no log data, predictions, or Circle details until unlocked.
 6. THE app SHALL let the user export all of their data as a CSV file and as a JSON file.
-7. WHEN the user chooses "delete everything" and confirms THEN the app SHALL erase all log data from the device, end all sharing, and erase every copy held for sharing.
+7. WHEN the user chooses "delete everything" and confirms THEN the app SHALL erase all log data from the device, end all sharing, and erase every copy held for sharing, applying these three steps atomically so that either all take effect or none do.
 8. THE delete confirmation SHALL state that the action cannot be undone.
 9. THE app SHALL present a privacy summary in plain language of no more than 200 words, reachable from settings and from onboarding, and the summary SHALL state that data cannot be recovered from a lost or replaced phone.
+10. IF "delete everything" fails to complete all three steps, THEN the app SHALL leave the data unchanged and SHALL retry the deletion.
 
 ### Requirement 10: Reminders
 
@@ -183,7 +188,7 @@ These three choices shape the rest of this document. The team decided them on 11
 3. THE default notification text SHALL be discreet and SHALL NOT include the words "period", "bleed", "cycle", or the user's replacement word.
 4. THE app SHALL let the user write their own text for each reminder.
 5. THE app SHALL let the user choose the time of day for each reminder, and how many days ahead the "expected soon" reminder fires, from one to five.
-6. WHILE predictions are paused THE app SHALL NOT send the "expected soon" reminder.
+6. WHILE predictions are paused THE app SHALL NOT send the "expected soon", daily log, or medication reminders.
 
 ### Requirement 11: Simple, fun, polished experience
 
@@ -192,7 +197,7 @@ These three choices shape the rest of this document. The team decided them on 11
 #### Acceptance criteria
 
 1. THE home screen SHALL show, without scrolling: the current cycle day, the next predicted bleed range, and the main log button.
-2. A returning user SHALL be able to log a bleed day in one tap and a full daily entry in under 15 seconds.
+2. A returning user SHALL be able to log a bleed day in one tap and a full daily entry in under 15 seconds, measured only over the time spent inside the entry flow and excluding navigation to reach it.
 3. THE app SHALL provide primary navigation of no more than four destinations: Today, Calendar, Insights, and Circle, with settings reachable from Today.
 4. WHEN the user completes a log THEN the app SHALL respond with a short animation of no more than 600 milliseconds.
 5. WHERE the device has reduced motion turned on THE app SHALL replace animations with instant state changes.
