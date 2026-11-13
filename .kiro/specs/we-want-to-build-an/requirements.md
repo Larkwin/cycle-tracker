@@ -49,9 +49,10 @@ These three choices shape the rest of this document. The team decided them on 11
 5. WHEN a user skips the cycle questions THEN the app SHALL start with no prediction and SHALL explain that predictions appear after the first logged bleed.
 6. THE app SHALL let the user begin tracking without creating an account or giving an email address.
 7. WHERE the user chooses to give a name or pronouns THE app SHALL store them as free text and SHALL use them only in the user's own interface and in what Viewers see.
-8. WHEN onboarding runs THEN the app SHALL offer the user a choice of word for a period (period, bleed, cycle, or a word they type), and SHALL let the user skip the choice.
+8. WHEN onboarding runs THEN the app SHALL offer the user a choice of word for a period (period, bleed, or a word they type), and SHALL let the user skip the choice.
 9. WHEN the user skips the choice of word THEN the app SHALL use "bleed" until the user chooses a word in settings.
 10. WHEN the user answers the last bleed start date and typical cycle length questions THEN the app SHALL show no prediction until the user logs a bleed within the app.
+11. IF the user types a word that the app's fixed labels already use, such as "cycle", THEN the app SHALL NOT accept it and SHALL say why.
 
 ### Requirement 2: Logging a bleed
 
@@ -77,7 +78,7 @@ These three choices shape the rest of this document. The team decided them on 11
 1. THE app SHALL provide these built-in trackers: flow, pain, mood, energy, sleep, discharge, sex drive, sexual activity, medication and hormones, and free-text notes.
 2. WHEN the user opens tracker settings THEN the app SHALL let them turn each built-in tracker on or off.
 3. WHEN a tracker is turned off THEN the app SHALL hide it from the log screen and insights, and SHALL keep any data already recorded for it.
-4. THE app SHALL let the user create custom trackers with a name, an icon, and one of three types: yes/no, scale of one to five, or pick-from-list.
+4. **Deferred to a later version, not in the first version:** THE app SHALL let the user create custom trackers with a name, an icon, and one of three types: yes/no, scale of one to five, or pick-from-list.
 5. THE sexual activity tracker SHALL record only whether activity happened and optional user-defined tags, and SHALL NOT ask about a partner's gender or about protection against pregnancy.
 6. THE medication and hormones tracker SHALL let the user add any item by name, including hormone therapy and contraception, and mark it as taken on a day.
 7. WHEN the user logs any tracker THEN the app SHALL save the value on tap, with no separate save step.
@@ -117,7 +118,7 @@ These three choices shape the rest of this document. The team decided them on 11
 #### Acceptance criteria
 
 1. WHEN at least three full cycles are logged THEN the app SHALL show average cycle length, shortest and longest cycle, and average bleed length.
-2. WHEN a tracker has entries in at least three full cycles THEN the app SHALL show where in the cycle that tracker's entries most often fall.
+2. **Deferred to a later version, not in the first version:** WHEN a tracker has entries in at least three full cycles THEN the app SHALL show where in the cycle that tracker's entries most often fall.
 3. THE app SHALL word every insight as an observation about the user's own data and SHALL NOT compare the user to a "normal" range.
 4. THE app SHALL NOT give a diagnosis or name a medical condition.
 5. WHEN fewer than three full cycles are logged THEN the app SHALL show how many more cycles are needed before insights appear.
@@ -153,7 +154,7 @@ These three choices shape the rest of this document. The team decided them on 11
 7. THE notes category SHALL share only notes the user has marked as shareable, one note at a time.
 8. THE app SHALL let the user preview exactly what a given person sees before and after sending an invite.
 9. WHEN the user removes a person or switches off a category THEN that person SHALL lose access to the affected data within one minute while online, and SHALL NOT keep a readable copy in the app.
-10. THE app SHALL NOT tell a Viewer which categories have been withheld from them, and withheld data, paused sharing, and days with nothing logged SHALL look identical to a Viewer.
+10. THE app SHALL NOT tell a Viewer which categories have been withheld from them, and withheld data and days with nothing logged SHALL look identical to a Viewer.
 11. A Viewer SHALL be able to read shared data only, and SHALL NOT be able to edit or add to another person's log.
 12. A Viewer SHALL be able to use the iPhone app only as a Viewer, without tracking a cycle of their own.
 13. THE app SHALL let two users share with each other, with each direction controlled separately.
@@ -161,6 +162,8 @@ These three choices shape the rest of this document. The team decided them on 11
 15. WHEN the user chooses "stop all sharing" THEN the app SHALL remove access for every Viewer in one action.
 16. WHEN the user removes a person or switches off a category THEN the app SHALL NOT send that person any notice of the change, and a removed person's app SHALL show the same view as when nothing is shared with them.
 17. THE app SHALL bind each invite link to its intended recipient so that only that recipient can redeem it.
+18. WHEN an invited person redeems an invite THEN the app SHALL show the user the name that person chose and a short check code, and SHALL share nothing with that person until the user approves.
+19. **Deferred to a later version, not in the first version:** WHERE the user has created a custom tracker THE app SHALL let the user share that tracker with each person separately, and it SHALL start switched off for every person.
 
 ### Requirement 9: Privacy and control of data
 
@@ -217,6 +220,7 @@ These three choices shape the rest of this document. The team decided them on 11
 1. THE app SHALL allow logging, viewing the calendar, viewing insights, and viewing predictions with no network connection.
 2. WHEN the device comes back online THEN the app SHALL update shared views with changes made while offline, without user action.
 3. WHILE offline THE app SHALL show a Viewer the last shared data they received, marked with the time it was last updated.
+4. WHEN a Viewer opens "Shared with me" with a connection THEN the app SHALL show a brief checking state on each card until it has checked for changes, and SHALL NOT present older data as current.
 
 ## Out of scope
 
@@ -237,3 +241,13 @@ These are left out of the first version and may be revisited later.
 - Editing the same data on two devices.
 - A protection field on the sexual activity tracker. The decision is deferred.
 - A summary export formatted for a doctor.
+- Showing the "last updated" time on every Viewer card in the same way, including a card with nothing to show.
+- A per-person pause for sharing. The first version uses the category switches and removal.
+- A stronger invite exchange that removes the offline-guess risk on the invite code (a PAKE such as SPAKE2+).
+- Predictions and insights for cycles longer than 90 days, for example around perimenopause and menopause or after a pregnancy.
+- Batching share uploads onto a fixed schedule, so that upload times reveal less about when the user logs.
+- Further protections against pressure to share: shares that lapse unless renewed, private reminders of who sees what, and extra confirmation before sharing sensitive categories. These need more discovery, including testing with a domestic-abuse organisation.
+- A review against the UK Children's Code before any public launch.
+- A decoy screen and scheduled auto-delete.
+- Custom trackers (Requirement 3.4), and sharing them per person (Requirement 8.19).
+- The insight that shows where in the cycle a tracker's entries most often fall (Requirement 6.2).

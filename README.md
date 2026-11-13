@@ -15,6 +15,7 @@ Three things set it apart from the large existing apps:
 
 - **Technical design:** [`.kiro/specs/we-want-to-build-an/design.md`](.kiro/specs/we-want-to-build-an/design.md)
 - **Design brief for mockups:** [`docs/design-brief.md`](docs/design-brief.md)
+- **Design handoff (direction C, "Dusk"):** [`docs/design-handoff.md`](docs/design-handoff.md)
 - **Research reports:** [`docs/research/`](docs/research/README.md)
 
 ## Hackathon constraints

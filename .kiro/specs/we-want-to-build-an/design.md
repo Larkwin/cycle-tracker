@@ -2,7 +2,7 @@
 
 ## Overview
 
-This document designs a native iPhone cycle tracker with on-device data, an optional anonymous account used only for sharing, and end-to-end encrypted sharing with a Circle of chosen people. It covers every requirement in `requirements.md`.
+This document designs a native iPhone cycle tracker with on-device data, an optional anonymous account used only for sharing, and end-to-end encrypted sharing with a Circle of chosen people. It covers every requirement in `requirements.md` except the three marked there as deferred to a later version (Req 3.4, 6.2 and 8.19).
 
 Decisions carried in from the requirements and `.spec-state.json`:
 
@@ -18,26 +18,25 @@ Design decisions and why:
 | Only raw day data is stored. Cycles, history, prediction and insights are derived, never persisted | History and prediction cannot disagree, because both come from one function call (Req 2.6, 2.8). |
 | Account identity is a device-generated key pair, with no email or password | Satisfies Req 1.6 and keeps the operator's knowledge minimal. Cost: a lost phone loses the account, which matches Req 9.9. |
 | Sharing uses per-recipient grants, each with its own random key | Revoking one person is deleting one grant. It needs no re-encryption of anyone else's data (Req 8.9). |
-| Every Viewer snapshot has all seven category slots, padded to a fixed size bucket | Withheld, paused and empty look identical to a Viewer (Req 8.10). |
+| Every Viewer snapshot has all seven category slots, padded to a fixed size bucket | Withheld and empty look identical to a Viewer (Req 8.10). |
 | Invites need a link and an out-of-band code | A forwarded or intercepted link is useless alone (Req 8.17). |
 | Delete erases the phone first, then ends sharing with an idempotent retry | A phone and a server cannot commit together. Erasing locally first means delete works offline, and the user never sees their data again after confirming (Req 9.7, 9.10). |
 | The Kiroween costume is one theme among the others, selected by default in the hackathon build | The Costume Contest entry needs the look to be visible, and the neutral themes stay one tap away (Req 7.9). |
+| The visual direction is "Dusk", with six neutral themes and fixed tracker, category and bleed colours | Chosen from the mockups on 13 November 2026. One colour per tracker means the same colour marks it in the daily entry, in Circle and in what a Viewer sees (Req 7.3, 11.7). Details are in "UI". |
 
 Assumptions I made where the requirements were silent. Each is flagged again where it applies:
 
 1. The fallback cycle length when no length is known is 28 days, labelled as an early estimate (Req 4.1).
 2. Cycle lengths outside 10 to 90 days are kept in history but excluded from prediction and insight statistics. This is data hygiene, not a judgement of "normal" (Req 6.3).
 3. Viewers see a rolling 90-day window of shared entries plus the current prediction.
-4. Custom trackers belong to no share category and are never shared.
-5. "Paused sharing" (Req 8.10) is a per-person pause that behaves as all categories off.
+4. Custom trackers are deferred to a later version (Req 3.4, 8.19). When they are built, they belong to no share category, and each one has its own switch per person, which starts off.
+5. There is no per-person pause in the first version. Sharing is controlled by the category switches and by removing a person.
 6. The "last bleed start date" given in onboarding is stored as a seed bleed day flagged `origin = onboarding`, and it never triggers a prediction by itself (Req 1.10).
 
 ### First-version build order
 
-The design covers every requirement. For the hackathon build, these parts come last and can slip past the deadline without breaking anything else:
+Custom trackers with their per-person sharing (Req 3.4, 8.19) and the tracker-position insight (Req 6.2) are deferred to a later version and are not built. For the hackathon build, this part comes last and can slip past the deadline without breaking anything else:
 
-- Custom trackers (Req 3.4).
-- The tracker-position insight (Req 6.2, Property 13).
 - Decoding of CSV exports. Encoding stays in.
 
 Three things to confirm with a short spike before task planning:
@@ -119,7 +118,7 @@ Key hierarchy, all held in the Keychain with `ThisDeviceOnly` accessibility:
 - Grant key: 256 random bits per (owner, viewer) grant. It is wrapped to the viewer's X25519 public key with HPKE and uploaded as an opaque blob.
 - Snapshot: the owner's `ViewerSnapshot` sealed with ChaChaPoly under the grant key. The associated data is `grantId || schemaVersion`. The plaintext is padded to the next 4 KiB bucket. A monotonic `seq` stops the service replaying older snapshots.
 
-What the operator can see: account public keys, the sharing graph (which accounts hold a grant from which), timestamps, bucketed blob sizes, and push tokens. It cannot see: any log data, names, pronouns, the chosen word, category settings, or the labels the owner gives people. Labels and category settings stay on the owner's device only. The sharing graph is an accepted leak and is stated in the privacy summary. Upload times are visible too, and they can hint at when the owner logs. Batching uploads onto a fixed schedule would reduce that and is left for a later version.
+What the operator can see: account public keys, the sharing graph (which accounts hold a grant from which), timestamps, bucketed blob sizes, and push tokens. It cannot see: any log data, names, pronouns, the chosen word, category settings, or the labels the owner gives people. Labels and category settings stay on the owner's device only. The sharing graph is an accepted leak and is stated in the privacy summary. Upload times are visible too, and they can hint at when the owner logs. Batching uploads onto a fixed schedule would reduce that and is left for a later version (see "Out of scope for the first version" in `requirements.md`).
 
 Known limit: cryptography cannot unshare what a Viewer has already read or copied. Revocation stops all future access and removes the Viewer app's copy. The privacy summary says this.
 
@@ -139,7 +138,7 @@ sequenceDiagram
   V->>S: redeem(token, viewerPubKey, mac, sealedName)
   S->>S: atomic: PENDING -> BOUND (one winner)
   S-->>O: silent push / poll shows BOUND
-  O->>O: verify mac with own k; show name + key fingerprint
+  O->>O: verify mac with own k; show name + check code
   O->>S: approve: HPKE-wrapped grant key, first empty snapshot
   S->>S: atomic: BOUND -> ACTIVE
 ```
@@ -149,9 +148,10 @@ How this meets the requirements:
 - Single use: `PENDING -> BOUND -> ACTIVE` is enforced by conditional writes. Only one redeem can win the move out of `PENDING`.
 - Expiry: invites older than 7 days cannot be redeemed or approved. Expired, used and unknown invites all return the same generic error, so the service is not an oracle.
 - Recipient binding: redeeming needs the link and the code. The owner's device checks the MAC, which only someone holding the code can produce. A wrong MAC makes the owner reject the bind, which returns the invite to `PENDING`. After three rejected binds the invite is dead.
-- Server man-in-the-middle: the service cannot substitute its own public key, because it cannot produce a valid MAC without the code. The owner also sees the Viewer's chosen display name and a short key fingerprint before approving.
+- Server man-in-the-middle: the service cannot substitute its own public key, because it cannot produce a valid MAC without the code. The owner also sees the Viewer's chosen display name and the check code before approving.
+- Approval: on the Circle screen the owner sees an approval card with the chosen name and the check code. The code is four digits taken from a hash of the Viewer's public key and the invite id. The recipient's app shows the same code, so the two people can compare. Nothing is shared before approval, because the grant key and the first snapshot are uploaded only on approve (Req 8.18). "Decline" on that card is `ownerRevokeInvite`: the invite dies at once, and the owner can add the person again with a new invite.
 - Display name: the recipient's chosen display name is sealed with ChaChaPoly under a second key derived from the same code and token, and sent with the redeem as `sealedName`. The owner's device opens it. The service never sees the name.
-- Residual risk: an operator who recorded a redeem could try to brute-force a 40-bit code offline. PBKDF2 at 600,000 iterations makes each guess slow. This is the weakest point in the design and is listed in the open questions. A PAKE such as SPAKE2+ would remove it.
+- Residual risk: an operator who recorded a redeem could try to brute-force a 40-bit code offline. PBKDF2 at 600,000 iterations makes each guess slow. This is the weakest point in the design. The team accepted it for the first version on 13 November 2026. A PAKE such as SPAKE2+ would remove it and is listed for later (see "Out of scope for the first version" in `requirements.md`).
 
 ### Revocation and offline Viewers (Req 8.9, 8.10, 8.15, 8.16, 12.3)
 
@@ -168,17 +168,17 @@ canRead(viewer, grant) =
 - Remove one person: set `grant.revoked`, then purge the blob asynchronously.
 - Stop all sharing: increment `ownerAccount.generation` in one conditional write. Every grant dies at once in O(1), whatever the Circle size.
 - Switch a category off: the owner re-seals the snapshot with that slot emptied and uploads it with a higher `seq`.
-- A read that fails `canRead` returns an empty result with no blob. The Viewer app shows this exactly as it shows a snapshot whose seven slots are empty, so inside the app revoked, withheld, paused and empty look the same. Someone inspecting their own phone's network traffic could tell a revoked grant from an empty snapshot. That limit is accepted.
+- A read that fails `canRead` returns an empty result with no blob. The Viewer app shows this exactly as it shows a snapshot whose slots are all empty, so inside the app revoked, withheld and empty look the same. Someone inspecting their own phone's network traffic could tell a revoked grant from an empty snapshot. That limit is accepted.
 
 The Viewer app must also delete its local copy. The one-minute target "while online" is met by three triggers:
 
-1. Foreground: poll every 15 seconds. When the device has a network path, the app never renders cached data before a sync completes. It shows a neutral waiting state and retries. Cached data is shown without a sync only when there is no network path (Req 12.3).
+1. Foreground: poll every 15 seconds. When the device has a network path, the app never renders cached data before a sync completes. It shows a neutral waiting state, "Checking for changes…", on each card and retries (Req 12.4). Cached data is shown without a sync only when there is no network path (Req 12.3).
 2. Background: a silent push with no alert text, plus a background refresh task. iOS may throttle these, so they are best effort.
 3. Offline: nothing can be learned, so the last snapshot stays visible with its last-synced time (Req 12.3). The next successful sync wipes it if access was revoked.
 
 When a sync returns the empty result, the app deletes the cached snapshot and the grant key. The connection stays in "Shared with me" under the owner's last known name and word, which the app keeps separately from the snapshot, and it shows the same empty card used for "nothing shared" (Req 8.16). The Viewer receives no explanation, and can remove the connection themselves. The owner's removal or toggle sends no notification of any kind (Req 8.16): the only push in this flow is a silent data-changed push with no content.
 
-"Last updated" on a Viewer screen is the time of the Viewer's last successful sync, not the owner's last edit. That value is identical whether data is withheld, paused or just not logged.
+"Last updated" on a Viewer screen is the time of the Viewer's last successful sync, not the owner's last edit. A sync that returns the empty result counts as successful, so the time keeps moving for a removed Viewer too. That value is identical whether data is withheld or just not logged. The mockup shows it on the empty card as well. That is not required in the first version (see "Out of scope for the first version" in `requirements.md`).
 
 ### Delete everything (Req 9.7, 9.8, 9.10)
 
@@ -273,16 +273,16 @@ enum OfferState { case neverShown, consumed }
 Presenting the offer sets `consumed` immediately. Accepting, dismissing and ignoring all leave it `consumed`, so it never repeats (Req 7.7, 7.8).
 
 ```swift
-func insights(from cycles: [Cycle], trackers: [TrackerID: [LocalDay: TrackerValue]]) -> InsightStats?
+func insights(from cycles: [Cycle]) -> InsightStats?
 // Shows average, shortest, longest cycle and average bleed length when valid full cycles >= 3.
 // remainingCyclesNeeded = max(0, 3 - validFullCycles)   (Req 6.5)
-// Tracker position: for trackers with entries in >= 3 full cycles, the most common cycle-day window (3 days wide).
 ```
 
-Insight text comes from templates that describe the user's own data ("Your entries for X most often fall on cycle days 2 to 4") and never compare to a norm or name a condition (Req 6.3, 6.4).
+Insight text comes from templates that describe the user's own data ("Your cycles ran 26 to 31 days") and never compare to a norm or name a condition (Req 6.3, 6.4).
 
 ```swift
 struct Lexicon { var periodWord: String? }        // nil -> "bleed"
+func isReserved(_ word: String) -> Bool   // true for a word the fixed labels already use, such as "cycle", in any letter case (Req 1.11)
 func render(_ copy: Copy, lexicon: Lexicon) -> String   // fills {bleed} everywhere (Req 1.8, 1.9, 7.2)
 
 func discreetReminderText(for kind: ReminderKind, userWord: String?) -> String
@@ -297,7 +297,7 @@ func planReminders(settings: ReminderSettings, state: CycleState,
 ```
 
 ```swift
-struct ShareGrantSettings: Equatable { var categories: Set<ShareCategory>; var paused: Bool }
+struct ShareGrantSettings: Equatable { var categories: Set<ShareCategory> }
 func project(state: CycleState, days: [LocalDay: DayEntry], owner: OwnerDisplay,
              grant: ShareGrantSettings, today: LocalDay) -> ViewerSnapshot
 ```
@@ -316,7 +316,7 @@ Category mapping (assumption 4 and the tracker-to-category choices):
 | Medication and hormones | items taken |
 | Notes | only notes with `shareable == true` (Req 8.7) |
 
-Data from a tracker that is switched off is not projected. Custom trackers are never projected.
+Data from a tracker that is switched off is not projected. Custom trackers are deferred, so nothing from them is projected.
 
 ```swift
 struct ViewerSnapshot: Codable, Equatable {
@@ -334,7 +334,7 @@ func step(_ s: InviteState, _ e: InviteEvent, now: Date, expiresAt: Date) -> Inv
 // events: redeem, ownerReject, ownerApprove(macValid), ownerRevokeInvite
 
 struct GrantLedger { func apply(_ op: GrantOp) -> GrantLedger; func canRead(viewer:, grant:) -> Bool }
-// ops: add, setCategories, pause, remove, stopAll, deleteAccount
+// ops: add, setCategories, remove, stopAll, deleteAccount
 
 struct ViewerCache { mutating func apply(_ e: SyncEvent); var visible: CachedSnapshot?; var lastSyncedAt: Date? }
 // events: syncOK(snapshot), syncEmpty, offline
@@ -367,19 +367,290 @@ protocol LogStore {
 
 - `LogViewModel.logToday()` rejects dates after today before any write (Req 2.5) and keeps an `UndoToken` for 6 seconds. Undo is a compensating write that restores the previous `DayEntry` (Req 2.7).
 - `AppLock`: passcode (PBKDF2 hash in Keychain) and optional `LocalAuthentication`. While locked, the view-model tree is torn down and a blank shield is shown. The app also shields the task-switcher snapshot (Req 9.4, 9.5).
-- `ExportCodec`: `encodeJSON`, `decodeJSON`, `encodeCSV`, `decodeCSV`, both versioned, covering days, trackers, custom definitions, medications, notes, pauses, settings and Circle labels (Req 9.6).
+- `ExportCodec`: `encodeJSON`, `decodeJSON`, `encodeCSV`, `decodeCSV`, both versioned, covering days, trackers, medications, notes, pauses, settings and Circle labels (Req 9.6).
 - `SyncClient` and `Outbox`: a persisted queue of "re-seal and upload snapshot for grant X" jobs, coalesced per grant. It flushes when `NWPathMonitor` reports a connection and on a background task, with no user action (Req 12.2).
 
 ### UI
 
-- Four tabs: Today, Calendar, Insights, Circle. Settings opens from Today (Req 11.3). The home screen shows cycle day, next range and the log button without scrolling at default Dynamic Type (Req 11.1).
+The visual direction is C, "Dusk". Ian and Diya agreed it on 13 November 2026 from the mockups. This section folds in [`docs/design-handoff.md`](../../../docs/design-handoff.md), which links the mockup canvas. The artboards are the ones whose titles start "Dusk ·", and each screen below names its artboard.
+
+The mockups are HTML and use made-up sample data (day 11 of a cycle, next bleed 27 to 29 November, past cycles of 26 and 28 days). Treat them as a visual and behavioural reference, not as code. Where a mockup and `requirements.md` disagree, the requirements win.
+
+#### Decisions from the design round
+
+| Decision | Detail |
+|---|---|
+| Direction | C, "Dusk", chosen over A (Orbit), B (Almanac) and D (Sticker). A was second choice. |
+| What Today leads with | The countdown to the next bleed ("16–18 days away"). Cycle day and the last bleed sit just below as chips, so Req 11.1 is still met without scrolling. |
+| Neutral themes | Six: Dusk (default), Lagoon, Moss, Saffron, Sky, Plum. All pass the contrast checks under "Accessibility". None is pink (Req 7.3). |
+| Colour coding | Each built-in tracker and each share category has its own fixed colour that does not change with the theme. The same colour marks a tracker in the daily entry, its category in Circle, and that category in what a Viewer sees. |
+| Bleed colour | One fixed colour, `#C2410C`, for logged and predicted bleed marks in every theme. |
+| Navigation | A floating, rounded tab bar with Today, Calendar, Insights and Circle. The selected tab is a filled pill in the theme accent. |
+| Kiroween costume | Deferred to a later design round. Req 7.9 still stands, so the costume theme still has to be designed before the hackathon build. |
+
+#### Rules that hold on every screen
+
+- Four tabs: Today, Calendar, Insights, Circle, in a floating tab bar. Settings opens from Today (Req 11.3). The home screen shows cycle day, next range and the log button without scrolling at default Dynamic Type (Req 11.1).
 - Onboarding is four screens: welcome with a privacy summary link, word choice, cycle questions with "I'm not sure", and optional name and pronouns. Every question can be skipped (Req 1.1 to 1.9).
 - Calendar marks use shape as well as colour: filled circle for logged bleed, dashed ring for predicted, small square for other entries (Req 5.2).
-- At least four themes, none pink by default, with a SF Symbols allow-list that excludes heart, flower and figure symbols (Req 7.3, 7.4).
-- A theme is one value: colours, type, corner and mark shapes, motion and optional sound. The Kiroween costume is one such theme and is selected by default in the hackathon build (Req 7.9). It changes the look inside the app only. It follows the same symbol allow-list, contrast, touch-target and Reduce Motion rules as the other themes, and it does not change the app icon, the app name or the default reminder text.
-- Light and dark follow the system. Animations are at most 0.6 s and become instant when Reduce Motion is on. Every tap gives haptic and visual feedback inside 100 ms because writes run off the main thread and the UI updates optimistically (Req 11.4 to 11.8).
-- The Circle list shows each person, their label and their enabled categories, and is two taps from Today (Req 8.14).
+- Six neutral themes, with Dusk as the default and none of them pink, plus the Kiroween costume. Icons come from a SF Symbols allow-list that excludes heart, flower and figure symbols (Req 7.3, 7.4).
+- A theme is one value: colours, type, corner and mark shapes, motion and optional sound. Tracker, category and bleed colours sit outside the theme and stay fixed. The Kiroween costume is one such theme and is selected by default in the hackathon build (Req 7.9). Its design is deferred to a later round and has to be done before the hackathon build. It changes the look inside the app only. It follows the same symbol allow-list, contrast, touch-target and Reduce Motion rules as the other themes, and it does not change the app icon, the app name or the default reminder text.
+- Light and dark follow the system; dark appearance is not designed yet. Animations are at most 0.6 s and become instant when Reduce Motion is on. Every tap gives haptic and visual feedback inside 100 ms because writes run off the main thread and the UI updates optimistically (Req 11.4 to 11.8).
+- The Circle list shows each person, their label and their enabled categories, and is one tap from Today (Req 8.14).
 - Wording is friendly and plain. There are no streaks and no guilt copy (Req 11.9). A lint test scans the copy catalogue for banned terms.
+
+#### Navigation map
+
+Tracker mode (a person tracking their own cycle):
+
+- First run: Welcome → Your word → Your cycle → About you → Today. Every step after Welcome can be skipped (Req 1.1 to 1.9).
+- Tabs: Today, Calendar, Insights, Circle. Circle is one tap from Today (Req 8.14).
+- Today → Settings (button, top right). Today → Daily entry ("Fill in today").
+- Calendar → Daily entry for a tapped day, today or earlier only (Req 2.5, 5.3).
+- Circle → Add a person → Preview → Invite → back to Circle, where the person shows as invited.
+- Circle → a person (person detail, not designed yet).
+
+Viewer-only mode: one screen, "Shared with me", with no tab bar (Req 8.12).
+
+#### Visual system
+
+##### Theme tokens
+
+A theme is one value. These are the colour tokens of the six neutral themes, light appearance only. Dark appearance is not designed yet (see "Not designed yet").
+
+| Token | Use | Dusk | Lagoon | Moss | Saffron | Sky | Plum |
+|---|---|---|---|---|---|---|---|
+| `ground` | Screen background | `#EEF0FA` | `#E8F3F2` | `#EEF3E8` | `#FAF3E3` | `#EAF1FA` | `#F3EEF7` |
+| `ink` | Main text, primary button fill | `#1E2148` | `#0F2E2E` | `#1F2D17` | `#2F2410` | `#12253D` | `#2A1838` |
+| `muted` | Secondary text | `#4F557A` | `#476563` | `#52604A` | `#6A5A3A` | `#4A5D75` | `#5F4E6E` |
+| `accent` | Hero shape, selected tab, today in the calendar | `#3B3FB6` | `#0F6E6E` | `#3F6B2E` | `#8C5300` | `#1D5FA8` | `#6B3F8A` |
+| `soft` | Shape behind the hero, info panels, step bar track | `#DADDF5` | `#CDE6E3` | `#DCE7D0` | `#F2E2BC` | `#D3E2F4` | `#E4D8EE` |
+| `line` | Dividers | `#E3E5F3` | `#DCEBE9` | `#E2E9D9` | `#EFE5CC` | `#DDE7F3` | `#EAE1F0` |
+| `edge` | Field and outline-button borders, history bars | `#B9BDDB` | `#A9CBC7` | `#BCCDAE` | `#DCC79A` | `#ADC4E2` | `#CDBBDB` |
+| `onAccent` | Secondary text and outlines on `accent` | `#E4E5FA` | `#D4ECEA` | `#E1EBD8` | `#F6E7C8` | `#DCE8F6` | `#EADFF2` |
+| `nav` | Tab bar fill | `#1E2148` | `#0F2E2E` | `#1F2D17` | `#2F2410` | `#12253D` | `#2A1838` |
+| `navMuted` | Unselected tab labels and icons | `#B4B8E0` | `#A9CFCB` | `#BFD0B0` | `#E0CFA8` | `#A9C2E0` | `#CDB8DD` |
+
+Cards and fields are white (`#FFFFFF`) in every theme. Text on `accent` and on `ink` is white.
+
+##### Tracker and category colours
+
+These do not change with the theme. `soft` is the card or chip fill; `strong` is the dot, the selected option fill and the switch-on fill. White text on `strong` passes 4.5:1 in every case.
+
+| Tracker | Share category | `soft` | `strong` |
+|---|---|---|---|
+| Flow (shown as "{Word} flow") | Bleed days | `#FBE3D6` | `#C2410C` |
+| Pain | Pain and symptoms | `#FCEBCF` | `#B45309` |
+| Mood | Mood and energy | `#FBF3C9` | `#8A6D00` |
+| Energy | Mood and energy | `#E1F2D3` | `#3F7A1F` |
+| Sleep | Mood and energy | `#DCE8FA` | `#1D5FA8` |
+| Discharge | Pain and symptoms | `#D7F0EC` | `#0F7669` |
+| Sex drive, sexual activity (not mocked) | Sexual activity and sex drive | `#F3DDF0` | `#8E3A80` |
+| Medication and hormones | Medication and hormones | `#E0E6F8` | `#3B4BA8` |
+| Notes | Notes | `#ECEBE6` | `#55534B` |
+| (none) | Cycle phase and prediction | `#E3E4F8` | `#4A4FC4` |
+
+Where a category covers several trackers (Mood and energy, Pain and symptoms), the category chip uses the colour of its first tracker: Mood for "Mood and energy" and Pain for "Pain and symptoms". The tracker-to-category mapping follows the category mapping table above (sleep sits under Mood and energy, discharge under Pain and symptoms).
+
+Two more fixed colours: the dot on the "Log {word} today" button is `#F08A5D`, and the flow card's unselected option border is `#E2B9A4` (see the contrast fix under "Accessibility").
+
+##### Type
+
+- Display: Fraunces (semibold, 600) for screen titles, the hero number, section titles and large codes.
+- Text: DM Sans (400 to 700) for everything else.
+- Both are published under the SIL Open Font License, so they can be bundled with the app; include the licence files. If the team would rather not bundle fonts, Apple's New York (serif) and SF Pro are the closest system pair.
+- Sizes in the mockups, at the default text size: screen title 30, hero number 92 (84 for "Day 1"), hero subline 24, section title 20, body 15 to 17, labels and chips 13 to 15, tab labels 11. All text must scale with Dynamic Type (`Font.custom(_:size:relativeTo:)`).
+
+##### Shape and spacing
+
+- Screen side padding 16 to 24 pt. Top padding leaves the system status bar clear; the mockups draw no status bar.
+- Corner radii: cards 24, small cards and fields 14 to 18, chips and option buttons fully rounded, primary buttons fully rounded (height 56 to 64).
+- The hero is an organic blob: an `accent` shape over a slightly rotated `soft` shape. Approximate radii, as CSS percentages: front `58% 42% 52% 48% / 46% 54% 46% 54%`, back `46% 54% 41% 59% / 55% 43% 57% 45%` rotated −8°.
+- Every touch target is at least 44 × 44 pt.
+- Icons are simple line icons. They must come from the SF Symbols allow-list (no hearts, flowers or figures).
+
+#### Screens
+
+Each item names the artboard on the canvas, what the screen shows, how it behaves and the requirements it covers. `{word}` is the user's chosen word and `{Word}` is the same word capitalised; `{label}` is the user's label for a person.
+
+##### Welcome (artboard "1 · Welcome") — Req 1.1, 1.6, 9.9
+
+- Hero blob with the three calendar marks and the app name. The name is a placeholder, "[App name]".
+- Heading "Track your cycle, your way." Body: "No account and no email. What you log stays on this phone unless you choose to share it."
+- Primary button "Get started". Text link "How we look after your data" opens the privacy summary (not designed yet).
+
+##### Your word (artboard "2 · Your word") — Req 1.8, 1.9, 7.2
+
+- Step indicator "Step 1 of 3" with a three-part bar, and a back button.
+- Heading "What word should we use?" Body: "We'll use it everywhere in the app and in anything you share. You can change it later."
+- Single choice: Period, Bleed, Your own word. Choosing "Your own word" shows a text field. A typed word that the fixed labels already use, such as "cycle", is refused with a short explanation (Req 1.11). The mockup still lists Cycle.
+- A live example under the choices: "How it reads: Next {word} in 16–18 days".
+- "Continue", and the text link "Skip and use "bleed"".
+- "Bleed" is preselected, which matches what Skip does, and the example shows it. The mockup preselects Period.
+
+##### Your cycle (artboard "3 · Your cycle") — Req 1.4, 1.5, 1.10
+
+- "Step 2 of 3". Heading "A bit about your cycle". Body "Both are optional. A rough answer is fine."
+- Card 1, "When did your last {word} start?": a date button that opens a date picker, plus an "I'm not sure" toggle that dims the date.
+- Card 2, "How long is your cycle, usually?": a − / + stepper (default 28 days) plus an "I'm not sure" toggle. Help text: "From the first day of one {word} to the day before the next." Build the stepper range as 10 to 90 days to match the glossary (the mockup uses 15 to 90).
+- Panel: "Predictions start once you log a {word} in the app. Until then, Today shows how to begin."
+- "Continue" and "Skip".
+
+##### About you (artboard "4 · About you") — Req 1.2, 1.7
+
+- "Step 3 of 3". Heading "Anything else?" Body "Both are optional, and you can change them any time in Settings."
+- Free-text fields "Your name" (placeholder "What should we call you?") and "Pronouns" (placeholder "Type them however you like").
+- Panel with a lock icon: "No account, no email. Nothing leaves this phone unless you add someone to your Circle."
+- "Finish" and "Skip" both go to Today in its no-prediction state.
+
+##### Today (artboards "Today (tap to log)" and "Today states") — Req 2.1, 2.3, 2.7, 4.2 to 4.5, 4.7, 7.6 to 7.8, 11.1, 11.3
+
+Layout, top to bottom:
+
+1. Date line (muted) and the title "Today". Settings button (label "Settings") on the right.
+2. Hero blob. Default content: "Your next {word} is", "16–18", "days away", and a pill "27 to 29 November".
+3. Chips: "Cycle day 11" and "{Word} 1–5 Nov" with a bleed-colour dot.
+4. Primary button "Log {word} today".
+5. Row link "Fill in today / Mood, pain, sleep and more" to the daily entry.
+6. Floating tab bar.
+
+States (all on the "Today states" board):
+
+| State | Hero | Below the hero |
+|---|---|---|
+| No {word} logged yet (Req 1.5, 1.10) | "Predictions start with your first log" and "Tap the button below on the first day of your next {word}. We'll estimate the one after from there." | If onboarding was answered: "You told us your last {word} started around 20 October and cycles run about 28 days. We use that once you log." No chips. Log button. |
+| Early estimate (Req 4.3) | Default content with an "Early estimate" pill above it. | "Based on your first full cycle. The range narrows after three." Chips. Log button. |
+| Irregular (Req 4.4) | Default content with an "Irregular cycles" pill and a wider range. | "Your recent cycles ran 21 to 36 days, so the range is wide." |
+| Early and irregular | Both pills. | "Based on two cycles, 22 and 35 days long. It narrows as you log more." |
+| Just logged (Req 2.1, 2.3, 2.7) | "{Word} logged today", "Day 1", pill "Next {word} around 7–9 Dec". | Flow card "How heavy? Optional" with Spotting, Light, Medium, Heavy; one tap saves and shows "Saved"; tap again clears. The log button stays visible, because the user may want to log more (Req 11.1). The mockup hides it, and the button's label and action once today is logged are not designed yet. A toast above the tab bar: "{Word} logged for today" with an "Undo" button, shown for at least five seconds (`LogViewModel` keeps the undo for six). |
+| Later than usual (Req 4.5, 7.6) | "Day", "43", "Later than usual", "Your recent cycles ran 26 to 41 days; today is day 43." No warning colour or icon. | An outline button "More reasons". |
+| More reasons (Req 4.5, 7.5) | — | Bottom sheet: "Some reasons a cycle runs long", "Cycles change for lots of reasons. A few common ones:", then a list: stress or a big change in your life; travel, shift work or a new routine; being unwell; changes in sleep, eating or exercise; pregnancy; starting, stopping or changing hormones or medication; cycles naturally shifting over the years. Closing line: "Sometimes there's no clear reason. If something feels off, a health professional can help." Button "Close". No pregnancy test prompt. |
+| Predictions paused (Req 4.7, 10.6) | Pause icon, "Predictions are paused", "You can still log anything. Turn predictions back on in Settings whenever you like." | "The "expected soon" reminder is off while paused. Other reminders carry on." Chips and log button stay. |
+| One-time offer to pause (Req 7.7, 7.8) | "Day", "92", "since your last logged {word}". | Card "Pause predictions?" with "It's been a while since a {word} was logged. Pausing hides predicted dates and the "expected soon" reminder.", buttons "Pause predictions" and "Not now", and "We'll only ask this once. You can pause or resume any time in Settings." "Not now", dismissing or ignoring all count as declined. |
+
+The later-than-usual state is dismissible per range (see the prediction algorithm). The mockup does not show the dismiss control yet.
+
+##### Daily entry (artboard "Daily entry (full scroll)") — Req 3.1, 3.2, 3.5 to 3.8, 8.7, 11.2
+
+- Back link "Today". Title is the date (for example "Wednesday 11 November"). Subtitle "Each answer saves as you tap. Tap again to clear it."
+- One card per tracker that is switched on, filled with its `soft` colour and marked with a `strong` dot. A selected option fills with `strong` and white text. After a tap, the card shows "Saved" (announced to VoiceOver).
+- Proposed options, for the team to confirm (open question 1). Mood is the only multi-select built-in tracker, so its `tracker_value.value` holds a set:
+
+| Tracker | Choice | Options |
+|---|---|---|
+| {Word} flow | one | Spotting, Light, Medium, Heavy |
+| Pain | one | None, Mild, Moderate, Strong |
+| Mood | any number ("Pick any") | Calm, Happy, Low, Irritable, Anxious, Sensitive |
+| Energy | one | Low, Okay, High |
+| Sleep | one | Poor, Okay, Good |
+| Discharge | one | None, Sticky, Creamy, Watery, Other |
+
+- Medication and hormones: a list of the user's named items (the sample shows "Testosterone gel" and "Iron tablet"), each with a "Mark taken" / "Taken" toggle, and "Add an item".
+- Note: a text field and a switch "Share this note", described as "Only people who can see notes will see it" (Req 8.7).
+- Footer: "Sex drive and sexual activity are switched off. You can turn them on, or switch any tracker off, in Settings." and a "Manage trackers" link. The sex drive and sexual activity cards are not mocked yet.
+- The same screen opens for any past day from the Calendar, titled with that date.
+
+##### Calendar (artboard "Calendar") — Req 2.4, 2.5, 5.1 to 5.4
+
+- Title "Calendar" with the hint "Tap a past day to change it".
+- Month card with a pill-shaped month switcher (previous, "November 2026", next) and weekday initials. The mockup starts the week on Sunday; follow the device's first weekday.
+- Day marks, each 36 pt:
+  - Logged {word}: filled circle in the bleed colour, white number.
+  - Predicted: dashed ring in the bleed colour.
+  - Other entries: a 6 pt square in `muted` under the number.
+  - Today: a rounded square filled with `accent`, white number.
+- Today and earlier days open the daily entry for that day. Later days are not tappable.
+- Key under the grid: "{Word}", "Predicted", "Other entries".
+- "Past cycles": one row per cycle with the start date on the left, then "26 days · {word} 5 days" on the right, and a bar under it: a bleed-colour segment for the bleed days and an `edge` segment for the rest, about 10.7 pt per day. The current cycle reads "1 Nov · this cycle" and "day 11 · {word} 5 days", and its bar ends in a dashed segment up to the predicted start.
+- VoiceOver label pattern for a day: "Today, 11 November, {word} logged, other entries".
+
+##### Circle (artboard "Circle") — Req 8.1, 8.2, 8.14, 8.15, 8.18
+
+- Title "Circle". Intro: "Nothing is shared until you switch it on, one person and one category at a time."
+- Approval card, shown when someone redeems an invite: "{label} accepted your invite", "They chose the name {display name}. Check their screen shows the same code before you approve.", the check code in large type, and buttons "Approve" and "Decline" (Req 8.18). The check code is four digits; the mockup shows three. "Decline" ends the invite at once.
+- A card per person: a round avatar with their initial, the label, a status ("Active" or "Invited · waiting for them to accept"), and a chip for each category that is switched on, in that category's colour. Tapping a card opens person detail (not designed yet).
+- Primary button "Add a person".
+- Text button "Stop all sharing" with "Removes everyone at once. Nobody is told." It needs a confirmation (not designed yet).
+
+##### Add a person (artboard "Add a person") — Req 8.2, 8.3, 8.5, 8.6
+
+- Back link "Circle". Title "Add a person".
+- Field "What do you call them?" (placeholder "A name, or however you think of them"), helper "Only you see this label." The app never suggests "partner".
+- "What they can see", with a live count "{n} of 7 on" and "Everything starts off. Change it any time."
+- Seven switch rows, all off at first. Each row has a tile in the category's colour, the name and a one-line description:
+  - Cycle phase and prediction: "Cycle day and your next predicted dates"
+  - Bleed days (shown as "{Word} days"): "The days you log a {word}"
+  - Mood and energy: "Mood, energy and sleep"
+  - Pain and symptoms: "Pain and discharge"
+  - Sexual activity and sex drive: "Only if you track them"
+  - Medication and hormones: "What you mark as taken"
+  - Notes: "Only notes you mark as shareable"
+- Buttons "Preview what {label} sees" and "Create invite".
+
+##### Preview (artboard "Preview") — Req 8.8
+
+- Title "What {label} sees". Body: "This is exactly what appears in {label}'s app. Nothing else is sent."
+- A framed copy of the Viewer card ("Shared with me" below), built by the same `project` function that builds the upload (Property 22).
+- "Switch a category off and it disappears from {label}'s view the next time their app checks in."
+- Buttons "Change what {label} sees" and "Looks right, create invite".
+- The same preview must also be reachable after the invite is sent, from person detail (Req 8.8).
+
+##### Invite (artboard "Invite") — Req 8.4, 8.17
+
+- Title "Invite {label}". Body: "Send the link and the code by two different routes. If someone else sees the link, they still can't join without the code."
+- Step 1, "Send the link": "By message, email or any app you like. It works once and expires in 7 days." Button "Share link" opens the iOS share sheet.
+- Step 2, "Tell them this code another way": "Say it out loud, or send it in a different app from the link." The code is shown large, in two groups of four (the mockup shows "K7QM 2XRD", matching the 8-character code in the invite flow). VoiceOver reads it one character at a time.
+- Panel: "Then you approve them. When {label} joins, you'll see the name they chose and a short check code. Nothing is shared until you approve."
+- "Done" returns to Circle, where the person shows as invited.
+
+##### Shared with me (artboard "Shared with me (viewer)") — Req 8.10 to 8.12, 8.16, 12.3, 12.4
+
+- No tab bar. Title "Shared with me", a Settings button, and "What people choose to share with you. Nothing here can be changed from your phone."
+- One card per person who shares, in the order the connections were made: avatar, the owner's name with their pronouns after it if they gave any (for example "Morgan · they/them"; not in the mockup), and "Updated just now" or "Last updated 2 hours ago" (the time of the Viewer's last sync).
+- Each shared category is a panel in its category colour, written with the owner's word (the sample owner Alex uses "visitor": "Next visitor in 5–8 days").
+- Offline: a banner inside the card, "You're offline. This is what {name} last shared." (Req 12.3)
+- Checking: "Checking for changes…" in place of the time, with grey placeholder lines (Req 12.4).
+- Nothing to show: "Nothing to show right now." The mockup gives this card the same "Updated" line as any other card, which is not required in the first version. This one card covers a category switched off, nothing logged, and the Viewer having been removed (Req 8.10, 8.16).
+- Footer: "Want to track your own cycle?" and "Start tracking".
+
+#### Accessibility
+
+Contrast was calculated for every text and colour pair in sections 4.1 and 4.2:
+
+- All text pairs pass 4.5:1. The lowest are Lagoon `muted` on `soft` (4.8:1) and Lagoon `onAccent` on `accent` (4.9:1).
+- White on every tracker `strong` colour passes, lowest 4.9:1 (Mood).
+- **Fix before build:** the borders of unselected option buttons and text fields are about 1.8:1 against white (`edge` and `#E2B9A4`). WCAG 2.2 asks for 3:1 for the visual boundary of a control. Darken those borders to at least 3:1, for example by using the tracker's `strong` colour at reduced strength, or give unselected options a fill that differs by 3:1.
+- The mockups use real buttons, switches and labelled fields. In SwiftUI: option buttons get the selected trait, the share switches are toggles, the hero reads as one element, "Saved" and the undo toast are announced, and codes are read one character at a time.
+- Colour is never the only signal: calendar marks differ by shape, and every category chip carries its name.
+- A WCAG audit with assistive technology is still needed (see "Manual checks").
+
+#### Motion
+
+Not mocked yet. Proposed, within Req 11.4, 11.5 and 11.8:
+
+- Logging: the hero content cross-fades to the "Day 1" state while the blob scales from 0.96 to 1, about 400 ms in total.
+- Toast and bottom sheet slide in over about 250 ms.
+- Option and switch taps change state at once, with haptic feedback.
+- With Reduce Motion on, every change is instant.
+
+#### Not designed yet
+
+Each of these still needs a design before or during the build:
+
+- Insights, in both states: averages, and "N more cycles needed" (Req 6).
+- Settings: word, themes, trackers, reminders, app lock, pause predictions, export, privacy summary, delete everything (Req 3.2, 7.2, 9, 10).
+- Lock screen shield and the task-switcher snapshot (Req 9.4, 9.5).
+- Privacy summary screen (Req 9.9).
+- Delete everything: the confirmation and the offline "sharing has not ended yet" message (Req 9.7, 9.8, 9.10).
+- Person detail: switches, preview after the invite, and remove person (Req 8.8, 8.9, 8.16).
+- "Stop all sharing" confirmation (Req 8.15).
+- The Viewer's first run: open the link, enter the code, choose a display name, see the check code, and wait for approval (Req 8.4, 8.12, 8.17).
+- Sex drive and sexual activity tracker cards (Req 3.5, 3.8), and adding a medication item.
+- The log button on Today once today is logged: its label and what it does (Req 11.1).
+- Dark appearance for all six themes (Req 11.6).
+- The Kiroween costume theme, with and without blood imagery (Req 7.9).
+- Error states from the "Error Handling" table.
+- Layout at the largest Dynamic Type sizes.
 
 ### Sharing Service API
 
@@ -403,13 +674,13 @@ protocol LogStore {
 | Table | Columns |
 |---|---|
 | `day_entry` | `day` (PK), `bleed_flow` (null, spotting, light, medium, heavy; null means not a bleed day), `has_bleed` bool, `origin` (user, onboarding), `updated_at` |
-| `tracker_def` | `id`, `name`, `icon`, `type` (builtin, yesNo, scale5, list), `options`, `enabled`, `builtin_kind` |
+| `tracker_def` | `id`, `builtin_kind`, `name`, `icon`, `enabled` |
 | `tracker_value` | `(tracker_id, day)` PK, `value` (for sexual activity: a yes flag plus optional user-defined tags, Req 3.5) |
 | `medication_item` / `medication_taken` | item name; `(item_id, day)` |
 | `note` | `id`, `day`, `text`, `shareable` bool (default false) |
 | `pause_span` | `from_day`, `to_day` (null while open) |
 | `settings` | period word, name, pronouns, theme, reminder settings, typical length, `offer_state`, lock settings, `onboarding_completed_at`, `app_mode` |
-| `circle_member` | `id`, `label` (local only), `grant_id`, `categories` bitset, `paused`, `status` (invited, bound, active) |
+| `circle_member` | `id`, `label` (local only), `grant_id`, `categories` bitset, `status` (invited, bound, active) |
 | `invite_local` | `invite_id`, `token`, `code_hash`, `expires_at` |
 | `viewer_connection` | `connection_id`, `grant_id`, `owner_display` (last known name and word, kept after the snapshot is cleared), `cache_blob` (encrypted), `last_synced_at`, `last_seq` |
 | `outbox` | `grant_id`, `reason`, `enqueued_at` |
@@ -512,17 +783,15 @@ For any list of cycles, statistics are present exactly when at least three valid
 
 **Validates: Requirements 6.1, 6.5**
 
-### Property 13: Tracker position insight matches brute force
+### Property 13: Deferred
 
-For any tracker entries over at least three full cycles, the reported most-common three-day window equals the window found by exhaustive counting.
-
-**Validates: Requirements 6.2**
+This was the tracker-position insight property. It is deferred with Req 6.2 and has no test in the first version. The number is kept so that the later properties keep theirs.
 
 ### Property 14: Stored data round-trips and tracker toggling keeps data
 
-For any day entry, tracker value, custom tracker definition, medication name, name or pronoun string, writing then reading returns the same value. For any recorded data, switching a built-in tracker off and on again leaves its values unchanged, and while it is off it is absent from insights and from Viewer projections.
+For any day entry, tracker value, medication name, name or pronoun string, writing then reading returns the same value. For any recorded data, switching a built-in tracker off and on again leaves its values unchanged, and while it is off it is absent from insights and from Viewer projections.
 
-**Validates: Requirements 1.7, 3.3, 3.4, 3.6, 3.7**
+**Validates: Requirements 1.7, 3.3, 3.6, 3.7**
 
 ### Property 15: Chosen word is used everywhere
 
@@ -562,7 +831,7 @@ For any state and grant, a default grant (all categories off) projects to the em
 
 ### Property 21: Withheld looks the same as empty
 
-For any state and any category C, the projection with C off and data present in C equals the projection with C on and no data in C, and a paused grant equals an all-off grant. The sealed blob length depends only on the size bucket.
+For any state and any category C, the projection with C off and data present in C equals the projection with C on and no data in C. The sealed blob length depends only on the size bucket.
 
 **Validates: Requirements 8.10**
 
@@ -580,9 +849,9 @@ For any snapshot and grant key, `open(seal(s, k), k) == s`. Opening with any oth
 
 ### Property 24: Invites are single-use, expiring and bounded
 
-For any sequence of redeem, reject, approve and clock events, at most one transition to `active` ever occurs, none occurs after seven days, none occurs after three rejected binds, and `active` and `dead` are absorbing.
+For any sequence of redeem, reject, decline, approve and clock events, at most one transition to `active` ever occurs and it follows an owner approval, none occurs after seven days, none occurs after three rejected binds or after the owner declines, and `active` and `dead` are absorbing.
 
-**Validates: Requirements 8.4**
+**Validates: Requirements 8.4, 8.18**
 
 ### Property 25: Invite binding requires the code
 
@@ -592,7 +861,7 @@ For any token, code, viewer key and invite id, the invite MAC verifies if and on
 
 ### Property 26: Revocation removes access
 
-For any sequence of add, set-categories, pause, remove and stop-all operations on a ledger of any size, a viewer can read exactly the grants that were added and not since removed, not covered by a later stop-all, and whose owner is active. A revoked grant returns an empty result. Operations on the grant A to B do not change the grant B to A.
+For any sequence of add, set-categories, remove and stop-all operations on a ledger of any size, a viewer can read exactly the grants that were added and not since removed, not covered by a later stop-all, and whose owner is active. A revoked grant returns an empty result. Operations on the grant A to B do not change the grant B to A.
 
 **Validates: Requirements 8.2, 8.9, 8.13, 8.15**
 
@@ -604,7 +873,7 @@ For any ledger operation that removes access or switches a category off, the out
 
 ### Property 28: Viewer cache follows the last sync
 
-For any sequence of sync-success, sync-empty and offline events, the cached snapshot is visible exactly when the last online sync returned a snapshot, and `lastSyncedAt` equals the time of the last successful sync. Offline events never change either value. The connection and the owner's last known name stay listed after a sync-empty event.
+For any sequence of sync-success, sync-empty and offline events, the cached snapshot is visible exactly when the last online sync returned a snapshot, and `lastSyncedAt` equals the time of the last successful sync, where a sync-empty event counts as successful. Offline events never change either value. The connection and the owner's last known name stay listed after a sync-empty event.
 
 **Validates: Requirements 8.9, 8.16, 12.3**
 
@@ -669,19 +938,22 @@ Property-based testing applies to `CycleCore` and `ShareCrypto`, which are pure 
 ### Property-based tests
 
 - Library: SwiftCheck, hosted in the XCTest target of the `CycleCore` package. We will not write a property-testing framework ourselves.
-- Each correctness property above is implemented by exactly one property test.
+- Each correctness property above, except the deferred Property 13, is implemented by exactly one property test.
 - Each test runs at least 100 iterations (`maxSuccessfulTests: 100`, and 500 for Properties 1, 2, 9 and 26).
 - Each test carries a comment tag in this form: `// Feature: we-want-to-build-an, Property N: <property text>`.
 - Generators: day sets with gaps, long runs, ten-year spans and empty sets; pause spans that overlap, touch and miss cycles; arbitrary Unicode strings for words, names, labels and notes, including words like "the" and "cycle"; ledger operation sequences; event sequences with failures for the invite, viewer cache and delete state machines.
-- Reference models: Properties 12, 13, 24, 26, 28 and 33 compare the implementation to an obviously correct, simple model.
+- Reference models: Properties 12, 24, 26, 28 and 33 compare the implementation to an obviously correct, simple model.
 - The state machines in Properties 24, 26, 28 and 33 run as pure reducers, so the tests need no network. The service implements the same transitions with conditional writes. Integration tests replay the same transition tables against it, so the client reducers and the service are checked against one source.
 
 ### Unit and example tests
 
+- The word screen offers period, bleed and a typed word, preselects "bleed", and refuses "cycle" in any letter case (Req 1.8, 1.11).
 - Onboarding is four screens at most, offers skip on every question, asks no excluded questions, and starts with no prediction (Req 1.1 to 1.4, 1.6, 1.8).
 - Copy lint over the whole catalogue: no banned gendered terms, no streak or guilt wording, no diagnosis, no "fertile" or "ovulation", and "pregnan" appears only in the "More reasons" list (Req 1.2, 1.3, 4.6, 6.3, 6.4, 7.1, 7.5, 11.9).
 - Defaults: sexual activity and sex drive are off; default theme is not pink; at least four themes; no heart, flower or figure symbols in the allow-list (Req 3.8, 7.3, 7.4).
 - Calendar mark shapes are pairwise distinct (Req 5.2).
+- Theme tokens: in all six neutral themes every text and background pair is at least 4.5:1, white on every tracker `strong` colour is at least 4.5:1, and the borders of fields and unselected options are at least 3:1 (Req 11.7).
+- Viewer cards: with a network path, a card shows the checking state until the first sync completes (Req 12.4).
 - The privacy summary is at most 200 words and contains the lost-phone statement. The delete dialog contains "cannot be undone" (Req 9.8, 9.9).
 - Animation constant is at most 0.6 s, and Reduce Motion disables it (Req 11.4, 11.5).
 - Navigation has exactly four destinations, and the Circle list is two taps from Today (Req 8.14, 11.3).
@@ -706,8 +978,24 @@ Property-based testing applies to `CycleCore` and `ShareCrypto`, which are pure 
 
 ### Open questions for review
 
-1. Is a 40-bit invite code stretched with PBKDF2 acceptable, or should the design adopt a PAKE (SPAKE2+) to remove the offline-guess risk?
-2. Is the 90-day Viewer window and the "custom trackers never shared" rule right, or should the user choose?
-3. Is the 28-day fallback length acceptable? The 10 to 90 day statistics filter is now in the requirements glossary, but a user whose cycles run longer than 90 days would never see insights. Should the upper limit be raised or removed?
-4. Should "paused sharing" exist as its own per-person control, or should it be removed from Req 8.10?
-5. The onboarding "last bleed start date" becomes a seed bleed day. Should it instead be discarded?
+1. Tracker options. Confirm the option lists under "Daily entry".
+2. App name. Still a placeholder. The team will choose it later, before submission.
+3. The flow card in the daily entry has four levels and "tap again to clear". How does the user add a past bleed day with no flow level, and does clearing the level also remove the bleed day (Req 2.3, 2.4)? Parked on 13 November 2026.
+
+### Settled on 13 November 2026
+
+Ian answered the earlier open questions. Each answer is folded into the sections above, and anything left for later is listed under "Out of scope for the first version" in `requirements.md`.
+
+| Question | Answer |
+|---|---|
+| 40-bit invite code with PBKDF2, or a PAKE? | Good enough for the first version. A PAKE is listed for later. |
+| 90-day Viewer window, and custom trackers never shared? | The 90-day window stays. A custom tracker can be shared, per person and off by default (Req 8.19). Custom trackers and their sharing were then deferred to a later version. |
+| 28-day fallback and the 10 to 90 day filter? | Good enough for the first version. Cycles longer than 90 days are listed for later. |
+| Per-person pause for sharing? | Not in the first version. Removed from Req 8.10 and from the design, and listed for later. |
+| Keep the onboarding seed bleed day? | Keep it. |
+| "Cycle" as a word choice? | Dropped from the choices, and a typed word that the fixed labels already use is refused (Req 1.8, 1.11). |
+| Word screen default? | "Bleed" is preselected. |
+| Where pronouns appear? | After the owner's name on the Viewer card. |
+| Check code length and format? | Left to the design: four digits. |
+| What "Decline" does? | The invite dies at once. |
+| Log button after logging today? | It stays visible (Req 11.1). |
