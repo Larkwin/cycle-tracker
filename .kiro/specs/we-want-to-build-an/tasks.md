@@ -234,7 +234,7 @@ Scope follows the design's first version:
   - [ ] 8.12 Schedule local notifications from `planReminders`
     - Request permission only when the user turns reminders on, reschedule on state changes
     - _Requirements: 10.1, 10.2, 10.3, 10.5, 10.6_
-  - [ ] 8.13 Build the Kiroween costume theme
+  - [ ]* 8.13 Build the Kiroween costume theme
     - Selected by default in the hackathon build, inside-app look only, same allow-list, contrast, touch-target and Reduce Motion rules, no change to app icon, name or default reminder text
     - _Requirements: 7.9, 7.4, 10.3, 11.5, 11.6, 11.7_
   - [ ]* 8.14 Write UI and copy unit tests
