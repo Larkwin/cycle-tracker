@@ -1,0 +1,228 @@
+import CycleCore
+import CycleFeatures
+import CycleStore
+import CycleTheme
+import SwiftUI
+import UIKit
+import XCTest
+@testable import CycleTracker
+
+/// Renders Today in each state on this simulator's screen, inside a real
+/// window so safe areas and the floating tab bar are as on a phone
+/// (task 8.4; Req 11.1). It also checks that the cycle day, the next range
+/// and the log button sit above the tab bar without scrolling.
+///
+/// To keep the pictures, run with `TEST_RUNNER_TODAY_RENDERS_DIR=/tmp/today-renders`
+/// set for `xcodebuild`; each state is written there as a PNG, from the
+/// window and from `ImageRenderer`. Without it nothing is written.
+@MainActor
+final class TodayRenderTests: XCTestCase {
+    private var window: UIWindow?
+
+    private var outputFolder: URL? {
+        ProcessInfo.processInfo.environment["TODAY_RENDERS_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+    }
+
+    override func tearDown() async throws {
+        window?.isHidden = true
+        window = nil
+        try await super.tearDown()
+    }
+
+    func testEveryStateRenders() async throws {
+        for (name, content) in TodayPreviewFixture.all {
+            let image = try await snapshot(TodayView(content: content).modifier(TodayPreviewChrome()), name: name)
+            XCTAssertGreaterThan(image.size.height, 0)
+            // ImageRenderer cannot draw scroll views, and has no safe areas,
+            // so it gets the plain layout with the iPhone's insets added.
+            try writeWithImageRenderer(
+                TodayView(content: content, scrolls: false)
+                    .safeAreaPadding(.top, 62)
+                    .modifier(TodayPreviewChrome())
+                    .safeAreaPadding(.bottom, 34),
+                name: name)
+        }
+    }
+
+    /// Req 11.1 at the default text size: the hero (cycle day or next range),
+    /// the chips and the log button end above the tab bar.
+    func testTheHomeScreenNeedsNoScrollingAtTheDefaultTextSize() async throws {
+        let states: [(String, TodayContent, [String])] = [
+            ("estimate", TodayPreviewFixture.estimate, ["Cycle day 11", "Log bleed today", "27–29 November"]),
+            ("early-irregular", TodayPreviewFixture.earlyIrregular, ["Cycle day 11", "Log bleed today"]),
+            ("just-logged", TodayPreviewFixture.justLogged, ["Cycle day 1", "Logged today", "Next bleed around"]),
+            ("later", TodayPreviewFixture.later, ["Cycle day 43", "Log bleed today"]),
+            ("paused", TodayPreviewFixture.paused, ["Cycle day 11", "Log bleed today"]),
+            ("pause-offer", TodayPreviewFixture.pauseOffer, ["Pause predictions?", "Log bleed today"]),
+        ]
+        _ = Self.accessibilityAutomation
+        for (name, content, labels) in states {
+            try await show(TodayView(content: content).modifier(TodayPreviewChrome()))
+            let window = try XCTUnwrap(window)
+            let elements = accessibilityElements(in: window)
+            guard !elements.isEmpty else {
+                throw XCTSkip("SwiftUI exposed no accessibility elements in this run")
+            }
+            /// Labels without spaces, since dates use no-break and thin spaces.
+            func compact(_ string: String) -> String {
+                let ignored = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\u{2060}"))
+                return String(String.UnicodeScalarView(string.unicodeScalars.filter { !ignored.contains($0) }))
+            }
+            func labelText(of element: NSObject) -> String {
+                element.accessibilityLabel ?? ""
+            }
+            let tabBar = try XCTUnwrap(elements.first { labelText(of: $0) == "Today" && $0.accessibilityTraits.contains(.selected) },
+                                       "\(name): the selected Today tab")
+            let tabBarTop = tabBar.accessibilityFrame.minY
+            for label in labels {
+                let element = try XCTUnwrap(elements.first { compact(labelText(of: $0)).contains(compact(label)) },
+                                            "\(name): no element labelled \(label) in \(elements.map(labelText(of:)))")
+                XCTAssertLessThanOrEqual(element.accessibilityFrame.maxY, tabBarTop,
+                                         "\(name): \(label) ends at \(element.accessibilityFrame.maxY), below the tab bar at \(tabBarTop)")
+            }
+        }
+    }
+
+    /// Option buttons carry the selected trait, and the log button stays in
+    /// place but is dimmed once today is logged (design.md, "Accessibility").
+    func testFlowOptionsAreSelectableButtonsAndTheLoggedButtonIsDimmed() async throws {
+        _ = Self.accessibilityAutomation
+        try await show(TodayView(content: TodayPreviewFixture.loggedWithFlow).modifier(TodayPreviewChrome()))
+        let elements = accessibilityElements(in: try XCTUnwrap(window))
+        guard !elements.isEmpty else { throw XCTSkip("SwiftUI exposed no accessibility elements in this run") }
+        func element(_ label: String) throws -> NSObject {
+            try XCTUnwrap(elements.first { $0.accessibilityLabel == label }, "no element labelled \(label)")
+        }
+        let medium = try element("Medium")
+        XCTAssertTrue(medium.accessibilityTraits.contains(.button))
+        XCTAssertTrue(medium.accessibilityTraits.contains(.selected))
+        for other in ["Spotting", "Light", "Heavy"] {
+            let option = try element(other)
+            XCTAssertTrue(option.accessibilityTraits.contains(.button))
+            XCTAssertFalse(option.accessibilityTraits.contains(.selected), other)
+        }
+        let logged = try element("Logged today")
+        XCTAssertTrue(logged.accessibilityTraits.contains(.notEnabled))
+        // Every control is at least 44 × 44 pt (Req 11.7).
+        for control in elements where control.accessibilityTraits.contains(.button) {
+            XCTAssertGreaterThanOrEqual(control.accessibilityFrame.height, 44, control.accessibilityLabel ?? "")
+            XCTAssertGreaterThanOrEqual(control.accessibilityFrame.width, 44, control.accessibilityLabel ?? "")
+        }
+    }
+
+    func testDarkAppearanceLargeTextAndTheMoreReasonsSheet() async throws {
+        try await snapshot(TodayView(content: TodayPreviewFixture.justLogged).modifier(TodayPreviewChrome())
+            .environment(\.colorScheme, .dark), name: "dark-just-logged", style: .dark)
+        try await snapshot(TodayView(content: TodayPreviewFixture.early).modifier(TodayPreviewChrome(theme: .saffron)),
+                           name: "saffron-early")
+        try await snapshot(TodayView(content: TodayPreviewFixture.estimate).modifier(TodayPreviewChrome())
+            .environment(\.dynamicTypeSize, .accessibility2), name: "large-text-estimate")
+        try await snapshot(MoreReasonsSheet(lexicon: Lexicon()) {}.modifier(TodayPreviewChrome()), name: "more-reasons")
+    }
+
+    /// The connected screen on a real store shows the store's state.
+    func testTheConnectedScreenShowsTheStoresState() async throws {
+        let made = await TodayLivePreview.makeModel()
+        let model = try XCTUnwrap(made)
+        try await snapshot(TodayScreen(model: model, onOpenSettings: {}, onFillInToday: {}).modifier(TodayPreviewChrome()),
+                           name: "live-store")
+        let deadline = ContinuousClock.now + .seconds(5)
+        while model.content == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        guard case .estimate(let estimate)? = model.content?.state else {
+            return XCTFail("expected an estimate, got \(String(describing: model.content?.state))")
+        }
+        XCTAssertFalse(estimate.early)
+        XCTAssertFalse(estimate.irregular)
+        XCTAssertEqual(estimate.daysAway, 16...20)
+        XCTAssertEqual(model.content?.chips?.cycleDay, 11)
+    }
+
+    // MARK: - Helpers
+
+    /// Asks the simulator to build SwiftUI's accessibility tree, as it does
+    /// for UI automation, so the test can read element frames. Test-only use
+    /// of a private switch; when it is missing, the layout test skips.
+    private static let accessibilityAutomation: Void = {
+        guard let handle = dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW),
+              let symbol = dlsym(handle, "_AXSSetAutomationEnabled") else { return }
+        typealias SetEnabled = @convention(c) (Int32) -> Void
+        unsafeBitCast(symbol, to: SetEnabled.self)(1)
+    }()
+
+    @discardableResult
+    private func show<V: View>(_ view: V, style: UIUserInterfaceStyle = .light) async throws -> UIHostingController<V> {
+        window?.isHidden = true
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.windowLevel = .alert + 1
+        window.overrideUserInterfaceStyle = style
+        let host = UIHostingController(rootView: view)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        self.window = window
+        // Let SwiftUI lay out, load fonts and run `.task`s.
+        for _ in 0..<5 {
+            try await Task.sleep(for: .milliseconds(60))
+            window.layoutIfNeeded()
+        }
+        return host
+    }
+
+    @discardableResult
+    private func snapshot<V: View>(_ view: V, name: String, style: UIUserInterfaceStyle = .light) async throws -> UIImage {
+        try await show(view, style: style)
+        let window = try XCTUnwrap(window)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        try write(image, name: "window-\(name)")
+        return image
+    }
+
+    private func writeWithImageRenderer<V: View>(_ view: V, name: String) throws {
+        guard outputFolder != nil else { return }
+        let size = UIScreen.main.bounds.size
+        let renderer = ImageRenderer(content: view.frame(width: size.width, height: size.height))
+        renderer.scale = 2
+        let image = try XCTUnwrap(renderer.uiImage, "ImageRenderer gave no image for \(name)")
+        try write(image, name: "renderer-\(name)")
+    }
+
+    private func write(_ image: UIImage, name: String) throws {
+        guard let folder = outputFolder else { return }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let data = try XCTUnwrap(image.pngData())
+        try data.write(to: folder.appendingPathComponent("\(name).png"))
+    }
+
+    /// Every accessibility element under `root`, as UIKit sees them.
+    private func accessibilityElements(in root: NSObject) -> [NSObject] {
+        var found: [NSObject] = []
+        var seen = Set<ObjectIdentifier>()
+        func walk(_ object: NSObject, depth: Int) {
+            guard depth < 40, seen.insert(ObjectIdentifier(object)).inserted else { return }
+            if object.isAccessibilityElement { found.append(object) }
+            if let elements = object.accessibilityElements as? [NSObject] {
+                for element in elements { walk(element, depth: depth + 1) }
+            } else {
+                let count = object.accessibilityElementCount()
+                if count != NSNotFound, count > 0 {
+                    for index in 0..<count {
+                        if let element = object.accessibilityElement(at: index) as? NSObject {
+                            walk(element, depth: depth + 1)
+                        }
+                    }
+                }
+            }
+            if let view = object as? UIView {
+                for subview in view.subviews { walk(subview, depth: depth + 1) }
+            }
+        }
+        walk(root, depth: 0)
+        return found
+    }
+}
