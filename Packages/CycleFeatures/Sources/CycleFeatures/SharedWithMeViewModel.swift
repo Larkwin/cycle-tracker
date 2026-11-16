@@ -1,0 +1,255 @@
+import CycleCore
+import CycleStore
+import Foundation
+import Observation
+
+// "Shared with me": what the Viewer's screen (task 8.9) renders, and the sync
+// that keeps it honest (task 6.8; design.md, "Revocation and offline Viewers";
+// Req 8.9, 8.16, 12.3, 12.4).
+//
+// - Sync before render (Req 12.4). `run()` starts by putting every card in
+//   `.checking`, so cached data is never shown as current. A card leaves
+//   `.checking` only when its own fetch completes (or the device has no path).
+// - Offline (Req 12.3). When the device has no network path, every card shows
+//   the last data received, marked with its last sync time. A failed fetch
+//   while a path exists is not "offline": the card keeps its state and the
+//   next poll tries again.
+// - Back online (Req 12.2). When a path returns, every card goes back to
+//   `.checking` and syncs at once. A revoked grant then returns the empty
+//   result, and the store deletes the cached copy and the key.
+// - Polling. While `run()` runs (the screen is visible and the app is in the
+//   foreground), every connection is fetched every 15 seconds, so a removal or
+//   a switched-off category reaches the Viewer within the one-minute target
+//   (Req 8.9). The view drives it with `.task(id:)` on the scene phase, so
+//   polling stops in the background (see BackgroundShareSync.swift).
+// - The view model only reads and fetches. Nothing here can write another
+//   person's data (Req 8.11).
+
+/// One card as the "Shared with me" screen shows it.
+public struct SharedWithMeCard: Identifiable, Hashable, Sendable {
+    /// The connection id.
+    public let id: UUID
+    /// The pure card from `ViewerCache`: owner, freshness, slots, last sync.
+    public let card: ViewerCard
+
+    public init(_ connection: ViewerConnection) {
+        id = connection.id
+        card = connection.card
+    }
+
+    /// The owner's last known name, pronouns and word. nil before the first
+    /// snapshot. Shown as "Morgan · they/them" when both are given.
+    public var owner: OwnerDisplay? { card.owner }
+
+    /// The owner's word, for rendering the slots ("Next visitor in 5–8 days").
+    public var lexicon: Lexicon { Lexicon(periodWord: card.owner?.periodWord) }
+
+    /// "Checking for changes…" with placeholder lines in place of the data.
+    public var isChecking: Bool { card.freshness == .checking }
+
+    /// "You're offline. This is what {name} last shared."
+    public var isOffline: Bool { card.freshness == .offline }
+
+    /// "Updated …": the time of the Viewer's last successful sync.
+    public var lastSyncedAt: Date? { card.lastSyncedAt }
+
+    /// The categories with something to show, in the fixed category order.
+    /// Empty while checking.
+    public var sharedCategories: [ShareCategory] {
+        guard let slots = card.slots else { return [] }
+        return ShareCategory.allCases.filter { !(slots[$0]?.isEmpty ?? true) }
+    }
+
+    /// "Nothing to show right now.": not checking, and no slot has content.
+    /// A category switched off, nothing logged and a removed Viewer all look
+    /// like this (Req 8.10, 8.16).
+    public var showsNothing: Bool {
+        card.slots != nil && sharedCategories.isEmpty
+    }
+}
+
+/// What one round of fetches did.
+public struct ViewerSyncPass: Hashable, Sendable {
+    /// The store's outcome for each connection whose fetch returned.
+    public var outcomes: [UUID: ViewerApplyOutcome] = [:]
+    /// Connections whose fetch, or storing its result, failed. No event was
+    /// sent for them.
+    public var failed: Set<UUID> = []
+
+    public init(outcomes: [UUID: ViewerApplyOutcome] = [:], failed: Set<UUID> = []) {
+        self.outcomes = outcomes
+        self.failed = failed
+    }
+}
+
+/// Fetches every connection once and hands each result to the store. Used by
+/// the view model while the screen is visible and by the background task.
+public struct ViewerSyncEngine: Sendable {
+    public let store: ViewerStore
+    private let fetcher: any SnapshotFetching
+    private let now: @Sendable () -> Date
+
+    /// - Parameters:
+    ///   - fetcher: `SyncClient` (task 7.3).
+    ///   - now: the time a sync finished, shown as "Updated …".
+    public init(store: ViewerStore, fetcher: any SnapshotFetching, now: @escaping @Sendable () -> Date = { Date() }) {
+        self.store = store
+        self.fetcher = fetcher
+        self.now = now
+    }
+
+    /// Fetches all connections in parallel, each with its ETag, and applies
+    /// each result as it arrives.
+    public func syncAll() async -> ViewerSyncPass {
+        let connections = await store.connections
+        let store = self.store
+        let fetcher = self.fetcher
+        let now = self.now
+        return await withTaskGroup(of: (UUID, ViewerApplyOutcome?).self) { group in
+            for connection in connections {
+                group.addTask {
+                    let etag = await store.etag(for: connection.id)
+                    do {
+                        let fetched = try await fetcher.fetchSnapshot(grant: connection.grantID, ifNoneMatch: etag)
+                        return (connection.id, try await store.apply(fetched, to: connection.id, at: now()))
+                    } catch {
+                        return (connection.id, nil)
+                    }
+                }
+            }
+            var pass = ViewerSyncPass()
+            for await (id, outcome) in group {
+                if let outcome {
+                    pass.outcomes[id] = outcome
+                } else {
+                    pass.failed.insert(id)
+                }
+            }
+            return pass
+        }
+    }
+}
+
+/// The "Shared with me" screen's state. Build it inside `UnlockedScope.make`,
+/// because its cards hold another person's data.
+@MainActor
+@Observable
+public final class SharedWithMeViewModel {
+    /// How often connections are fetched while the screen is visible.
+    public static let pollInterval: Duration = .seconds(15)
+
+    /// One card per connection, in the order the connections were made.
+    public private(set) var cards: [SharedWithMeCard] = []
+    /// The last path report: nil before the first one.
+    public private(set) var isOnline: Bool?
+
+    @ObservationIgnored private let engine: ViewerSyncEngine
+    @ObservationIgnored private let pathMonitor: any NetworkPathMonitoring
+    @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
+    @ObservationIgnored private let interval: Duration
+    @ObservationIgnored private var syncTask: Task<Void, Never>?
+    @ObservationIgnored private var syncTaskID: UUID?
+    @ObservationIgnored private var syncAgain = false
+
+    /// - Parameters:
+    ///   - sleep: waits between polls and throws when cancelled. Tests pass
+    ///     one they end by hand.
+    public init(engine: ViewerSyncEngine,
+                pathMonitor: any NetworkPathMonitoring,
+                sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+                pollInterval: Duration = SharedWithMeViewModel.pollInterval) {
+        self.engine = engine
+        self.pathMonitor = pathMonitor
+        self.sleep = sleep
+        interval = pollInterval
+    }
+
+    /// Runs the screen until the calling task is cancelled: every card to
+    /// `.checking`, a sync as soon as a network path is reported, then a sync
+    /// every `pollInterval` while online. Drive it with `.task(id:)` on the
+    /// scene phase, so that it stops in the background and starts again, with
+    /// a fresh check, in the foreground.
+    public func run() async {
+        await engine.store.markNeedsCheck()
+        let updates = await engine.store.updates()
+        let paths = pathMonitor.pathUpdates()
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask {
+                for await list in updates { await self.publish(list) }
+            }
+            group.addTask {
+                for await online in paths { await self.pathChanged(online) }
+            }
+            group.addTask {
+                await self.poll()
+            }
+            await group.waitForAll()
+        }
+        syncTask?.cancel()
+        syncTask = nil
+        syncTaskID = nil
+    }
+
+    /// Checks every connection now, for pull to refresh or a silent push in
+    /// the foreground, and returns when the check is done. Does nothing while
+    /// offline.
+    public func refresh() async {
+        guard isOnline != false else { return }
+        requestSync()
+        await syncTask?.value
+    }
+
+    // MARK: Private
+
+    private func publish(_ list: [ViewerConnection]) {
+        let next = list.map(SharedWithMeCard.init)
+        if next != cards { cards = next }
+    }
+
+    private func pathChanged(_ online: Bool) async {
+        let wasOffline = isOnline == false
+        isOnline = online
+        if online {
+            if wasOffline { await engine.store.markNeedsCheck() }
+            requestSync()
+        } else {
+            await engine.store.markOffline()
+        }
+    }
+
+    private func poll() async {
+        while !Task.isCancelled {
+            do {
+                try await sleep(interval)
+            } catch {
+                return
+            }
+            if isOnline == true { requestSync() }
+        }
+    }
+
+    /// One round of fetches at a time; a request during a round asks for one
+    /// more.
+    private func requestSync() {
+        guard syncTask == nil else {
+            syncAgain = true
+            return
+        }
+        let id = UUID()
+        syncTaskID = id
+        syncTask = Task { [weak self] in
+            await self?.syncRounds(id)
+        }
+    }
+
+    private func syncRounds(_ id: UUID) async {
+        repeat {
+            syncAgain = false
+            _ = await engine.syncAll()
+        } while syncAgain && !Task.isCancelled
+        if syncTaskID == id {
+            syncTask = nil
+            syncTaskID = nil
+        }
+    }
+}
