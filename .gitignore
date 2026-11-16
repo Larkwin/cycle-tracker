@@ -2,4 +2,12 @@
 .playwright-mcp/
 .DS_Store
 
+# Xcode and Swift Package Manager build output and per-user state.
+# Package.resolved files are committed so dependency versions stay pinned.
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+
 # Do not ignore .kiro: the Kiroween rules require it in the repo.

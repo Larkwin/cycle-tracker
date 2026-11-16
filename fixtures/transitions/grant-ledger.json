@@ -1,0 +1,504 @@
+{
+  "$schema": "./transition-fixture.schema.json",
+  "formatVersion": 1,
+  "machine": "grantLedger",
+  "description": "Grant ledger: GrantLedger.apply(op) -> GrantLedger, canRead(viewer, grant) and Authorizer.canWriteSnapshot(account, grant). Covers add, setCategories, remove, stopAll and deleteAccount.",
+  "designRefs": [
+    "design.md > Revocation and offline Viewers (Req 8.9, 8.10, 8.15, 8.16, 12.3)",
+    "design.md > CycleCore (pure) > GrantLedger, Authorizer",
+    "design.md > Data Models > On the service",
+    "design.md > Property 26: Revocation removes access",
+    "design.md > Property 29: Only the grant owner can write"
+  ],
+  "requirements": ["8.2", "8.6", "8.9", "8.11", "8.13", "8.15", "9.7"],
+  "constants": {
+    "categories": [
+      "cycleAndPrediction",
+      "bleedDays",
+      "moodAndEnergy",
+      "painAndSymptoms",
+      "sexualActivityAndSexDrive",
+      "medicationAndHormones",
+      "notes"
+    ]
+  },
+  "rules": [
+    "live(grant) = grant exists AND NOT grant.revoked AND grant.generation == owner.generation AND owner.status == active.",
+    "canRead(viewer, grant) = live(grant) AND grant.viewer == viewer. An unknown grant id is not readable.",
+    "A read returns the grant's categories when canRead is true, and an empty category list when it is false.",
+    "canWriteSnapshot(account, grant) = account == grant.owner.",
+    "Every op whose owner (or account) has status deleting is ignored, except deleteAccount, which is idempotent.",
+    "add(grant, owner, viewer): ignored if the grant id already exists. Otherwise creates the grant with revoked = false, generation = owner.generation and no categories (Req 8.6).",
+    "setCategories(grant, categories): applied only when live(grant). Otherwise ignored.",
+    "remove(grant): sets revoked = true when the grant exists. Removing a removed grant changes nothing.",
+    "stopAll(owner): increments owner.generation by one, which ends every grant of that owner in one write.",
+    "deleteAccount(account): sets status = deleting. Generation and grants are untouched in the ledger; the service purges them (see delete-saga.json).",
+    "Ignored ops leave the state unchanged. Ops on a grant owned by one account never change grants owned by another."
+  ],
+  "scenarios": [
+    {
+      "id": "grant-categories-and-remove",
+      "title": "Add a person with everything off, switch categories on and off, then remove the person",
+      "tags": ["happyPath"],
+      "requirements": ["8.6", "8.9", "8.11"],
+      "appliesTo": ["client", "service"],
+      "initial": {
+        "accounts": {
+          "A": {"status": "active", "generation": 0},
+          "B": {"status": "active", "generation": 0},
+          "C": {"status": "active", "generation": 0}
+        },
+        "grants": {}
+      },
+      "steps": [
+        {
+          "event": {"type": "add", "grant": "g1", "owner": "A", "viewer": "B"},
+          "expect": {
+            "state": {
+              "accounts": {
+                "A": {"status": "active", "generation": 0},
+                "B": {"status": "active", "generation": 0},
+                "C": {"status": "active", "generation": 0}
+              },
+              "grants": {
+                "g1": {"owner": "A", "viewer": "B", "revoked": false, "generation": 0, "categories": []}
+              }
+            },
+            "reads": [
+              {"viewer": "B", "grant": "g1", "canRead": true, "categories": []},
+              {"viewer": "C", "grant": "g1", "canRead": false, "categories": []},
+              {"viewer": "B", "grant": "g9", "canRead": false, "categories": []}
+            ],
+            "writes": [
+              {"account": "A", "grant": "g1", "allowed": true},
+              {"account": "B", "grant": "g1", "allowed": false},
+              {"account": "C", "grant": "g1", "allowed": false}
+            ]
+          }
+        },
+        {
+          "event": {"type": "setCategories", "grant": "g1", "categories": ["cycleAndPrediction", "bleedDays"]},
+          "expect": {
+            "state": {
+              "accounts": {
+                "A": {"status": "active", "generation": 0},
+                "B": {"status": "active", "generation": 0},
+                "C": {"status": "active", "generation": 0}
+              },
+              "grants": {
+                "g1": {"owner": "A", "viewer": "B", "revoked": false, "generation": 0, "categories": ["cycleAndPrediction", "bleedDays"]}
+              }
+            },
+            "reads": [
+              {"viewer": "B", "grant": "g1", "canRead": true, "categories": ["cycleAndPrediction", "bleedDays"]},
+              {"viewer": "C", "grant": "g1", "canRead": false, "categories": []}
+            ]
+          }
+        },
+        {
+          "event": {"type": "setCategories", "grant": "g1", "categories": ["cycleAndPrediction"]},
+          "expect": {
+            "state": {
+              "accounts": {
+                "A": {"status": "active", "generation": 0},
+                "B": {"status": "active", "generation": 0},
+                "C": {"status": "active", "generation": 0}
+              },
+              "grants": {
+                "g1": {"owner": "A", "viewer": "B", "revoked": false, "generation": 0, "categories": ["cycleAndPrediction"]}
+              }
+            },
+            "reads": [
+              {"viewer": "B", "grant": "g1", "canRead": true, "categories": ["cycleAndPrediction"]}
+            ]
+          }
+        },
+        {
+          "event": {"type": "remove", "grant": "g1"},
+          "expect": {
+            "state": {
+              "accounts": {
+                "A": {"status": "active", "generation": 0},
+                "B": {"status": "active", "generation": 0},
+                "C": {"status": "active", "generation": 0}
+              },
+              "grants": {
+                "g1": {"owner": "A", "viewer": "B", "revoked": true, "generation": 0, "categories": ["cycleAndPrediction"]}
+              }
+            },
+            "reads": [
+              {"viewer": "B", "grant": "g1", "canRead": false, "categories": []}
+            ]
+          }
+        },
+        {
+          "event": {"type": "setCategories", "grant": "g1", "categories": ["notes"]},
+          "expect": {
+            "state": {
+              "accounts": {
+                "A": {"status": "active", "generation": 0},
+                "B": {"status": "active", "generation": 0},
+                "C": {"status": "active", "generation": 0}
+              },
+              "grants": {
+                "g1": {"owner": "A", "viewer": "B", "revoked": true, "generation": 0, "categories": ["cycleAndPrediction"]}
+              }
+            },
+            "reads": [
+              {"viewer": "B", "grant": "g1", "canRead": false, "categories": []}
+            ]
+          }
+        },
+        {
+          "event": {"type": "remove", "grant": "g1"},
+          "expect": {
+            "state": {
+              "accounts": {
+                "A": {"status": "active", "generation": 0},
+                "B": {"status": "active", "generation": 0},
+                "C": {"status": "active", "generation": 0}
+              },
+              "grants": {
+                "g1": {"owner": "A", "viewer": "B", "revoked": true, "generation": 0, "categories": ["cycleAndPrediction"]}
+              }
+            },
+            "reads": [
+              {"viewer": "B", "grant": "g1", "canRead": false, "categories": []}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "grant-stop-all-with-multiple-grants",
+      "title": "Stop all sharing ends every grant of the owner in one op, leaves the other direction alone, and a later add works",
+      "tags": ["edgeCase"],
+      "requirements": ["8.2", "8.13", "8.15", "8.11"],
+      "appliesTo": ["client", "service"],
+      "initial": {
+        "accounts": {
+          "A": {"status": "active", "generation": 0},
+          "B": {"status": "active", "generation": 0},
+          "C": {"status": "active", "generation": 0},
+          "D": {"status": "active", "generation": 0}
+        },
+        "grants": {
+          "g1": {"owner": "A", "viewer": "B", "revoked": false, "generation": 0, "categories": ["bleedDays"]},
+          "g2": {"owner": "A", "viewer": "C", "revoked": false, "generation": 0, "categories": ["moodAndEnergy"]},
+          "g3": {"owner": "A", "viewer": "D", "revoked": false, "generation": 0, "categories": ["cycleAndPrediction", "notes"]},
+          "g4": {"owner": "B", "viewer": "A", "revoked": false, "generation": 0, "categories": ["painAndSymptoms"]}
+        }
+      },
+      "steps": [
+        {
+          "event": {"type": "stopAll", "owner": "A"},
+          "expect": {
+            "state": {
+              "accounts": {
+                "A": {"status": "active", "generation": 1},
+                "B": {"status": "active", "generation": 0},
+                "C": {"status": "active", "generation": 0},
+                "D": {"status": "active", "generation": 0}
+              },
+              "grants": {
+                "g1": {"owner": "A", "viewer": "B", "revoked": false, "generation": 0, "categories": ["bleedDays"]},
+                "g2": {"owner": "A", "viewer": "C", "revoked": false, "generation": 0, "categories": ["moodAndEnergy"]},
+                "g3": {"owner": "A", "viewer": "D", "revoked": false, "generation": 0, "categories": ["cycleAndPrediction", "notes"]},
+                "g4": {"owner": "B", "viewer": "A", "revoked": false, "generation": 0, "categories": ["painAndSymptoms"]}
+              }
+            },
+            "reads": [
+              {"viewer": "B", "grant": "g1", "canRead": false, "categories": []},
+              {"viewer": "C", "grant": "g2", "canRead": false, "categories": []},
+              {"viewer": "D", "grant": "g3", "canRead": false, "categories": []},
+              {"viewer": "A", "grant": "g4", "canRead": true, "categories": ["painAndSymptoms"]}
+            ],
+            "writes": [
+              {"account": "B", "grant": "g4", "allowed": true},
+              {"account": "A", "grant": "g4", "allowed": false}
+            ]
+          }
+        },
+        {
+          "event": {"type": "setCategories", "grant": "g1", "categories": ["bleedDays", "notes"]},
+          "expect": {
+            "state": {
+              "accounts": {
+                "A": {"status": "active", "generation": 1},
+                "B": {"status": "active", "generation": 0},
+                "C": {"status": "active", "generation": 0},
+                "D": {"status": "active", "generation": 0}
+              },
+              "grants": {
+                "g1": {"owner": "A", "viewer": "B", "revoked": false, "generation": 0, "categories": ["bleedDays"]},
+                "g2": {"owner": "A", "viewer": "C", "revoked": false, "generation": 0, "categories": ["moodAndEnergy"]},
+                "g3": {"owner": "A", "viewer": "D", "revoked": false, "generation": 0, "categories": ["cycleAndPrediction", "notes"]},
+                "g4": {"owner": "B", "viewer": "A", "revoked": false, "generation": 0, "categories": ["painAndSymptoms"]}
+              }
+            },
+            "reads": [
+              {"viewer": "B", "grant": "g1", "canRead": false, "categories": []}
+            ]
+          }
+        },
+        {
+          "event": {"type": "add", "grant": "g5", "owner": "A", "viewer": "B"},
+          "expect": {
+            "state": {
+              "accounts": {
+                "A": {"status": "active", "generation": 1},
+                "B": {"status": "active", "generation": 0},
+                "C": {"status": "active", "generation": 0},
+                "D": {"status": "active", "generation": 0}
+              },
+              "grants": {
+                "g1": {"owner": "A", "viewer": "B", "revoked": false, "generation": 0, "categories": ["bleedDays"]},
+                "g2": {"owner": "A", "viewer": "C", "revoked": false, "generation": 0, "categories": ["moodAndEnergy"]},
+                "g3": {"owner": "A", "viewer": "D", "revoked": false, "generation": 0, "categories": ["cycleAndPrediction", "notes"]},
+                "g4": {"owner": "B", "viewer": "A", "revoked": false, "generation": 0, "categories": ["painAndSymptoms"]},
+                "g5": {"owner": "A", "viewer": "B", "revoked": false, "generation": 1, "categories": []}
+              }
+            },
+            "reads": [
+              {"viewer": "B", "grant": "g5", "canRead": true, "categories": []},
+              {"viewer": "B", "grant": "g1", "canRead": false, "categories": []}
+            ]
+          }
+        },
+        {
+          "event": {"type": "setCategories", "grant": "g5", "categories": ["bleedDays"]},
+          "expect": {
+            "state": {
+              "accounts": {
+                "A": {"status": "active", "generation": 1},
+                "B": {"status": "active", "generation": 0},
+                "C": {"status": "active", "generation": 0},
+                "D": {"status": "active", "generation": 0}
+              },
+              "grants": {
+                "g1": {"owner": "A", "viewer": "B", "revoked": false, "generation": 0, "categories": ["bleedDays"]},
+                "g2": {"owner": "A", "viewer": "C", "revoked": false, "generation": 0, "categories": ["moodAndEnergy"]},
+                "g3": {"owner": "A", "viewer": "D", "revoked": false, "generation": 0, "categories": ["cycleAndPrediction", "notes"]},
+                "g4": {"owner": "B", "viewer": "A", "revoked": false, "generation": 0, "categories": ["painAndSymptoms"]},
+                "g5": {"owner": "A", "viewer": "B", "revoked": false, "generation": 1, "categories": ["bleedDays"]}
+              }
+            },
+            "reads": [
+              {"viewer": "B", "grant": "g5", "canRead": true, "categories": ["bleedDays"]}
+            ]
+          }
+        },
+        {
+          "event": {"type": "stopAll", "owner": "A"},
+          "expect": {
+            "state": {
+              "accounts": {
+                "A": {"status": "active", "generation": 2},
+                "B": {"status": "active", "generation": 0},
+                "C": {"status": "active", "generation": 0},
+                "D": {"status": "active", "generation": 0}
+              },
+              "grants": {
+                "g1": {"owner": "A", "viewer": "B", "revoked": false, "generation": 0, "categories": ["bleedDays"]},
+                "g2": {"owner": "A", "viewer": "C", "revoked": false, "generation": 0, "categories": ["moodAndEnergy"]},
+                "g3": {"owner": "A", "viewer": "D", "revoked": false, "generation": 0, "categories": ["cycleAndPrediction", "notes"]},
+                "g4": {"owner": "B", "viewer": "A", "revoked": false, "generation": 0, "categories": ["painAndSymptoms"]},
+                "g5": {"owner": "A", "viewer": "B", "revoked": false, "generation": 1, "categories": ["bleedDays"]}
+              }
+            },
+            "reads": [
+              {"viewer": "B", "grant": "g5", "canRead": false, "categories": []},
+              {"viewer": "A", "grant": "g4", "canRead": true, "categories": ["painAndSymptoms"]}
+            ]
+          }
+        },
+        {
+          "event": {"type": "stopAll", "owner": "B"},
+          "expect": {
+            "state": {
+              "accounts": {
+                "A": {"status": "active", "generation": 2},
+                "B": {"status": "active", "generation": 1},
+                "C": {"status": "active", "generation": 0},
+                "D": {"status": "active", "generation": 0}
+              },
+              "grants": {
+                "g1": {"owner": "A", "viewer": "B", "revoked": false, "generation": 0, "categories": ["bleedDays"]},
+                "g2": {"owner": "A", "viewer": "C", "revoked": false, "generation": 0, "categories": ["moodAndEnergy"]},
+                "g3": {"owner": "A", "viewer": "D", "revoked": false, "generation": 0, "categories": ["cycleAndPrediction", "notes"]},
+                "g4": {"owner": "B", "viewer": "A", "revoked": false, "generation": 0, "categories": ["painAndSymptoms"]},
+                "g5": {"owner": "A", "viewer": "B", "revoked": false, "generation": 1, "categories": ["bleedDays"]}
+              }
+            },
+            "reads": [
+              {"viewer": "A", "grant": "g4", "canRead": false, "categories": []},
+              {"viewer": "B", "grant": "g5", "canRead": false, "categories": []}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "grant-remove-one-keeps-others",
+      "title": "Removing one person leaves the owner's other grants and the reverse direction readable; all categories off still reads as empty",
+      "tags": ["edgeCase"],
+      "requirements": ["8.9", "8.13"],
+      "appliesTo": ["client", "service"],
+      "initial": {
+        "accounts": {
+          "A": {"status": "active", "generation": 0},
+          "B": {"status": "active", "generation": 0},
+          "C": {"status": "active", "generation": 0}
+        },
+        "grants": {
+          "g1": {"owner": "A", "viewer": "B", "revoked": false, "generation": 0, "categories": ["bleedDays"]},
+          "g2": {"owner": "A", "viewer": "C", "revoked": false, "generation": 0, "categories": ["bleedDays"]},
+          "g3": {"owner": "B", "viewer": "A", "revoked": false, "generation": 0, "categories": ["moodAndEnergy"]}
+        }
+      },
+      "steps": [
+        {
+          "event": {"type": "remove", "grant": "g1"},
+          "expect": {
+            "state": {
+              "accounts": {
+                "A": {"status": "active", "generation": 0},
+                "B": {"status": "active", "generation": 0},
+                "C": {"status": "active", "generation": 0}
+              },
+              "grants": {
+                "g1": {"owner": "A", "viewer": "B", "revoked": true, "generation": 0, "categories": ["bleedDays"]},
+                "g2": {"owner": "A", "viewer": "C", "revoked": false, "generation": 0, "categories": ["bleedDays"]},
+                "g3": {"owner": "B", "viewer": "A", "revoked": false, "generation": 0, "categories": ["moodAndEnergy"]}
+              }
+            },
+            "reads": [
+              {"viewer": "B", "grant": "g1", "canRead": false, "categories": []},
+              {"viewer": "C", "grant": "g2", "canRead": true, "categories": ["bleedDays"]},
+              {"viewer": "A", "grant": "g3", "canRead": true, "categories": ["moodAndEnergy"]}
+            ]
+          }
+        },
+        {
+          "event": {"type": "setCategories", "grant": "g2", "categories": []},
+          "expect": {
+            "state": {
+              "accounts": {
+                "A": {"status": "active", "generation": 0},
+                "B": {"status": "active", "generation": 0},
+                "C": {"status": "active", "generation": 0}
+              },
+              "grants": {
+                "g1": {"owner": "A", "viewer": "B", "revoked": true, "generation": 0, "categories": ["bleedDays"]},
+                "g2": {"owner": "A", "viewer": "C", "revoked": false, "generation": 0, "categories": []},
+                "g3": {"owner": "B", "viewer": "A", "revoked": false, "generation": 0, "categories": ["moodAndEnergy"]}
+              }
+            },
+            "reads": [
+              {"viewer": "C", "grant": "g2", "canRead": true, "categories": []},
+              {"viewer": "A", "grant": "g3", "canRead": true, "categories": ["moodAndEnergy"]}
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "grant-delete-account-kills-reads",
+      "title": "deleteAccount flips the owner to deleting, every read of the owner's grants fails at once, and later owner ops are ignored",
+      "tags": ["edgeCase"],
+      "requirements": ["9.7", "8.9"],
+      "appliesTo": ["client", "service"],
+      "initial": {
+        "accounts": {
+          "A": {"status": "active", "generation": 0},
+          "B": {"status": "active", "generation": 0},
+          "C": {"status": "active", "generation": 0}
+        },
+        "grants": {
+          "g1": {"owner": "A", "viewer": "B", "revoked": false, "generation": 0, "categories": ["bleedDays"]},
+          "g2": {"owner": "A", "viewer": "C", "revoked": false, "generation": 0, "categories": ["moodAndEnergy"]}
+        }
+      },
+      "steps": [
+        {
+          "event": {"type": "deleteAccount", "account": "A"},
+          "expect": {
+            "state": {
+              "accounts": {
+                "A": {"status": "deleting", "generation": 0},
+                "B": {"status": "active", "generation": 0},
+                "C": {"status": "active", "generation": 0}
+              },
+              "grants": {
+                "g1": {"owner": "A", "viewer": "B", "revoked": false, "generation": 0, "categories": ["bleedDays"]},
+                "g2": {"owner": "A", "viewer": "C", "revoked": false, "generation": 0, "categories": ["moodAndEnergy"]}
+              }
+            },
+            "reads": [
+              {"viewer": "B", "grant": "g1", "canRead": false, "categories": []},
+              {"viewer": "C", "grant": "g2", "canRead": false, "categories": []}
+            ]
+          }
+        },
+        {
+          "event": {"type": "add", "grant": "g3", "owner": "A", "viewer": "B"},
+          "expect": {
+            "state": {
+              "accounts": {
+                "A": {"status": "deleting", "generation": 0},
+                "B": {"status": "active", "generation": 0},
+                "C": {"status": "active", "generation": 0}
+              },
+              "grants": {
+                "g1": {"owner": "A", "viewer": "B", "revoked": false, "generation": 0, "categories": ["bleedDays"]},
+                "g2": {"owner": "A", "viewer": "C", "revoked": false, "generation": 0, "categories": ["moodAndEnergy"]}
+              }
+            },
+            "reads": [
+              {"viewer": "B", "grant": "g3", "canRead": false, "categories": []}
+            ]
+          }
+        },
+        {
+          "event": {"type": "stopAll", "owner": "A"},
+          "expect": {
+            "state": {
+              "accounts": {
+                "A": {"status": "deleting", "generation": 0},
+                "B": {"status": "active", "generation": 0},
+                "C": {"status": "active", "generation": 0}
+              },
+              "grants": {
+                "g1": {"owner": "A", "viewer": "B", "revoked": false, "generation": 0, "categories": ["bleedDays"]},
+                "g2": {"owner": "A", "viewer": "C", "revoked": false, "generation": 0, "categories": ["moodAndEnergy"]}
+              }
+            },
+            "reads": [
+              {"viewer": "B", "grant": "g1", "canRead": false, "categories": []}
+            ]
+          }
+        },
+        {
+          "event": {"type": "deleteAccount", "account": "A"},
+          "expect": {
+            "state": {
+              "accounts": {
+                "A": {"status": "deleting", "generation": 0},
+                "B": {"status": "active", "generation": 0},
+                "C": {"status": "active", "generation": 0}
+              },
+              "grants": {
+                "g1": {"owner": "A", "viewer": "B", "revoked": false, "generation": 0, "categories": ["bleedDays"]},
+                "g2": {"owner": "A", "viewer": "C", "revoked": false, "generation": 0, "categories": ["moodAndEnergy"]}
+              }
+            },
+            "reads": [
+              {"viewer": "B", "grant": "g1", "canRead": false, "categories": []},
+              {"viewer": "C", "grant": "g2", "canRead": false, "categories": []}
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

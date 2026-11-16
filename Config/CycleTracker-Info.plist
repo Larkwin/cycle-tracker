@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Keys the build settings cannot generate, merged into the app's generated
+  Info.plist (GENERATE_INFOPLIST_FILE = YES with INFOPLIST_FILE pointing here).
+  Every other key stays an INFOPLIST_KEY_* build setting.
+
+  It lives outside CycleTracker/, the file-system-synchronized folder, so it is
+  not copied into the bundle as a resource.
+
+  - BGTaskSchedulerPermittedIdentifiers: the sharing sync background task
+    (task 6.8, BackgroundShareSync.taskIdentifier() in CycleFeatures).
+  - UIBackgroundModes fetch: needed for BGAppRefreshTask. Task 7.3 adds
+    remote-notification here for the silent push.
+-->
+<plist version="1.0">
+<dict>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).share-sync</string>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
+</dict>
+</plist>

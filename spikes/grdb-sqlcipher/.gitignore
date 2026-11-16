@@ -1,0 +1,4 @@
+# Recreated by scripts/fetch-grdb-sqlcipher.sh
+Vendor/
+.build/
+.swiftpm/

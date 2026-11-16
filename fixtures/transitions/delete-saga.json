@@ -1,0 +1,362 @@
+{
+  "$schema": "./transition-fixture.schema.json",
+  "formatVersion": 1,
+  "machine": "deleteSaga",
+  "description": "Delete-everything saga: DeleteSaga.apply(event) with phase and dataVisible. The phone is erased first; the server step (DELETE /account) is retried until it succeeds and is idempotent.",
+  "designRefs": [
+    "design.md > Delete everything (Req 9.7, 9.8, 9.10)",
+    "design.md > CycleCore (pure) > DeleteSaga",
+    "design.md > Property 33: Delete hides data at once and always finishes"
+  ],
+  "requirements": ["9.7", "9.10"],
+  "rules": [
+    "intact + confirm -> localErased. The delete intent is written and the database key destroyed as one step.",
+    "localErased + localCleanupFailed or relaunch -> localErased. Cleanup resumes from the persisted intent.",
+    "localErased + localCleanupDone -> awaitingServer when hasAccount, erased when not.",
+    "awaitingServer + serverFailed or relaunch -> awaitingServer. serverFailed covers offline and every server error.",
+    "awaitingServer + serverConfirmed -> erased. With an account this is the only way to reach erased.",
+    "erased is absorbing. Every event not listed above leaves the state unchanged.",
+    "Outputs are functions of the state; see stateOutputs. The identity signing key is kept until erased because DELETE /account needs it.",
+    "Server side: DELETE /account first sets account.status = deleting in one conditional write (reads stop at once), then purges grants, snapshots, invites and push tokens owned by the account, and answers ok only when the purge is complete. A retry continues the purge. A retry after a completed purge answers ok."
+  ],
+  "stateOutputs": [
+    {"state": {"phase": "intact", "hasAccount": true}, "outputs": {"dataVisible": true, "dbKeyExists": true, "identityKeyExists": true, "intentExists": false}},
+    {"state": {"phase": "intact", "hasAccount": false}, "outputs": {"dataVisible": true, "dbKeyExists": true, "identityKeyExists": false, "intentExists": false}},
+    {"state": {"phase": "localErased", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}},
+    {"state": {"phase": "localErased", "hasAccount": false}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": false, "intentExists": true}},
+    {"state": {"phase": "awaitingServer", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}},
+    {"state": {"phase": "erased", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": false, "intentExists": false}},
+    {"state": {"phase": "erased", "hasAccount": false}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": false, "intentExists": false}}
+  ],
+  "table": {
+    "rows": [
+      {"from": {"phase": "intact", "hasAccount": true}, "event": {"type": "confirm"}, "to": {"phase": "localErased", "hasAccount": true}},
+      {"from": {"phase": "intact", "hasAccount": true}, "event": {"type": "localCleanupFailed"}, "to": {"phase": "intact", "hasAccount": true}},
+      {"from": {"phase": "intact", "hasAccount": true}, "event": {"type": "localCleanupDone"}, "to": {"phase": "intact", "hasAccount": true}},
+      {"from": {"phase": "intact", "hasAccount": true}, "event": {"type": "serverFailed"}, "to": {"phase": "intact", "hasAccount": true}},
+      {"from": {"phase": "intact", "hasAccount": true}, "event": {"type": "serverConfirmed"}, "to": {"phase": "intact", "hasAccount": true}},
+      {"from": {"phase": "intact", "hasAccount": true}, "event": {"type": "relaunch"}, "to": {"phase": "intact", "hasAccount": true}},
+      {"from": {"phase": "intact", "hasAccount": false}, "event": {"type": "confirm"}, "to": {"phase": "localErased", "hasAccount": false}},
+      {"from": {"phase": "intact", "hasAccount": false}, "event": {"type": "localCleanupFailed"}, "to": {"phase": "intact", "hasAccount": false}},
+      {"from": {"phase": "intact", "hasAccount": false}, "event": {"type": "localCleanupDone"}, "to": {"phase": "intact", "hasAccount": false}},
+      {"from": {"phase": "intact", "hasAccount": false}, "event": {"type": "serverFailed"}, "to": {"phase": "intact", "hasAccount": false}},
+      {"from": {"phase": "intact", "hasAccount": false}, "event": {"type": "serverConfirmed"}, "to": {"phase": "intact", "hasAccount": false}},
+      {"from": {"phase": "intact", "hasAccount": false}, "event": {"type": "relaunch"}, "to": {"phase": "intact", "hasAccount": false}},
+      {"from": {"phase": "localErased", "hasAccount": true}, "event": {"type": "confirm"}, "to": {"phase": "localErased", "hasAccount": true}},
+      {"from": {"phase": "localErased", "hasAccount": true}, "event": {"type": "localCleanupFailed"}, "to": {"phase": "localErased", "hasAccount": true}},
+      {"from": {"phase": "localErased", "hasAccount": true}, "event": {"type": "localCleanupDone"}, "to": {"phase": "awaitingServer", "hasAccount": true}},
+      {"from": {"phase": "localErased", "hasAccount": true}, "event": {"type": "serverFailed"}, "to": {"phase": "localErased", "hasAccount": true}},
+      {"from": {"phase": "localErased", "hasAccount": true}, "event": {"type": "serverConfirmed"}, "to": {"phase": "localErased", "hasAccount": true}},
+      {"from": {"phase": "localErased", "hasAccount": true}, "event": {"type": "relaunch"}, "to": {"phase": "localErased", "hasAccount": true}},
+      {"from": {"phase": "localErased", "hasAccount": false}, "event": {"type": "confirm"}, "to": {"phase": "localErased", "hasAccount": false}},
+      {"from": {"phase": "localErased", "hasAccount": false}, "event": {"type": "localCleanupFailed"}, "to": {"phase": "localErased", "hasAccount": false}},
+      {"from": {"phase": "localErased", "hasAccount": false}, "event": {"type": "localCleanupDone"}, "to": {"phase": "erased", "hasAccount": false}},
+      {"from": {"phase": "localErased", "hasAccount": false}, "event": {"type": "serverFailed"}, "to": {"phase": "localErased", "hasAccount": false}},
+      {"from": {"phase": "localErased", "hasAccount": false}, "event": {"type": "serverConfirmed"}, "to": {"phase": "localErased", "hasAccount": false}},
+      {"from": {"phase": "localErased", "hasAccount": false}, "event": {"type": "relaunch"}, "to": {"phase": "localErased", "hasAccount": false}},
+      {"from": {"phase": "awaitingServer", "hasAccount": true}, "event": {"type": "confirm"}, "to": {"phase": "awaitingServer", "hasAccount": true}},
+      {"from": {"phase": "awaitingServer", "hasAccount": true}, "event": {"type": "localCleanupFailed"}, "to": {"phase": "awaitingServer", "hasAccount": true}},
+      {"from": {"phase": "awaitingServer", "hasAccount": true}, "event": {"type": "localCleanupDone"}, "to": {"phase": "awaitingServer", "hasAccount": true}},
+      {"from": {"phase": "awaitingServer", "hasAccount": true}, "event": {"type": "serverFailed"}, "to": {"phase": "awaitingServer", "hasAccount": true}},
+      {"from": {"phase": "awaitingServer", "hasAccount": true}, "event": {"type": "serverConfirmed"}, "to": {"phase": "erased", "hasAccount": true}},
+      {"from": {"phase": "awaitingServer", "hasAccount": true}, "event": {"type": "relaunch"}, "to": {"phase": "awaitingServer", "hasAccount": true}},
+      {"from": {"phase": "erased", "hasAccount": true}, "event": {"type": "confirm"}, "to": {"phase": "erased", "hasAccount": true}},
+      {"from": {"phase": "erased", "hasAccount": true}, "event": {"type": "localCleanupFailed"}, "to": {"phase": "erased", "hasAccount": true}},
+      {"from": {"phase": "erased", "hasAccount": true}, "event": {"type": "localCleanupDone"}, "to": {"phase": "erased", "hasAccount": true}},
+      {"from": {"phase": "erased", "hasAccount": true}, "event": {"type": "serverFailed"}, "to": {"phase": "erased", "hasAccount": true}},
+      {"from": {"phase": "erased", "hasAccount": true}, "event": {"type": "serverConfirmed"}, "to": {"phase": "erased", "hasAccount": true}},
+      {"from": {"phase": "erased", "hasAccount": true}, "event": {"type": "relaunch"}, "to": {"phase": "erased", "hasAccount": true}},
+      {"from": {"phase": "erased", "hasAccount": false}, "event": {"type": "confirm"}, "to": {"phase": "erased", "hasAccount": false}},
+      {"from": {"phase": "erased", "hasAccount": false}, "event": {"type": "localCleanupFailed"}, "to": {"phase": "erased", "hasAccount": false}},
+      {"from": {"phase": "erased", "hasAccount": false}, "event": {"type": "localCleanupDone"}, "to": {"phase": "erased", "hasAccount": false}},
+      {"from": {"phase": "erased", "hasAccount": false}, "event": {"type": "serverFailed"}, "to": {"phase": "erased", "hasAccount": false}},
+      {"from": {"phase": "erased", "hasAccount": false}, "event": {"type": "serverConfirmed"}, "to": {"phase": "erased", "hasAccount": false}},
+      {"from": {"phase": "erased", "hasAccount": false}, "event": {"type": "relaunch"}, "to": {"phase": "erased", "hasAccount": false}}
+    ]
+  },
+  "scenarios": [
+    {
+      "id": "delete-online-happy-path",
+      "title": "Delete while online: the phone is erased, then the server confirms",
+      "tags": ["happyPath"],
+      "requirements": ["9.7"],
+      "appliesTo": ["client", "service"],
+      "context": {"account": "A"},
+      "initial": {
+        "saga": {"phase": "intact", "hasAccount": true},
+        "server": {
+          "accounts": {
+            "A": {"status": "active", "generation": 0},
+            "B": {"status": "active", "generation": 0},
+            "C": {"status": "active", "generation": 0}
+          },
+          "grants": {
+            "g1": {"owner": "A", "viewer": "B", "revoked": false, "generation": 0},
+            "g2": {"owner": "A", "viewer": "C", "revoked": false, "generation": 0}
+          },
+          "invites": {"i1": {"owner": "A", "state": {"kind": "pending", "failedBinds": 0}}},
+          "pushTokens": ["A", "B"]
+        }
+      },
+      "steps": [
+        {
+          "event": {"type": "confirm"},
+          "expect": {"state": {"phase": "localErased", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}}
+        },
+        {
+          "event": {"type": "localCleanupDone"},
+          "expect": {"state": {"phase": "awaitingServer", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}},
+          "server": {
+            "request": null,
+            "expect": {"accountStatus": "active", "purgeComplete": false, "reads": [{"viewer": "B", "grant": "g1", "canRead": true}, {"viewer": "C", "grant": "g2", "canRead": true}]}
+          }
+        },
+        {
+          "event": {"type": "serverConfirmed"},
+          "expect": {"state": {"phase": "erased", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": false, "intentExists": false}},
+          "server": {
+            "request": "DELETE /account",
+            "fault": "none",
+            "expect": {"response": "ok", "purgeComplete": true, "reads": [{"viewer": "B", "grant": "g1", "canRead": false}, {"viewer": "C", "grant": "g2", "canRead": false}]}
+          }
+        }
+      ]
+    },
+    {
+      "id": "delete-offline-then-reconnect",
+      "title": "Delete in airplane mode: data is hidden at once, Viewers keep access until the phone reconnects, then sharing ends",
+      "tags": ["edgeCase"],
+      "requirements": ["9.7", "9.10"],
+      "appliesTo": ["client", "service"],
+      "context": {"account": "A"},
+      "initial": {
+        "saga": {"phase": "intact", "hasAccount": true},
+        "server": {
+          "accounts": {
+            "A": {"status": "active", "generation": 0},
+            "B": {"status": "active", "generation": 0}
+          },
+          "grants": {
+            "g1": {"owner": "A", "viewer": "B", "revoked": false, "generation": 0}
+          },
+          "invites": {},
+          "pushTokens": ["A"]
+        }
+      },
+      "steps": [
+        {
+          "event": {"type": "confirm"},
+          "expect": {"state": {"phase": "localErased", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}}
+        },
+        {
+          "event": {"type": "localCleanupDone"},
+          "expect": {"state": {"phase": "awaitingServer", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}}
+        },
+        {
+          "event": {"type": "serverFailed"},
+          "expect": {"state": {"phase": "awaitingServer", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}},
+          "server": {
+            "request": null,
+            "expect": {"accountStatus": "active", "purgeComplete": false, "reads": [{"viewer": "B", "grant": "g1", "canRead": true}]}
+          }
+        },
+        {
+          "event": {"type": "relaunch"},
+          "expect": {"state": {"phase": "awaitingServer", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}}
+        },
+        {
+          "event": {"type": "serverFailed"},
+          "expect": {"state": {"phase": "awaitingServer", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}},
+          "server": {
+            "request": null,
+            "expect": {"accountStatus": "active", "purgeComplete": false, "reads": [{"viewer": "B", "grant": "g1", "canRead": true}]}
+          }
+        },
+        {
+          "event": {"type": "serverConfirmed"},
+          "expect": {"state": {"phase": "erased", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": false, "intentExists": false}},
+          "server": {
+            "request": "DELETE /account",
+            "fault": "none",
+            "expect": {"response": "ok", "purgeComplete": true, "reads": [{"viewer": "B", "grant": "g1", "canRead": false}]}
+          }
+        }
+      ]
+    },
+    {
+      "id": "delete-retried-after-partial-server-purge",
+      "title": "The server fails once before writing anything and once part-way through the purge; the retry finishes the purge",
+      "tags": ["edgeCase"],
+      "requirements": ["9.7", "9.10"],
+      "appliesTo": ["client", "service"],
+      "context": {"account": "A"},
+      "initial": {
+        "saga": {"phase": "intact", "hasAccount": true},
+        "server": {
+          "accounts": {
+            "A": {"status": "active", "generation": 0},
+            "B": {"status": "active", "generation": 0},
+            "C": {"status": "active", "generation": 0}
+          },
+          "grants": {
+            "g1": {"owner": "A", "viewer": "B", "revoked": false, "generation": 0},
+            "g2": {"owner": "A", "viewer": "C", "revoked": false, "generation": 0}
+          },
+          "invites": {
+            "i1": {"owner": "A", "state": {"kind": "pending", "failedBinds": 0}},
+            "i2": {"owner": "A", "state": {"kind": "bound", "failedBinds": 1}}
+          },
+          "pushTokens": ["A", "B", "C"]
+        }
+      },
+      "steps": [
+        {
+          "event": {"type": "confirm"},
+          "expect": {"state": {"phase": "localErased", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}}
+        },
+        {
+          "event": {"type": "localCleanupDone"},
+          "expect": {"state": {"phase": "awaitingServer", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}}
+        },
+        {
+          "event": {"type": "serverFailed"},
+          "expect": {"state": {"phase": "awaitingServer", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}},
+          "server": {
+            "request": "DELETE /account",
+            "fault": "failBeforeAnyWrite",
+            "expect": {"response": "error", "accountStatus": "active", "purgeComplete": false, "reads": [{"viewer": "B", "grant": "g1", "canRead": true}, {"viewer": "C", "grant": "g2", "canRead": true}]}
+          }
+        },
+        {
+          "event": {"type": "serverFailed"},
+          "expect": {"state": {"phase": "awaitingServer", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}},
+          "server": {
+            "request": "DELETE /account",
+            "fault": "failMidPurge",
+            "expect": {"response": "error", "accountStatus": "deleting", "purgeComplete": false, "reads": [{"viewer": "B", "grant": "g1", "canRead": false}, {"viewer": "C", "grant": "g2", "canRead": false}]}
+          }
+        },
+        {
+          "event": {"type": "relaunch"},
+          "expect": {"state": {"phase": "awaitingServer", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}}
+        },
+        {
+          "event": {"type": "serverConfirmed"},
+          "expect": {"state": {"phase": "erased", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": false, "intentExists": false}},
+          "server": {
+            "request": "DELETE /account",
+            "fault": "none",
+            "expect": {"response": "ok", "purgeComplete": true, "reads": [{"viewer": "B", "grant": "g1", "canRead": false}, {"viewer": "C", "grant": "g2", "canRead": false}]}
+          }
+        }
+      ]
+    },
+    {
+      "id": "delete-response-lost-after-purge",
+      "title": "The server finishes the purge but the response is lost; the retry on a purged account still answers ok",
+      "tags": ["edgeCase"],
+      "requirements": ["9.7", "9.10"],
+      "appliesTo": ["client", "service"],
+      "context": {"account": "A"},
+      "initial": {
+        "saga": {"phase": "intact", "hasAccount": true},
+        "server": {
+          "accounts": {
+            "A": {"status": "active", "generation": 0},
+            "B": {"status": "active", "generation": 0}
+          },
+          "grants": {
+            "g1": {"owner": "A", "viewer": "B", "revoked": false, "generation": 0}
+          },
+          "invites": {},
+          "pushTokens": ["A"]
+        }
+      },
+      "steps": [
+        {
+          "event": {"type": "confirm"},
+          "expect": {"state": {"phase": "localErased", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}}
+        },
+        {
+          "event": {"type": "localCleanupDone"},
+          "expect": {"state": {"phase": "awaitingServer", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}}
+        },
+        {
+          "event": {"type": "serverFailed"},
+          "expect": {"state": {"phase": "awaitingServer", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}},
+          "server": {
+            "request": "DELETE /account",
+            "fault": "dropResponse",
+            "expect": {"response": "noResponse", "purgeComplete": true, "reads": [{"viewer": "B", "grant": "g1", "canRead": false}]}
+          }
+        },
+        {
+          "event": {"type": "serverConfirmed"},
+          "expect": {"state": {"phase": "erased", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": false, "intentExists": false}},
+          "server": {
+            "request": "DELETE /account",
+            "fault": "none",
+            "expect": {"response": "ok", "purgeComplete": true, "reads": [{"viewer": "B", "grant": "g1", "canRead": false}]}
+          }
+        }
+      ]
+    },
+    {
+      "id": "delete-crash-during-local-cleanup",
+      "title": "The app is killed during local cleanup twice; each relaunch resumes from the intent with the data still hidden",
+      "tags": ["edgeCase"],
+      "requirements": ["9.7", "9.10"],
+      "appliesTo": ["client"],
+      "initial": {
+        "saga": {"phase": "intact", "hasAccount": true}
+      },
+      "steps": [
+        {"event": {"type": "confirm"}, "expect": {"state": {"phase": "localErased", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}}},
+        {"event": {"type": "localCleanupFailed"}, "expect": {"state": {"phase": "localErased", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}}},
+        {"event": {"type": "relaunch"}, "expect": {"state": {"phase": "localErased", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}}},
+        {"event": {"type": "localCleanupFailed"}, "expect": {"state": {"phase": "localErased", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}}},
+        {"event": {"type": "relaunch"}, "expect": {"state": {"phase": "localErased", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}}},
+        {"event": {"type": "localCleanupDone"}, "expect": {"state": {"phase": "awaitingServer", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}}},
+        {"event": {"type": "serverConfirmed"}, "expect": {"state": {"phase": "erased", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": false, "intentExists": false}}}
+      ]
+    },
+    {
+      "id": "delete-without-account",
+      "title": "A user who never shared goes straight from local cleanup to erased",
+      "tags": ["happyPath"],
+      "requirements": ["9.7"],
+      "appliesTo": ["client"],
+      "initial": {
+        "saga": {"phase": "intact", "hasAccount": false}
+      },
+      "steps": [
+        {"event": {"type": "confirm"}, "expect": {"state": {"phase": "localErased", "hasAccount": false}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": false, "intentExists": true}}},
+        {"event": {"type": "relaunch"}, "expect": {"state": {"phase": "localErased", "hasAccount": false}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": false, "intentExists": true}}},
+        {"event": {"type": "localCleanupDone"}, "expect": {"state": {"phase": "erased", "hasAccount": false}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": false, "intentExists": false}}},
+        {"event": {"type": "serverConfirmed"}, "expect": {"state": {"phase": "erased", "hasAccount": false}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": false, "intentExists": false}}}
+      ]
+    },
+    {
+      "id": "delete-ignores-out-of-order-events",
+      "title": "Events that arrive in the wrong phase change nothing; the server step cannot finish before local cleanup",
+      "tags": ["edgeCase"],
+      "requirements": ["9.7"],
+      "appliesTo": ["client"],
+      "initial": {
+        "saga": {"phase": "intact", "hasAccount": true}
+      },
+      "steps": [
+        {"event": {"type": "serverConfirmed"}, "expect": {"state": {"phase": "intact", "hasAccount": true}, "outputs": {"dataVisible": true, "dbKeyExists": true, "identityKeyExists": true, "intentExists": false}}},
+        {"event": {"type": "localCleanupDone"}, "expect": {"state": {"phase": "intact", "hasAccount": true}, "outputs": {"dataVisible": true, "dbKeyExists": true, "identityKeyExists": true, "intentExists": false}}},
+        {"event": {"type": "relaunch"}, "expect": {"state": {"phase": "intact", "hasAccount": true}, "outputs": {"dataVisible": true, "dbKeyExists": true, "identityKeyExists": true, "intentExists": false}}},
+        {"event": {"type": "confirm"}, "expect": {"state": {"phase": "localErased", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}}},
+        {"event": {"type": "confirm"}, "expect": {"state": {"phase": "localErased", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}}},
+        {"event": {"type": "serverConfirmed"}, "expect": {"state": {"phase": "localErased", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}}},
+        {"event": {"type": "localCleanupDone"}, "expect": {"state": {"phase": "awaitingServer", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}}},
+        {"event": {"type": "localCleanupFailed"}, "expect": {"state": {"phase": "awaitingServer", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}}},
+        {"event": {"type": "serverConfirmed"}, "expect": {"state": {"phase": "erased", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": false, "intentExists": false}}},
+        {"event": {"type": "confirm"}, "expect": {"state": {"phase": "erased", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": false, "intentExists": false}}}
+      ]
+    }
+  ]
+}

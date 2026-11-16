@@ -1,0 +1,561 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:cycle-tracker:fixtures:transition-fixture:1",
+  "title": "Shared state-machine transition fixture",
+  "description": "One file per state machine. Replayed by the CycleCore reducer tests and by the Sharing Service tests. See README.md in this folder.",
+  "type": "object",
+  "required": ["formatVersion", "machine", "description", "requirements", "rules", "scenarios"],
+  "properties": {
+    "$schema": {"type": "string"},
+    "formatVersion": {"const": 1},
+    "machine": {"enum": ["invite", "grantLedger", "deleteSaga"]},
+    "description": {"type": "string", "minLength": 1},
+    "designRefs": {"type": "array", "items": {"type": "string"}},
+    "requirements": {"$ref": "#/$defs/requirementList"},
+    "constants": {"type": "object"},
+    "rules": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+    "table": {"type": "object"},
+    "stateOutputs": {"type": "array"},
+    "scenarios": {"type": "array", "minItems": 1}
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {"if": {"required": ["machine"], "properties": {"machine": {"const": "invite"}}}, "then": {"$ref": "#/$defs/inviteFile"}},
+    {"if": {"required": ["machine"], "properties": {"machine": {"const": "grantLedger"}}}, "then": {"$ref": "#/$defs/grantLedgerFile"}},
+    {"if": {"required": ["machine"], "properties": {"machine": {"const": "deleteSaga"}}}, "then": {"$ref": "#/$defs/deleteSagaFile"}}
+  ],
+  "$defs": {
+    "requirementList": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+$"}
+    },
+    "timestamp": {
+      "description": "UTC instant, ISO 8601, whole seconds, Z suffix.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "accountId": {"type": "string", "pattern": "^[A-Z]$"},
+    "grantId": {"type": "string", "pattern": "^g[0-9]+$"},
+    "inviteId": {"type": "string", "pattern": "^i[0-9]+$"},
+    "category": {
+      "enum": [
+        "cycleAndPrediction",
+        "bleedDays",
+        "moodAndEnergy",
+        "painAndSymptoms",
+        "sexualActivityAndSexDrive",
+        "medicationAndHormones",
+        "notes"
+      ]
+    },
+    "categorySet": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/category"}},
+
+    "scenarioBase": {
+      "type": "object",
+      "required": ["id", "title", "requirements", "appliesTo", "initial", "steps"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"},
+        "title": {"type": "string", "minLength": 1},
+        "tags": {"type": "array", "uniqueItems": true, "items": {"enum": ["happyPath", "edgeCase", "boundary", "race"]}},
+        "requirements": {"$ref": "#/$defs/requirementList"},
+        "appliesTo": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["client", "service"]}},
+        "steps": {"type": "array", "minItems": 1}
+      }
+    },
+
+    "inviteFile": {
+      "required": ["constants", "table"],
+      "properties": {
+        "constants": {
+          "type": "object",
+          "required": ["lifetimeSeconds", "maxFailedBinds"],
+          "additionalProperties": false,
+          "properties": {
+            "lifetimeSeconds": {"const": 604800},
+            "maxFailedBinds": {"const": 3}
+          }
+        },
+        "table": {
+          "type": "object",
+          "required": ["expiresAt", "probeTimes", "rows"],
+          "additionalProperties": false,
+          "properties": {
+            "expiresAt": {"$ref": "#/$defs/timestamp"},
+            "probeTimes": {
+              "type": "object",
+              "required": ["beforeExpiry", "atOrAfterExpiry"],
+              "additionalProperties": false,
+              "properties": {
+                "beforeExpiry": {"$ref": "#/$defs/timestamp"},
+                "atOrAfterExpiry": {"$ref": "#/$defs/timestamp"}
+              }
+            },
+            "rows": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/inviteRow"}}
+          }
+        },
+        "stateOutputs": false,
+        "scenarios": {"items": {"$ref": "#/$defs/inviteScenario"}}
+      }
+    },
+    "inviteState": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind", "failedBinds"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {"enum": ["pending", "bound"]},
+            "failedBinds": {"type": "integer", "minimum": 0, "maximum": 2}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind"],
+          "additionalProperties": false,
+          "properties": {"kind": {"enum": ["active", "dead"]}}
+        }
+      ]
+    },
+    "inviteStateOrAbsent": {
+      "oneOf": [
+        {"$ref": "#/$defs/inviteState"},
+        {
+          "description": "Service only: no invite with this id exists (never created, or deleted by TTL).",
+          "type": "object",
+          "required": ["kind"],
+          "additionalProperties": false,
+          "properties": {"kind": {"const": "absent"}}
+        }
+      ]
+    },
+    "inviteEvent": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["type"],
+          "additionalProperties": false,
+          "properties": {"type": {"enum": ["redeem", "ownerReject", "ownerRevokeInvite"]}}
+        },
+        {
+          "type": "object",
+          "required": ["type", "macValid"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {"const": "ownerApprove"},
+            "macValid": {"type": "boolean"}
+          }
+        }
+      ]
+    },
+    "inviteOutcome": {"enum": ["applied", "refused"]},
+    "inviteRow": {
+      "type": "object",
+      "required": ["from", "event", "time", "to", "outcome"],
+      "additionalProperties": false,
+      "properties": {
+        "from": {"$ref": "#/$defs/inviteState"},
+        "event": {"$ref": "#/$defs/inviteEvent"},
+        "time": {"enum": ["beforeExpiry", "atOrAfterExpiry"]},
+        "to": {"$ref": "#/$defs/inviteState"},
+        "outcome": {"$ref": "#/$defs/inviteOutcome"}
+      }
+    },
+    "inviteScenario": {
+      "allOf": [{"$ref": "#/$defs/scenarioBase"}],
+      "required": ["context"],
+      "properties": {
+        "context": {
+          "type": "object",
+          "required": ["owner", "createdAt", "expiresAt"],
+          "additionalProperties": false,
+          "properties": {
+            "owner": {"$ref": "#/$defs/accountId"},
+            "createdAt": {"$ref": "#/$defs/timestamp"},
+            "expiresAt": {"$ref": "#/$defs/timestamp"}
+          }
+        },
+        "initial": {"$ref": "#/$defs/inviteStateOrAbsent"},
+        "concurrent": {
+          "description": "Service only: these step indexes may also be sent at the same time. Exactly expectApplied of them must be applied, and the state afterwards must equal the expected state of the last listed step.",
+          "type": "object",
+          "required": ["steps", "expectApplied"],
+          "additionalProperties": false,
+          "properties": {
+            "steps": {"type": "array", "minItems": 2, "uniqueItems": true, "items": {"type": "integer", "minimum": 0}},
+            "expectApplied": {"type": "integer", "minimum": 0}
+          }
+        },
+        "steps": {"items": {"$ref": "#/$defs/inviteStep"}}
+      },
+      "if": {"properties": {"initial": {"properties": {"kind": {"const": "absent"}}, "required": ["kind"]}}},
+      "then": {"properties": {"appliesTo": {"const": ["service"]}}},
+      "unevaluatedProperties": false
+    },
+    "inviteStep": {
+      "type": "object",
+      "required": ["now", "actor", "event", "expect"],
+      "additionalProperties": false,
+      "properties": {
+        "now": {"$ref": "#/$defs/timestamp"},
+        "actor": {"$ref": "#/$defs/accountId"},
+        "event": {"$ref": "#/$defs/inviteEvent"},
+        "expect": {
+          "type": "object",
+          "required": ["state", "outcome"],
+          "additionalProperties": false,
+          "properties": {
+            "state": {"$ref": "#/$defs/inviteStateOrAbsent"},
+            "outcome": {"$ref": "#/$defs/inviteOutcome"}
+          }
+        }
+      }
+    },
+
+    "grantLedgerFile": {
+      "required": ["constants"],
+      "properties": {
+        "constants": {
+          "type": "object",
+          "required": ["categories"],
+          "additionalProperties": false,
+          "properties": {
+            "categories": {"$ref": "#/$defs/categorySet", "minItems": 7, "maxItems": 7}
+          }
+        },
+        "table": false,
+        "stateOutputs": false,
+        "scenarios": {"items": {"$ref": "#/$defs/grantScenario"}}
+      }
+    },
+    "account": {
+      "type": "object",
+      "required": ["status", "generation"],
+      "additionalProperties": false,
+      "properties": {
+        "status": {"enum": ["active", "deleting"]},
+        "generation": {"type": "integer", "minimum": 0}
+      }
+    },
+    "accountMap": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/accountId"},
+      "additionalProperties": {"$ref": "#/$defs/account"}
+    },
+    "ledgerGrant": {
+      "type": "object",
+      "required": ["owner", "viewer", "revoked", "generation", "categories"],
+      "additionalProperties": false,
+      "properties": {
+        "owner": {"$ref": "#/$defs/accountId"},
+        "viewer": {"$ref": "#/$defs/accountId"},
+        "revoked": {"type": "boolean"},
+        "generation": {"type": "integer", "minimum": 0},
+        "categories": {"$ref": "#/$defs/categorySet"}
+      }
+    },
+    "ledgerState": {
+      "type": "object",
+      "required": ["accounts", "grants"],
+      "additionalProperties": false,
+      "properties": {
+        "accounts": {"$ref": "#/$defs/accountMap"},
+        "grants": {
+          "type": "object",
+          "propertyNames": {"$ref": "#/$defs/grantId"},
+          "additionalProperties": {"$ref": "#/$defs/ledgerGrant"}
+        }
+      }
+    },
+    "grantEvent": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["type", "grant", "owner", "viewer"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {"const": "add"},
+            "grant": {"$ref": "#/$defs/grantId"},
+            "owner": {"$ref": "#/$defs/accountId"},
+            "viewer": {"$ref": "#/$defs/accountId"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "grant", "categories"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {"const": "setCategories"},
+            "grant": {"$ref": "#/$defs/grantId"},
+            "categories": {"$ref": "#/$defs/categorySet"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "grant"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {"const": "remove"},
+            "grant": {"$ref": "#/$defs/grantId"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "owner"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {"const": "stopAll"},
+            "owner": {"$ref": "#/$defs/accountId"}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["type", "account"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {"const": "deleteAccount"},
+            "account": {"$ref": "#/$defs/accountId"}
+          }
+        }
+      ]
+    },
+    "ledgerRead": {
+      "type": "object",
+      "required": ["viewer", "grant", "canRead", "categories"],
+      "additionalProperties": false,
+      "properties": {
+        "viewer": {"$ref": "#/$defs/accountId"},
+        "grant": {"$ref": "#/$defs/grantId"},
+        "canRead": {"type": "boolean"},
+        "categories": {"$ref": "#/$defs/categorySet"}
+      }
+    },
+    "ledgerWrite": {
+      "type": "object",
+      "required": ["account", "grant", "allowed"],
+      "additionalProperties": false,
+      "properties": {
+        "account": {"$ref": "#/$defs/accountId"},
+        "grant": {"$ref": "#/$defs/grantId"},
+        "allowed": {"type": "boolean"}
+      }
+    },
+    "grantScenario": {
+      "allOf": [{"$ref": "#/$defs/scenarioBase"}],
+      "properties": {
+        "initial": {"$ref": "#/$defs/ledgerState"},
+        "steps": {"items": {"$ref": "#/$defs/grantStep"}}
+      },
+      "unevaluatedProperties": false
+    },
+    "grantStep": {
+      "type": "object",
+      "required": ["event", "expect"],
+      "additionalProperties": false,
+      "properties": {
+        "event": {"$ref": "#/$defs/grantEvent"},
+        "expect": {
+          "type": "object",
+          "required": ["state"],
+          "additionalProperties": false,
+          "properties": {
+            "state": {"$ref": "#/$defs/ledgerState"},
+            "reads": {"type": "array", "items": {"$ref": "#/$defs/ledgerRead"}},
+            "writes": {"type": "array", "items": {"$ref": "#/$defs/ledgerWrite"}}
+          }
+        }
+      }
+    },
+
+    "deleteSagaFile": {
+      "required": ["table", "stateOutputs"],
+      "properties": {
+        "constants": false,
+        "table": {
+          "type": "object",
+          "required": ["rows"],
+          "additionalProperties": false,
+          "properties": {
+            "rows": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/sagaRow"}}
+          }
+        },
+        "stateOutputs": {
+          "items": {
+            "type": "object",
+            "required": ["state", "outputs"],
+            "additionalProperties": false,
+            "properties": {
+              "state": {"$ref": "#/$defs/sagaState"},
+              "outputs": {"$ref": "#/$defs/sagaOutputs"}
+            }
+          }
+        },
+        "scenarios": {"items": {"$ref": "#/$defs/deleteScenario"}}
+      }
+    },
+    "sagaState": {
+      "type": "object",
+      "required": ["phase", "hasAccount"],
+      "additionalProperties": false,
+      "properties": {
+        "phase": {"enum": ["intact", "localErased", "awaitingServer", "erased"]},
+        "hasAccount": {"type": "boolean"}
+      }
+    },
+    "sagaOutputs": {
+      "type": "object",
+      "required": ["dataVisible", "dbKeyExists", "identityKeyExists", "intentExists"],
+      "additionalProperties": false,
+      "properties": {
+        "dataVisible": {"type": "boolean"},
+        "dbKeyExists": {"type": "boolean"},
+        "identityKeyExists": {"type": "boolean"},
+        "intentExists": {"type": "boolean"}
+      }
+    },
+    "sagaEvent": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {"enum": ["confirm", "localCleanupFailed", "localCleanupDone", "serverFailed", "serverConfirmed", "relaunch"]}
+      }
+    },
+    "sagaRow": {
+      "type": "object",
+      "required": ["from", "event", "to"],
+      "additionalProperties": false,
+      "properties": {
+        "from": {"$ref": "#/$defs/sagaState"},
+        "event": {"$ref": "#/$defs/sagaEvent"},
+        "to": {"$ref": "#/$defs/sagaState"}
+      }
+    },
+    "serverGrant": {
+      "type": "object",
+      "required": ["owner", "viewer", "revoked", "generation"],
+      "additionalProperties": false,
+      "properties": {
+        "owner": {"$ref": "#/$defs/accountId"},
+        "viewer": {"$ref": "#/$defs/accountId"},
+        "revoked": {"type": "boolean"},
+        "generation": {"type": "integer", "minimum": 0}
+      }
+    },
+    "serverSeed": {
+      "type": "object",
+      "required": ["accounts", "grants", "invites", "pushTokens"],
+      "additionalProperties": false,
+      "properties": {
+        "accounts": {"$ref": "#/$defs/accountMap"},
+        "grants": {
+          "type": "object",
+          "propertyNames": {"$ref": "#/$defs/grantId"},
+          "additionalProperties": {"$ref": "#/$defs/serverGrant"}
+        },
+        "invites": {
+          "type": "object",
+          "propertyNames": {"$ref": "#/$defs/inviteId"},
+          "additionalProperties": {
+            "type": "object",
+            "required": ["owner", "state"],
+            "additionalProperties": false,
+            "properties": {
+              "owner": {"$ref": "#/$defs/accountId"},
+              "state": {"$ref": "#/$defs/inviteState"}
+            }
+          }
+        },
+        "pushTokens": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/accountId"}}
+      }
+    },
+    "serverRead": {
+      "type": "object",
+      "required": ["viewer", "grant", "canRead"],
+      "additionalProperties": false,
+      "properties": {
+        "viewer": {"$ref": "#/$defs/accountId"},
+        "grant": {"$ref": "#/$defs/grantId"},
+        "canRead": {"type": "boolean"}
+      }
+    },
+    "serverExpect": {
+      "type": "object",
+      "required": ["purgeComplete", "reads"],
+      "additionalProperties": false,
+      "properties": {
+        "response": {"enum": ["ok", "error", "noResponse"]},
+        "accountStatus": {"enum": ["active", "deleting"]},
+        "purgeComplete": {"type": "boolean"},
+        "reads": {"type": "array", "items": {"$ref": "#/$defs/serverRead"}}
+      }
+    },
+    "serverStep": {
+      "oneOf": [
+        {
+          "description": "Nothing reaches the service (offline). The harness only checks the expectations.",
+          "type": "object",
+          "required": ["request", "expect"],
+          "additionalProperties": false,
+          "properties": {
+            "request": {"const": null},
+            "expect": {"allOf": [{"$ref": "#/$defs/serverExpect"}, {"not": {"required": ["response"]}}]}
+          }
+        },
+        {
+          "type": "object",
+          "required": ["request", "fault", "expect"],
+          "additionalProperties": false,
+          "properties": {
+            "request": {"const": "DELETE /account"},
+            "fault": {"enum": ["none", "failBeforeAnyWrite", "failMidPurge", "dropResponse"]},
+            "expect": {"allOf": [{"$ref": "#/$defs/serverExpect"}, {"required": ["response"]}]}
+          }
+        }
+      ]
+    },
+    "deleteScenario": {
+      "allOf": [{"$ref": "#/$defs/scenarioBase"}],
+      "properties": {
+        "context": {
+          "type": "object",
+          "required": ["account"],
+          "additionalProperties": false,
+          "properties": {"account": {"$ref": "#/$defs/accountId"}}
+        },
+        "initial": {
+          "type": "object",
+          "required": ["saga"],
+          "additionalProperties": false,
+          "properties": {
+            "saga": {"$ref": "#/$defs/sagaState"},
+            "server": {"$ref": "#/$defs/serverSeed"}
+          }
+        },
+        "steps": {"items": {"$ref": "#/$defs/deleteStep"}}
+      },
+      "if": {"properties": {"appliesTo": {"contains": {"const": "service"}}}},
+      "then": {"required": ["context"], "properties": {"initial": {"required": ["server"]}}},
+      "unevaluatedProperties": false
+    },
+    "deleteStep": {
+      "type": "object",
+      "required": ["event", "expect"],
+      "additionalProperties": false,
+      "properties": {
+        "event": {"$ref": "#/$defs/sagaEvent"},
+        "expect": {
+          "type": "object",
+          "required": ["state", "outputs"],
+          "additionalProperties": false,
+          "properties": {
+            "state": {"$ref": "#/$defs/sagaState"},
+            "outputs": {"$ref": "#/$defs/sagaOutputs"}
+          }
+        },
+        "server": {"$ref": "#/$defs/serverStep"}
+      }
+    }
+  }
+}

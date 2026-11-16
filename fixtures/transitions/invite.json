@@ -1,0 +1,290 @@
+{
+  "$schema": "./transition-fixture.schema.json",
+  "formatVersion": 1,
+  "machine": "invite",
+  "description": "Invite state machine: step(state, event, now, expiresAt) -> state. Single use, 7-day expiry, three rejected binds kill the invite, Decline is ownerRevokeInvite.",
+  "designRefs": [
+    "design.md > Invite flow (Req 8.4, 8.17)",
+    "design.md > CycleCore (pure) > InviteState, step",
+    "design.md > Property 24: Invites are single-use, expiring and bounded"
+  ],
+  "requirements": ["8.4", "8.17", "8.18"],
+  "constants": {
+    "lifetimeSeconds": 604800,
+    "maxFailedBinds": 3
+  },
+  "rules": [
+    "An invite is usable while now < expiresAt. At now == expiresAt it is expired.",
+    "active and dead are absorbing: every event leaves them unchanged and is refused.",
+    "Any event on pending or bound at or after expiresAt moves the invite to dead and is refused.",
+    "pending(f) + redeem -> bound(f). Only one redeem can win the move out of pending.",
+    "bound(f) + redeem -> bound(f), refused (single winner).",
+    "bound(f) + ownerApprove(macValid: true) -> active.",
+    "bound(f) + ownerReject, or + ownerApprove(macValid: false) -> pending(f + 1), or dead when f + 1 == maxFailedBinds.",
+    "pending or bound + ownerRevokeInvite -> dead. Decline on the approval card is ownerRevokeInvite.",
+    "Owner reject or approve on pending is refused and leaves the state unchanged.",
+    "outcome is 'applied' when the event was valid in the state and the table's transition ran, and 'refused' otherwise."
+  ],
+  "table": {
+    "expiresAt": "2026-11-20T12:00:00Z",
+    "probeTimes": {
+      "beforeExpiry": "2026-11-20T11:59:59Z",
+      "atOrAfterExpiry": "2026-11-20T12:00:00Z"
+    },
+    "rows": [
+      {"from": {"kind": "pending", "failedBinds": 0}, "event": {"type": "redeem"}, "time": "beforeExpiry", "to": {"kind": "bound", "failedBinds": 0}, "outcome": "applied"},
+      {"from": {"kind": "pending", "failedBinds": 0}, "event": {"type": "redeem"}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "pending", "failedBinds": 0}, "event": {"type": "ownerReject"}, "time": "beforeExpiry", "to": {"kind": "pending", "failedBinds": 0}, "outcome": "refused"},
+      {"from": {"kind": "pending", "failedBinds": 0}, "event": {"type": "ownerReject"}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "pending", "failedBinds": 0}, "event": {"type": "ownerApprove", "macValid": true}, "time": "beforeExpiry", "to": {"kind": "pending", "failedBinds": 0}, "outcome": "refused"},
+      {"from": {"kind": "pending", "failedBinds": 0}, "event": {"type": "ownerApprove", "macValid": true}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "pending", "failedBinds": 0}, "event": {"type": "ownerApprove", "macValid": false}, "time": "beforeExpiry", "to": {"kind": "pending", "failedBinds": 0}, "outcome": "refused"},
+      {"from": {"kind": "pending", "failedBinds": 0}, "event": {"type": "ownerApprove", "macValid": false}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "pending", "failedBinds": 0}, "event": {"type": "ownerRevokeInvite"}, "time": "beforeExpiry", "to": {"kind": "dead"}, "outcome": "applied"},
+      {"from": {"kind": "pending", "failedBinds": 0}, "event": {"type": "ownerRevokeInvite"}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "pending", "failedBinds": 1}, "event": {"type": "redeem"}, "time": "beforeExpiry", "to": {"kind": "bound", "failedBinds": 1}, "outcome": "applied"},
+      {"from": {"kind": "pending", "failedBinds": 1}, "event": {"type": "redeem"}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "pending", "failedBinds": 1}, "event": {"type": "ownerReject"}, "time": "beforeExpiry", "to": {"kind": "pending", "failedBinds": 1}, "outcome": "refused"},
+      {"from": {"kind": "pending", "failedBinds": 1}, "event": {"type": "ownerReject"}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "pending", "failedBinds": 1}, "event": {"type": "ownerApprove", "macValid": true}, "time": "beforeExpiry", "to": {"kind": "pending", "failedBinds": 1}, "outcome": "refused"},
+      {"from": {"kind": "pending", "failedBinds": 1}, "event": {"type": "ownerApprove", "macValid": true}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "pending", "failedBinds": 1}, "event": {"type": "ownerApprove", "macValid": false}, "time": "beforeExpiry", "to": {"kind": "pending", "failedBinds": 1}, "outcome": "refused"},
+      {"from": {"kind": "pending", "failedBinds": 1}, "event": {"type": "ownerApprove", "macValid": false}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "pending", "failedBinds": 1}, "event": {"type": "ownerRevokeInvite"}, "time": "beforeExpiry", "to": {"kind": "dead"}, "outcome": "applied"},
+      {"from": {"kind": "pending", "failedBinds": 1}, "event": {"type": "ownerRevokeInvite"}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "pending", "failedBinds": 2}, "event": {"type": "redeem"}, "time": "beforeExpiry", "to": {"kind": "bound", "failedBinds": 2}, "outcome": "applied"},
+      {"from": {"kind": "pending", "failedBinds": 2}, "event": {"type": "redeem"}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "pending", "failedBinds": 2}, "event": {"type": "ownerReject"}, "time": "beforeExpiry", "to": {"kind": "pending", "failedBinds": 2}, "outcome": "refused"},
+      {"from": {"kind": "pending", "failedBinds": 2}, "event": {"type": "ownerReject"}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "pending", "failedBinds": 2}, "event": {"type": "ownerApprove", "macValid": true}, "time": "beforeExpiry", "to": {"kind": "pending", "failedBinds": 2}, "outcome": "refused"},
+      {"from": {"kind": "pending", "failedBinds": 2}, "event": {"type": "ownerApprove", "macValid": true}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "pending", "failedBinds": 2}, "event": {"type": "ownerApprove", "macValid": false}, "time": "beforeExpiry", "to": {"kind": "pending", "failedBinds": 2}, "outcome": "refused"},
+      {"from": {"kind": "pending", "failedBinds": 2}, "event": {"type": "ownerApprove", "macValid": false}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "pending", "failedBinds": 2}, "event": {"type": "ownerRevokeInvite"}, "time": "beforeExpiry", "to": {"kind": "dead"}, "outcome": "applied"},
+      {"from": {"kind": "pending", "failedBinds": 2}, "event": {"type": "ownerRevokeInvite"}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "bound", "failedBinds": 0}, "event": {"type": "redeem"}, "time": "beforeExpiry", "to": {"kind": "bound", "failedBinds": 0}, "outcome": "refused"},
+      {"from": {"kind": "bound", "failedBinds": 0}, "event": {"type": "redeem"}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "bound", "failedBinds": 0}, "event": {"type": "ownerReject"}, "time": "beforeExpiry", "to": {"kind": "pending", "failedBinds": 1}, "outcome": "applied"},
+      {"from": {"kind": "bound", "failedBinds": 0}, "event": {"type": "ownerReject"}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "bound", "failedBinds": 0}, "event": {"type": "ownerApprove", "macValid": true}, "time": "beforeExpiry", "to": {"kind": "active"}, "outcome": "applied"},
+      {"from": {"kind": "bound", "failedBinds": 0}, "event": {"type": "ownerApprove", "macValid": true}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "bound", "failedBinds": 0}, "event": {"type": "ownerApprove", "macValid": false}, "time": "beforeExpiry", "to": {"kind": "pending", "failedBinds": 1}, "outcome": "applied"},
+      {"from": {"kind": "bound", "failedBinds": 0}, "event": {"type": "ownerApprove", "macValid": false}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "bound", "failedBinds": 0}, "event": {"type": "ownerRevokeInvite"}, "time": "beforeExpiry", "to": {"kind": "dead"}, "outcome": "applied"},
+      {"from": {"kind": "bound", "failedBinds": 0}, "event": {"type": "ownerRevokeInvite"}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "bound", "failedBinds": 1}, "event": {"type": "redeem"}, "time": "beforeExpiry", "to": {"kind": "bound", "failedBinds": 1}, "outcome": "refused"},
+      {"from": {"kind": "bound", "failedBinds": 1}, "event": {"type": "redeem"}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "bound", "failedBinds": 1}, "event": {"type": "ownerReject"}, "time": "beforeExpiry", "to": {"kind": "pending", "failedBinds": 2}, "outcome": "applied"},
+      {"from": {"kind": "bound", "failedBinds": 1}, "event": {"type": "ownerReject"}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "bound", "failedBinds": 1}, "event": {"type": "ownerApprove", "macValid": true}, "time": "beforeExpiry", "to": {"kind": "active"}, "outcome": "applied"},
+      {"from": {"kind": "bound", "failedBinds": 1}, "event": {"type": "ownerApprove", "macValid": true}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "bound", "failedBinds": 1}, "event": {"type": "ownerApprove", "macValid": false}, "time": "beforeExpiry", "to": {"kind": "pending", "failedBinds": 2}, "outcome": "applied"},
+      {"from": {"kind": "bound", "failedBinds": 1}, "event": {"type": "ownerApprove", "macValid": false}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "bound", "failedBinds": 1}, "event": {"type": "ownerRevokeInvite"}, "time": "beforeExpiry", "to": {"kind": "dead"}, "outcome": "applied"},
+      {"from": {"kind": "bound", "failedBinds": 1}, "event": {"type": "ownerRevokeInvite"}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "bound", "failedBinds": 2}, "event": {"type": "redeem"}, "time": "beforeExpiry", "to": {"kind": "bound", "failedBinds": 2}, "outcome": "refused"},
+      {"from": {"kind": "bound", "failedBinds": 2}, "event": {"type": "redeem"}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "bound", "failedBinds": 2}, "event": {"type": "ownerReject"}, "time": "beforeExpiry", "to": {"kind": "dead"}, "outcome": "applied"},
+      {"from": {"kind": "bound", "failedBinds": 2}, "event": {"type": "ownerReject"}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "bound", "failedBinds": 2}, "event": {"type": "ownerApprove", "macValid": true}, "time": "beforeExpiry", "to": {"kind": "active"}, "outcome": "applied"},
+      {"from": {"kind": "bound", "failedBinds": 2}, "event": {"type": "ownerApprove", "macValid": true}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "bound", "failedBinds": 2}, "event": {"type": "ownerApprove", "macValid": false}, "time": "beforeExpiry", "to": {"kind": "dead"}, "outcome": "applied"},
+      {"from": {"kind": "bound", "failedBinds": 2}, "event": {"type": "ownerApprove", "macValid": false}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "bound", "failedBinds": 2}, "event": {"type": "ownerRevokeInvite"}, "time": "beforeExpiry", "to": {"kind": "dead"}, "outcome": "applied"},
+      {"from": {"kind": "bound", "failedBinds": 2}, "event": {"type": "ownerRevokeInvite"}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "active"}, "event": {"type": "redeem"}, "time": "beforeExpiry", "to": {"kind": "active"}, "outcome": "refused"},
+      {"from": {"kind": "active"}, "event": {"type": "redeem"}, "time": "atOrAfterExpiry", "to": {"kind": "active"}, "outcome": "refused"},
+      {"from": {"kind": "active"}, "event": {"type": "ownerReject"}, "time": "beforeExpiry", "to": {"kind": "active"}, "outcome": "refused"},
+      {"from": {"kind": "active"}, "event": {"type": "ownerReject"}, "time": "atOrAfterExpiry", "to": {"kind": "active"}, "outcome": "refused"},
+      {"from": {"kind": "active"}, "event": {"type": "ownerApprove", "macValid": true}, "time": "beforeExpiry", "to": {"kind": "active"}, "outcome": "refused"},
+      {"from": {"kind": "active"}, "event": {"type": "ownerApprove", "macValid": true}, "time": "atOrAfterExpiry", "to": {"kind": "active"}, "outcome": "refused"},
+      {"from": {"kind": "active"}, "event": {"type": "ownerApprove", "macValid": false}, "time": "beforeExpiry", "to": {"kind": "active"}, "outcome": "refused"},
+      {"from": {"kind": "active"}, "event": {"type": "ownerApprove", "macValid": false}, "time": "atOrAfterExpiry", "to": {"kind": "active"}, "outcome": "refused"},
+      {"from": {"kind": "active"}, "event": {"type": "ownerRevokeInvite"}, "time": "beforeExpiry", "to": {"kind": "active"}, "outcome": "refused"},
+      {"from": {"kind": "active"}, "event": {"type": "ownerRevokeInvite"}, "time": "atOrAfterExpiry", "to": {"kind": "active"}, "outcome": "refused"},
+      {"from": {"kind": "dead"}, "event": {"type": "redeem"}, "time": "beforeExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "dead"}, "event": {"type": "redeem"}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "dead"}, "event": {"type": "ownerReject"}, "time": "beforeExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "dead"}, "event": {"type": "ownerReject"}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "dead"}, "event": {"type": "ownerApprove", "macValid": true}, "time": "beforeExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "dead"}, "event": {"type": "ownerApprove", "macValid": true}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "dead"}, "event": {"type": "ownerApprove", "macValid": false}, "time": "beforeExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "dead"}, "event": {"type": "ownerApprove", "macValid": false}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "dead"}, "event": {"type": "ownerRevokeInvite"}, "time": "beforeExpiry", "to": {"kind": "dead"}, "outcome": "refused"},
+      {"from": {"kind": "dead"}, "event": {"type": "ownerRevokeInvite"}, "time": "atOrAfterExpiry", "to": {"kind": "dead"}, "outcome": "refused"}
+    ]
+  },
+  "scenarios": [
+    {
+      "id": "invite-happy-path",
+      "title": "The invited person redeems and the owner approves with a valid MAC",
+      "tags": ["happyPath"],
+      "requirements": ["8.4", "8.18"],
+      "appliesTo": ["client", "service"],
+      "context": {"owner": "A", "createdAt": "2026-11-13T12:00:00Z", "expiresAt": "2026-11-20T12:00:00Z"},
+      "initial": {"kind": "pending", "failedBinds": 0},
+      "steps": [
+        {"now": "2026-11-14T09:00:00Z", "actor": "B", "event": {"type": "redeem"}, "expect": {"state": {"kind": "bound", "failedBinds": 0}, "outcome": "applied"}},
+        {"now": "2026-11-14T09:05:00Z", "actor": "A", "event": {"type": "ownerApprove", "macValid": true}, "expect": {"state": {"kind": "active"}, "outcome": "applied"}}
+      ]
+    },
+    {
+      "id": "invite-redeem-one-second-before-expiry-then-approve-at-expiry",
+      "title": "A redeem one second before expiry binds, but an approval at the expiry instant is refused and kills the invite",
+      "tags": ["boundary"],
+      "requirements": ["8.4"],
+      "appliesTo": ["client", "service"],
+      "context": {"owner": "A", "createdAt": "2026-11-13T12:00:00Z", "expiresAt": "2026-11-20T12:00:00Z"},
+      "initial": {"kind": "pending", "failedBinds": 0},
+      "steps": [
+        {"now": "2026-11-20T11:59:59Z", "actor": "B", "event": {"type": "redeem"}, "expect": {"state": {"kind": "bound", "failedBinds": 0}, "outcome": "applied"}},
+        {"now": "2026-11-20T12:00:00Z", "actor": "A", "event": {"type": "ownerApprove", "macValid": true}, "expect": {"state": {"kind": "dead"}, "outcome": "refused"}}
+      ]
+    },
+    {
+      "id": "invite-approve-one-second-before-expiry",
+      "title": "Redeem and approval both one second before expiry succeed",
+      "tags": ["boundary"],
+      "requirements": ["8.4"],
+      "appliesTo": ["client", "service"],
+      "context": {"owner": "A", "createdAt": "2026-11-13T12:00:00Z", "expiresAt": "2026-11-20T12:00:00Z"},
+      "initial": {"kind": "pending", "failedBinds": 0},
+      "steps": [
+        {"now": "2026-11-20T11:59:58Z", "actor": "B", "event": {"type": "redeem"}, "expect": {"state": {"kind": "bound", "failedBinds": 0}, "outcome": "applied"}},
+        {"now": "2026-11-20T11:59:59Z", "actor": "A", "event": {"type": "ownerApprove", "macValid": true}, "expect": {"state": {"kind": "active"}, "outcome": "applied"}},
+        {"now": "2026-11-20T12:00:00Z", "actor": "C", "event": {"type": "redeem"}, "expect": {"state": {"kind": "active"}, "outcome": "refused"}}
+      ]
+    },
+    {
+      "id": "invite-redeem-at-expiry",
+      "title": "A redeem at exactly seven days is refused and the invite is dead",
+      "tags": ["boundary"],
+      "requirements": ["8.4"],
+      "appliesTo": ["client", "service"],
+      "context": {"owner": "A", "createdAt": "2026-11-13T12:00:00Z", "expiresAt": "2026-11-20T12:00:00Z"},
+      "initial": {"kind": "pending", "failedBinds": 0},
+      "steps": [
+        {"now": "2026-11-20T12:00:00Z", "actor": "B", "event": {"type": "redeem"}, "expect": {"state": {"kind": "dead"}, "outcome": "refused"}},
+        {"now": "2026-11-20T12:00:01Z", "actor": "B", "event": {"type": "redeem"}, "expect": {"state": {"kind": "dead"}, "outcome": "refused"}}
+      ]
+    },
+    {
+      "id": "invite-double-redeem",
+      "title": "Two people redeem the same link: exactly one binds and the other gets the generic error",
+      "tags": ["race", "edgeCase"],
+      "requirements": ["8.4", "8.17"],
+      "appliesTo": ["client", "service"],
+      "context": {"owner": "A", "createdAt": "2026-11-13T12:00:00Z", "expiresAt": "2026-11-20T12:00:00Z"},
+      "initial": {"kind": "pending", "failedBinds": 0},
+      "concurrent": {"steps": [0, 1], "expectApplied": 1},
+      "steps": [
+        {"now": "2026-11-15T10:00:00Z", "actor": "B", "event": {"type": "redeem"}, "expect": {"state": {"kind": "bound", "failedBinds": 0}, "outcome": "applied"}},
+        {"now": "2026-11-15T10:00:00Z", "actor": "C", "event": {"type": "redeem"}, "expect": {"state": {"kind": "bound", "failedBinds": 0}, "outcome": "refused"}},
+        {"now": "2026-11-15T10:02:00Z", "actor": "A", "event": {"type": "ownerApprove", "macValid": true}, "expect": {"state": {"kind": "active"}, "outcome": "applied"}},
+        {"now": "2026-11-15T10:03:00Z", "actor": "C", "event": {"type": "redeem"}, "expect": {"state": {"kind": "active"}, "outcome": "refused"}}
+      ]
+    },
+    {
+      "id": "invite-three-failed-binds",
+      "title": "Three rejected binds kill the invite; an invalid MAC on approve counts as a reject",
+      "tags": ["edgeCase"],
+      "requirements": ["8.17"],
+      "appliesTo": ["client", "service"],
+      "context": {"owner": "A", "createdAt": "2026-11-13T12:00:00Z", "expiresAt": "2026-11-20T12:00:00Z"},
+      "initial": {"kind": "pending", "failedBinds": 0},
+      "steps": [
+        {"now": "2026-11-14T08:00:00Z", "actor": "C", "event": {"type": "redeem"}, "expect": {"state": {"kind": "bound", "failedBinds": 0}, "outcome": "applied"}},
+        {"now": "2026-11-14T08:01:00Z", "actor": "A", "event": {"type": "ownerApprove", "macValid": false}, "expect": {"state": {"kind": "pending", "failedBinds": 1}, "outcome": "applied"}},
+        {"now": "2026-11-14T08:10:00Z", "actor": "C", "event": {"type": "redeem"}, "expect": {"state": {"kind": "bound", "failedBinds": 1}, "outcome": "applied"}},
+        {"now": "2026-11-14T08:11:00Z", "actor": "A", "event": {"type": "ownerReject"}, "expect": {"state": {"kind": "pending", "failedBinds": 2}, "outcome": "applied"}},
+        {"now": "2026-11-14T08:20:00Z", "actor": "C", "event": {"type": "redeem"}, "expect": {"state": {"kind": "bound", "failedBinds": 2}, "outcome": "applied"}},
+        {"now": "2026-11-14T08:21:00Z", "actor": "A", "event": {"type": "ownerReject"}, "expect": {"state": {"kind": "dead"}, "outcome": "applied"}},
+        {"now": "2026-11-14T09:00:00Z", "actor": "B", "event": {"type": "redeem"}, "expect": {"state": {"kind": "dead"}, "outcome": "refused"}}
+      ]
+    },
+    {
+      "id": "invite-wrong-code-then-right-person",
+      "title": "A bind with a wrong code is rejected, then the intended person binds and is approved",
+      "tags": ["edgeCase"],
+      "requirements": ["8.17", "8.18"],
+      "appliesTo": ["client", "service"],
+      "context": {"owner": "A", "createdAt": "2026-11-13T12:00:00Z", "expiresAt": "2026-11-20T12:00:00Z"},
+      "initial": {"kind": "pending", "failedBinds": 0},
+      "steps": [
+        {"now": "2026-11-16T18:00:00Z", "actor": "C", "event": {"type": "redeem"}, "expect": {"state": {"kind": "bound", "failedBinds": 0}, "outcome": "applied"}},
+        {"now": "2026-11-16T18:01:00Z", "actor": "A", "event": {"type": "ownerApprove", "macValid": false}, "expect": {"state": {"kind": "pending", "failedBinds": 1}, "outcome": "applied"}},
+        {"now": "2026-11-16T18:30:00Z", "actor": "B", "event": {"type": "redeem"}, "expect": {"state": {"kind": "bound", "failedBinds": 1}, "outcome": "applied"}},
+        {"now": "2026-11-16T18:31:00Z", "actor": "A", "event": {"type": "ownerApprove", "macValid": true}, "expect": {"state": {"kind": "active"}, "outcome": "applied"}}
+      ]
+    },
+    {
+      "id": "invite-decline",
+      "title": "Decline on the approval card kills the invite at once",
+      "tags": ["edgeCase"],
+      "requirements": ["8.18"],
+      "appliesTo": ["client", "service"],
+      "context": {"owner": "A", "createdAt": "2026-11-13T12:00:00Z", "expiresAt": "2026-11-20T12:00:00Z"},
+      "initial": {"kind": "pending", "failedBinds": 0},
+      "steps": [
+        {"now": "2026-11-14T12:00:00Z", "actor": "B", "event": {"type": "redeem"}, "expect": {"state": {"kind": "bound", "failedBinds": 0}, "outcome": "applied"}},
+        {"now": "2026-11-14T12:01:00Z", "actor": "A", "event": {"type": "ownerRevokeInvite"}, "expect": {"state": {"kind": "dead"}, "outcome": "applied"}},
+        {"now": "2026-11-14T12:02:00Z", "actor": "A", "event": {"type": "ownerApprove", "macValid": true}, "expect": {"state": {"kind": "dead"}, "outcome": "refused"}},
+        {"now": "2026-11-14T12:03:00Z", "actor": "B", "event": {"type": "redeem"}, "expect": {"state": {"kind": "dead"}, "outcome": "refused"}}
+      ]
+    },
+    {
+      "id": "invite-revoke-before-redeem",
+      "title": "The owner withdraws an unredeemed invite and the link stops working",
+      "tags": ["edgeCase"],
+      "requirements": ["8.4"],
+      "appliesTo": ["client", "service"],
+      "context": {"owner": "A", "createdAt": "2026-11-13T12:00:00Z", "expiresAt": "2026-11-20T12:00:00Z"},
+      "initial": {"kind": "pending", "failedBinds": 0},
+      "steps": [
+        {"now": "2026-11-13T13:00:00Z", "actor": "A", "event": {"type": "ownerRevokeInvite"}, "expect": {"state": {"kind": "dead"}, "outcome": "applied"}},
+        {"now": "2026-11-13T14:00:00Z", "actor": "B", "event": {"type": "redeem"}, "expect": {"state": {"kind": "dead"}, "outcome": "refused"}}
+      ]
+    },
+    {
+      "id": "invite-revoke-after-approve",
+      "title": "After approval the invite is used up; revoking or rejecting it is refused (removing the person is a grant-ledger remove)",
+      "tags": ["edgeCase"],
+      "requirements": ["8.4", "8.9"],
+      "appliesTo": ["client", "service"],
+      "context": {"owner": "A", "createdAt": "2026-11-13T12:00:00Z", "expiresAt": "2026-11-20T12:00:00Z"},
+      "initial": {"kind": "pending", "failedBinds": 0},
+      "steps": [
+        {"now": "2026-11-14T09:00:00Z", "actor": "B", "event": {"type": "redeem"}, "expect": {"state": {"kind": "bound", "failedBinds": 0}, "outcome": "applied"}},
+        {"now": "2026-11-14T09:05:00Z", "actor": "A", "event": {"type": "ownerApprove", "macValid": true}, "expect": {"state": {"kind": "active"}, "outcome": "applied"}},
+        {"now": "2026-11-14T10:00:00Z", "actor": "A", "event": {"type": "ownerRevokeInvite"}, "expect": {"state": {"kind": "active"}, "outcome": "refused"}},
+        {"now": "2026-11-14T10:01:00Z", "actor": "A", "event": {"type": "ownerReject"}, "expect": {"state": {"kind": "active"}, "outcome": "refused"}},
+        {"now": "2026-11-21T10:00:00Z", "actor": "B", "event": {"type": "redeem"}, "expect": {"state": {"kind": "active"}, "outcome": "refused"}}
+      ]
+    },
+    {
+      "id": "invite-owner-calls-before-redeem",
+      "title": "Approve or reject before anyone has redeemed is refused and changes nothing",
+      "tags": ["edgeCase"],
+      "requirements": ["8.18"],
+      "appliesTo": ["client", "service"],
+      "context": {"owner": "A", "createdAt": "2026-11-13T12:00:00Z", "expiresAt": "2026-11-20T12:00:00Z"},
+      "initial": {"kind": "pending", "failedBinds": 1},
+      "steps": [
+        {"now": "2026-11-14T09:00:00Z", "actor": "A", "event": {"type": "ownerApprove", "macValid": true}, "expect": {"state": {"kind": "pending", "failedBinds": 1}, "outcome": "refused"}},
+        {"now": "2026-11-14T09:01:00Z", "actor": "A", "event": {"type": "ownerReject"}, "expect": {"state": {"kind": "pending", "failedBinds": 1}, "outcome": "refused"}}
+      ]
+    },
+    {
+      "id": "invite-unknown-gives-generic-error",
+      "title": "Redeeming an unknown invite id gives the same generic error as an expired or used invite",
+      "tags": ["edgeCase"],
+      "requirements": ["8.4"],
+      "appliesTo": ["service"],
+      "context": {"owner": "A", "createdAt": "2026-11-13T12:00:00Z", "expiresAt": "2026-11-20T12:00:00Z"},
+      "initial": {"kind": "absent"},
+      "steps": [
+        {"now": "2026-11-14T09:00:00Z", "actor": "B", "event": {"type": "redeem"}, "expect": {"state": {"kind": "absent"}, "outcome": "refused"}}
+      ]
+    }
+  ]
+}
