@@ -13,20 +13,20 @@ Scope follows the design's first version:
 
 ## Tasks
 
-- [ ] 1. Project setup and spikes
-  - [ ] 1.1 Create the Xcode project and the `CycleCore` Swift package
+- [x] 1. Project setup and spikes
+  - [x] 1.1 Create the Xcode project and the `CycleCore` Swift package
     - Create the iOS 17 SwiftUI app target, the `CycleCore` package with no I/O and no clock access, and a test target
     - Add SwiftCheck and confirm a trivial property runs on the current Xcode and Swift version
     - _Requirements: 9.1, 12.1_
-  - [ ] 1.2 Spike GRDB with SQLCipher through Swift Package Manager
+  - [x] 1.2 Spike GRDB with SQLCipher through Swift Package Manager
     - Install and open an encrypted database. If it fails, record the fallback of plain GRDB with iOS file protection
     - _Requirements: 9.1, 9.2_
-  - [ ] 1.3 Decide the Sharing Service language and the shared transition-table fixture format
+  - [x] 1.3 Decide the Sharing Service language and the shared transition-table fixture format
     - Write the invite, grant and delete transition tables as JSON fixtures that both client reducers and the service can replay
     - _Requirements: 8.4, 8.9, 9.7_
 
-- [ ] 2. CycleCore: derivation, prediction, insights
-  - [ ] 2.1 Define core types and `derive` for cycles
+- [x] 2. CycleCore: derivation, prediction, insights
+  - [x] 2.1 Define core types and `derive` for cycles
     - `LocalDay`, `DayEntry`, `Cycle`, `CycleSettings`, `PauseSpan`, `CycleState`, `PredictionState`, `CalendarMark`
     - Cycle starts, lengths, bleed lengths, valid-cycle filter (10 to 90 days, not intersecting a pause), current cycle day
     - _Requirements: 2.2, 5.4, 11.1_
@@ -36,7 +36,7 @@ Scope follows the design's first version:
   - [ ]* 2.3 Write property test for edit confluence
     - **Property 2: Edits are confluent and atomic**
     - **Validates: Requirements 2.4, 2.6, 2.8**
-  - [ ] 2.4 Implement the prediction algorithm
+  - [x] 2.4 Implement the prediction algorithm
     - No-prediction reasons, early and irregular labels, base and irregular ranges, clamping, `.later` state, pause handling
     - Seed bleed days with `origin = onboarding` never trigger a prediction
     - _Requirements: 1.5, 1.10, 4.1, 4.2, 4.3, 4.4, 4.5, 4.7, 4.8, 4.6_
@@ -61,7 +61,7 @@ Scope follows the design's first version:
   - [ ]* 2.11 Write property test for absence of error states
     - **Property 11: No error states for absent or irregular cycles**
     - **Validates: Requirements 7.6**
-  - [ ] 2.12 Implement insights, pause offer policy and calendar marks
+  - [x] 2.12 Implement insights, pause offer policy and calendar marks
     - `insights(from:)` with `remainingCyclesNeeded`, observation-style text templates only
     - `PauseOfferPolicy` that consumes the offer when presented
     - Calendar marks for logged, predicted and other-entry days
@@ -76,15 +76,15 @@ Scope follows the design's first version:
     - **Property 19: Calendar marks reflect the state**
     - **Validates: Requirements 5.1**
 
-- [ ] 3. CycleCore: language and reminders
-  - [ ] 3.1 Implement `Lexicon`, `isReserved`, `render` and the copy catalogue
+- [x] 3. CycleCore: language and reminders
+  - [x] 3.1 Implement `Lexicon`, `isReserved`, `render` and the copy catalogue
     - Placeholder `{bleed}`, default "bleed", reserved-word refusal in any letter case
     - Gender-neutral, plain copy with no streak or guilt wording; "pregnan" only in the "More reasons" list
     - _Requirements: 1.8, 1.9, 1.11, 4.6, 7.1, 7.2, 7.5, 11.9_
   - [ ]* 3.2 Write property test for the chosen word
     - **Property 15: Chosen word is used everywhere**
     - **Validates: Requirements 1.9, 7.2**
-  - [ ] 3.3 Implement `discreetReminderText` and `planReminders`
+  - [x] 3.3 Implement `discreetReminderText` and `planReminders`
     - Neutral candidates with a symbol-only fallback, user text used verbatim, `k` clamped to 1...5, no "expected soon" while paused
     - _Requirements: 10.1, 10.2, 10.3, 10.4, 10.5, 10.6_
   - [ ]* 3.4 Write property test for discreet reminder text
@@ -94,8 +94,8 @@ Scope follows the design's first version:
     - **Property 17: Reminder planning respects settings and pause**
     - **Validates: Requirements 10.1, 10.2, 10.5, 10.6**
 
-- [ ] 4. CycleCore: sharing logic, crypto and state machines
-  - [ ] 4.1 Implement `ViewerSnapshot`, `ShareCategory` mapping and `project`
+- [x] 4. CycleCore: sharing logic, crypto and state machines
+  - [x] 4.1 Implement `ViewerSnapshot`, `ShareCategory` mapping and `project`
     - All seven slots always present, notes only when shareable, disabled trackers not projected, no custom trackers
     - _Requirements: 8.1, 8.5, 8.6, 8.7, 8.10_
   - [ ]* 4.2 Write property test for projection leakage
@@ -104,7 +104,7 @@ Scope follows the design's first version:
   - [ ]* 4.3 Write property test for withheld equals empty
     - **Property 21: Withheld looks the same as empty**
     - **Validates: Requirements 8.10**
-  - [ ] 4.4 Implement `ShareCrypto`
+  - [x] 4.4 Implement `ShareCrypto`
     - `seal` and `open` with padding to 4 KiB buckets, HPKE wrap and unwrap, `inviteMAC` using PBKDF2 and HKDF
     - _Requirements: 9.2, 8.17_
   - [ ]* 4.5 Write property test for sealing and key wrapping
@@ -113,7 +113,7 @@ Scope follows the design's first version:
   - [ ]* 4.6 Write property test for preview equals upload
     - **Property 22: Preview equals what the Viewer receives**
     - **Validates: Requirements 8.8**
-  - [ ] 4.7 Implement the invite state machine
+  - [x] 4.7 Implement the invite state machine
     - `InviteState`, `InviteEvent`, `step` with 7-day expiry, three rejected binds, owner decline and approval
     - _Requirements: 8.4, 8.17, 8.18_
   - [ ]* 4.8 Write property test for invite state
@@ -122,7 +122,7 @@ Scope follows the design's first version:
   - [ ]* 4.9 Write property test for invite binding
     - **Property 25: Invite binding requires the code**
     - **Validates: Requirements 8.17**
-  - [ ] 4.10 Implement `GrantLedger` and `Authorizer`
+  - [x] 4.10 Implement `GrantLedger` and `Authorizer`
     - Ops: add, setCategories, remove, stopAll, deleteAccount; `canRead`; owner-only snapshot write; no alert events on removal
     - _Requirements: 8.2, 8.9, 8.11, 8.13, 8.15, 8.16_
   - [ ]* 4.11 Write property test for revocation
@@ -134,34 +134,34 @@ Scope follows the design's first version:
   - [ ]* 4.13 Write property test for the write authorizer
     - **Property 29: Only the grant owner can write**
     - **Validates: Requirements 8.11**
-  - [ ] 4.14 Implement `ViewerCache`
+  - [x] 4.14 Implement `ViewerCache`
     - Events syncOK, syncEmpty, offline; keep connection and last known owner name after syncEmpty; ignore older `seq`
     - _Requirements: 8.9, 8.16, 12.3_
   - [ ]* 4.15 Write property test for the viewer cache
     - **Property 28: Viewer cache follows the last sync**
     - **Validates: Requirements 8.9, 8.16, 12.3**
-  - [ ] 4.16 Implement the `DeleteSaga` reducer
+  - [x] 4.16 Implement the `DeleteSaga` reducer
     - Phases Intact, LocalErased, AwaitingServer, Erased; `dataVisible`; identity key kept until server confirmation
     - _Requirements: 9.7, 9.10_
   - [ ]* 4.17 Write property test for the delete saga
     - **Property 33: Delete hides data at once and always finishes**
     - **Validates: Requirements 9.7, 9.10**
-  - [ ] 4.18 Implement `ExportCodec` encoding and JSON decoding
+  - [x] 4.18 Implement `ExportCodec` encoding and JSON decoding
     - Versioned JSON encode and decode, CSV encode with RFC 4180 quoting; covers days, trackers, medications, notes, pauses, settings, Circle labels
     - _Requirements: 9.6_
 
-- [ ] 5. Checkpoint - Ensure all tests pass
+- [x] 5. Checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 6. Persistence, view models and local services
-  - [ ] 6.1 Implement `LogStore` on GRDB and SQLCipher
+  - [x] 6.1 Implement `LogStore` on GRDB and SQLCipher
     - Schema from the design (without custom tracker tables beyond built-in kinds), migrations, transactional writes, `observe()` stream, db key in Keychain with `ThisDeviceOnly`
     - Handle a missing key by starting fresh, and delete leftover Keychain items on first launch after install
     - _Requirements: 3.3, 3.6, 3.7, 9.1, 2.8_
   - [ ]* 6.2 Write property test for storage round-trips
     - **Property 14: Stored data round-trips and tracker toggling keeps data**
     - **Validates: Requirements 1.7, 3.3, 3.6, 3.7**
-  - [ ] 6.3 Implement `LogViewModel`
+  - [x] 6.3 Implement `LogViewModel`
     - `logToday`, future-date rejection before any write, flow level, `UndoToken` with 6 s window as a compensating write, single published `CycleState` from `derive`
     - _Requirements: 2.1, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 3.7_
   - [ ]* 6.4 Write property test for future-date rejection
@@ -170,19 +170,19 @@ Scope follows the design's first version:
   - [ ]* 6.5 Write property test for log then undo
     - **Property 4: Log then undo restores state**
     - **Validates: Requirements 2.1, 2.7**
-  - [ ] 6.6 Implement `AppLock`
+  - [x] 6.6 Implement `AppLock`
     - PBKDF2 passcode hash in Keychain, optional biometrics, escalating delay, view-model teardown while locked, task-switcher shield
     - _Requirements: 9.4, 9.5_
   - [ ]* 6.7 Write property test for the locked app
     - **Property 31: Locked app shows nothing**
     - **Validates: Requirements 9.5**
-  - [ ] 6.8 Implement `Outbox`, `ViewerStore` and the offline sync logic
+  - [x] 6.8 Implement `Outbox`, `ViewerStore` and the offline sync logic
     - Outbox coalesced per grant and flushed on `NWPathMonitor` and background task; read-only `ViewerStore`; sync-before-render with a checking state; 15 s foreground polling
     - _Requirements: 8.9, 8.11, 12.2, 12.3, 12.4_
   - [ ]* 6.9 Write property test for outbox convergence
     - **Property 30: Outbox converges to the latest state**
     - **Validates: Requirements 12.2**
-  - [ ] 6.10 Implement the delete-everything executor
+  - [x] 6.10 Implement the delete-everything executor
     - Persist `delete_intent` outside the main database, destroy the db key, clean files and grant keys, retry from the intent on launch, call `DELETE /account` with backoff
     - _Requirements: 9.7, 9.8, 9.10_
 
@@ -199,25 +199,25 @@ Scope follows the design's first version:
     - _Requirements: 8.4, 8.9, 8.17, 8.18, 12.2_
 
 - [ ] 8. SwiftUI app
-  - [ ] 8.1 Implement the theme system
+  - [x] 8.1 Implement the theme system
     - Six neutral themes with the design's tokens, fixed tracker, category and bleed colours, Fraunces and DM Sans with Dynamic Type, SF Symbols allow-list, 600 ms animation cap and Reduce Motion
     - _Requirements: 7.3, 7.4, 11.4, 11.5, 11.6, 11.7_
   - [ ]* 8.2 Write unit tests for theme tokens
     - Contrast of text pairs at least 4.5:1, white on tracker colours at least 4.5:1, field and option borders at least 3:1, default theme not pink, allow-list has no heart, flower or figure
     - _Requirements: 7.3, 7.4, 11.7_
-  - [ ] 8.3 Build onboarding
+  - [x] 8.3 Build onboarding
     - Welcome, Your word, Your cycle, About you, each skippable, "Bleed" preselected, reserved-word refusal, privacy summary link, no account
     - _Requirements: 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 1.10, 1.11, 9.9_
-  - [ ] 8.4 Build the Today screen and its states
+  - [x] 8.4 Build the Today screen and its states
     - Hero, chips, log button that stays visible, flow card, undo toast, early, irregular, later-than-usual, "More reasons" sheet, paused, one-time pause offer
     - _Requirements: 2.1, 2.3, 2.7, 4.2, 4.3, 4.4, 4.5, 4.7, 7.6, 7.7, 7.8, 11.1, 11.3_
-  - [ ] 8.5 Build the daily entry screen
+  - [x] 8.5 Build the daily entry screen
     - Tracker cards for built-in trackers that are on, save on tap with "Saved", medication list, shareable note switch, sexual activity and sex drive off by default
     - _Requirements: 3.1, 3.2, 3.5, 3.6, 3.7, 3.8, 8.7, 11.2_
-  - [ ] 8.6 Build the Calendar and history
+  - [x] 8.6 Build the Calendar and history
     - Month grid with shape-distinct marks, tap past days to edit, future days not tappable, past cycles list with bars, unlimited scroll back
     - _Requirements: 2.4, 2.5, 5.1, 5.2, 5.3, 5.4, 5.5_
-  - [ ] 8.7 Build the Insights screen
+  - [x] 8.7 Build the Insights screen
     - Statistics when three valid full cycles exist, otherwise "N more cycles needed", observational wording only
     - _Requirements: 6.1, 6.3, 6.4, 6.5_
   - [ ] 8.8 Build Circle, Add a person, Preview, Invite and person detail
@@ -226,12 +226,12 @@ Scope follows the design's first version:
   - [ ] 8.9 Build viewer-only mode and "Shared with me"
     - Invite link handling, code entry, display name, check code, waiting for approval, single-destination UI with no `LogStore`, offline banner, checking state, empty card, "Start tracking"
     - _Requirements: 8.10, 8.11, 8.12, 8.16, 12.3, 12.4_
-  - [ ] 8.10 Build Settings
+  - [x] 8.10 Build Settings
     - Word, themes, built-in tracker toggles, reminders, app lock, pause predictions, export, privacy summary of at most 200 words including the lost-phone statement, delete everything with "cannot be undone" and the offline "sharing has not ended" message
     - _Requirements: 1.8, 3.2, 4.7, 7.2, 9.4, 9.6, 9.8, 9.9, 9.10, 10.1, 10.2, 10.4, 10.5_
-  - [ ] 8.11 Build the lock screen and task-switcher shield
-    - _Requirements: 9.4, 9.5_
-  - [ ] 8.12 Schedule local notifications from `planReminders`
+  - [x] 8.11 Build the lock screen and task-switcher shield
+    - _Requirements: 9.4, 9.5_              
+  - [x] 8.12 Schedule local notifications from `planReminders`
     - Request permission only when the user turns reminders on, reschedule on state changes
     - _Requirements: 10.1, 10.2, 10.3, 10.5, 10.6_
   - [ ]* 8.13 Build the Kiroween costume theme
@@ -255,7 +255,7 @@ Scope follows the design's first version:
     - _Requirements: 8.4, 8.9, 8.12, 9.7, 9.10, 12.1, 12.3_
 
 - [ ] 11. Deferrable: CSV decoding
-  - [ ] 11.1 Implement CSV decoding in `ExportCodec`
+  - [x] 11.1 Implement CSV decoding in `ExportCodec`
     - RFC 4180 parsing for commas, quotes, newlines and non-ASCII text in notes
     - _Requirements: 9.6_
   - [ ]* 11.2 Write property test for export round-trips
