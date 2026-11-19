@@ -1,0 +1,427 @@
+# Sharing Service on AWS: build plan and owners
+
+2026-11-18 · Diya Burman
+
+> **Handed off to Kiro on 18 November 2026.** This is the exported build plan from the team's shared Claude Doc. From here on, this file and `tasks.md` are the source of truth; update them rather than the Claude Doc. Wherever a step says "Claude", read it as the coding agent, which is now Kiro. The same rules hold:
+>
+> - no installs, AWS commands or deploys without Diya's go-ahead;
+> - AWS only through `AWS_PROFILE=cycle` in `us-east-1` (the organization blocks `us-east-2`), never with access keys;
+> - nothing private in the repo, because it goes public: no keys, no AWS account ID, no alarm email address, no `cdk.context.json`.
+
+## Summary
+
+We build the Sharing Service on AWS, as Ian and Diya confirmed on 18 November 2026: TypeScript on Lambda (Node.js 24, arm64) behind an API Gateway HTTP API, one DynamoDB table, and infrastructure in CDK.
+
+- **Who does what.** Claude does everything programmatic in the repo: the service, the infrastructure code, tests, the iPhone app code, docs, and the deploy commands. Diya does what needs a person: accounts, logins, consoles, Apple setup, reviews and the two-phone test. Claude runs no install, AWS or deploy command without Diya's go-ahead.
+- **Targets.**
+  - **Thu 19 Nov:** the dev stack answers from the simulator. This is the go/no-go gate.
+  - **Tue 24 Nov:** the service is complete on dev.
+  - **Tue 1 Dec:** sharing works in the app against the production stack.
+  - **Wed 2 to Thu 3 Dec:** the two-phone test, the demo video and the freeze.
+  - **Fri 4 Dec:** submit before 2:00pm PT.
+- **Effort.** Claude's part is about 56 to 82 engineer-hours of work: 28 to 40 for the service and 28 to 42 for the app. Diya's part is about 10 to 14 hours. Claude's elapsed time depends on how often sessions run and how fast reviews and approvals come back. Running two Claude sessions in parallel, one on the service and one on the app, is what makes the dates work.
+- **The long pole is the app screens, not the backend.** The Circle and Viewer screens (tasks 8.8 and 8.9) are 14 to 22 of Claude's hours. None of the earlier docs counted them.
+- **Kept from the earlier analysis:**
+  - push notifications are cut for the hackathon;
+  - the server enforces the invite rules;
+  - the JSON fixtures in `fixtures/transitions/` are the contract;
+  - a first TestFlight build goes to Apple's review early, on Fri 20 Nov, because the review takes 24 to 48 hours and isn't guaranteed.
+- **Smaller than the stress test's estimate.** That estimate was 34 to 54 hours for the AWS service. With the team's AWS experience, the account and CDK setup is quicker, which brings it to 28 to 40 hours.
+
+## Decisions and inputs needed first
+
+All nine inputs were settled on 18 November. The app name runs on a placeholder until the team picks one.
+
+| Input | Why it's needed | Who | Needed by | Recommendation | Decided (18 Nov) |
+| --- | --- | --- | --- | --- | --- |
+| AWS account and region | Where both stacks deploy | Diya | 2026-11-19 | An account the team already uses. A US region near most judges, such as `us-west-2` or `us-east-1`. | `us-east-1`, in the sandbox account Diya signs in to through the organization's access portal. The organization blocks `us-east-2` (found 18 Nov); `us-east-1` and `us-west-2` are allowed. The account ID stays out of the repo. |
+| AWS access on this Mac: an IAM Identity Center (SSO) user and profile | Claude runs the CDK commands through `AWS_PROFILE`, and never sees keys | Diya | 2026-11-19 | A permission set that can deploy CDK (AdministratorAccess is fine for the hackathon). Profile name `cycle`. | Done. The `cycle` profile works, and `cdk bootstrap` succeeded in `us-east-1` on 18 Nov. |
+| Bundle id to replace `com.example.cycletracker` | App Store Connect, signing and universal links all need the real one | Diya | 2026-11-19 | A reverse-DNS id under a domain the team controls | `co.larkwin.cycletracker`, confirmed 18 Nov. |
+| Apple Team ID and an active Apple Developer Program membership | Signing, TestFlight, and the `apple-app-site-association` file (`<TeamID>.<bundle id>`) | Diya | 2026-11-19 | — | `5T9HH2XGH7` |
+| App name (still a placeholder in `design.md`) | Creating the App Store Connect record. Names must be unique on the store. | Diya and Ian | 2026-11-20 | Pick it now. TestFlight shows it to judges. | Placeholder `CycleTracker` for now. The real name must be in before step 27, the build judges install. |
+| Our own domain for the API, or the default `execute-api` address | The API host and universal links | Diya and Ian | 2026-11-20 | The default address for the hackathon, unless a domain is already in Route 53 in the same account | The default `execute-api` address. No domain needed. |
+| Note 4 in `sharing-service-decision.md`: does `DELETE /account` also delete grants made *to* the account? | Delete behaviour and its fixtures | Diya and Ian | 2026-11-20 | Yes. With the `byViewer` index it is one query. | Yes. Deleting an account deletes everything tied to it, including grants made to it. |
+| Email address for alarms and the budget alert | CloudWatch alarms and the AWS Budgets alert | Diya | 2026-11-24 | A shared inbox both of you read | Diya's address, passed in at deploy time and never committed to the repo. |
+| Point-in-time recovery (PITR) on the DynamoDB table | Recovering from a bad write, against keeping deleted ciphertext for up to 35 days | Diya and Ian | 2026-11-24 | Off for the hackathon, for the privacy promise. Revisit before launch. | Off. |
+
+Already settled, so these need no further decision:
+
+- no push in the hackathon build;
+- signed requests instead of sessions;
+- the owner generates each grant id;
+- the API additions from the stress test: `GET /invites/{id}` and `DELETE /invites/{id}`.
+
+## Contract decisions
+
+Settled on 19 November 2026, after the review of the sharing flow. Step 10 writes these into `design.md` (the API table and data model) and into tasks 7.1 to 7.3. The Phase 2 text below already follows them.
+
+### Decided by Diya
+
+**A. The Viewer's phone checks that its grant key came from the owner.** Nothing proves this today. Anyone can wrap a key to the Viewer's public key, so someone in control of the service could hand the Viewer a grant key of their own and serve invented snapshots under the owner's name. They still couldn't read the owner's real data.
+
+- The fix reuses the secret both phones already share from the invite code and token. `ShareCrypto.deriveInviteKeys` derives a third key, `grantKeyMacKey`, with HKDF-SHA256 and the info `CycleCore.ShareCrypto.grantKeyMAC.v1`.
+- At approve, the owner's phone sends `grantKeyMac = HMAC-SHA256(grantKeyMacKey, inviteId || grantId || wrappedKey)` with the wrapped key. The service stores it on the grant and returns it with the wrapped key from `GET /invites/{id}`.
+- The Viewer's phone checks it, in constant time, before it unwraps or stores the grant key. A failed check is handled like any failed invite. The Viewer's invite secrets are deleted only after the check.
+- Snapshots need no signatures. They are sealed with ChaChaPoly, which refuses anything not sealed with the grant key, and the service never has that key.
+- This holds only while a grant's key never changes after approval, which is true in this design. Replacing grant keys later would need owner signatures.
+- Build it together with B, and never cut B on its own. A is safe only because B keeps the token from the service. Without B, the service could guess the code offline and rebuild this key.
+- The open-decision comment in `SnapshotSealing.swift` is reworded to point here. `SnapshotSealer` and `SnapshotOpener` don't change.
+
+**B. Redeem no longer sends the invite token.**
+
+- Both phones derive `redeemKey = HKDF-SHA256(token)`, 32 bytes, with the info `CycleCore.ShareCrypto.inviteRedeem.v1`.
+- `POST /invites` sends `redeemHash = SHA-256(redeemKey)` where it used to send the token hash. `POST /invites/{id}/redeem` sends `redeemKey`, and the service checks it against `redeemHash`.
+- The service never learns the token. The token is the salt that stretches the code, so the service has nothing to test guessed codes against. An offline guess now needs both the link and the service's stored data. The "Residual risk" text in `design.md` is updated to say so. The PAKE item in `requirements.md` stays out of scope.
+- In step 11, Ian confirms that the token reaches the service nowhere else.
+
+**C. Copies that outgrow the size limit are out of scope for the first version** (`requirements.md`).
+
+- The service answers `413` with `tooLarge` when a blob is longer than 393,244 bytes: 96 buckets of 4 KiB plus the 28-byte seal overhead. That keeps a copy under DynamoDB's 400 KB item limit. The same check applies to the first copy sent with approve.
+- `SyncClient` maps `413` to a new `SnapshotUploadOutcome.tooLarge`. The outbox drops the job, as it does for `notOwner`, so it doesn't retry forever. The next change to that person's view tries again.
+
+**D. Kiro writes the spec.** Step 10 turns this section into `design.md` and the tasks, then builds from them.
+
+**E. Review before testers install sharing.** Step 11 is the 20-minute read of the contract by Diya and Ian. It must happen before any build with sharing reaches TestFlight, because the service has to keep accepting the format of every installed build.
+
+### Standard choices
+
+These have standard answers, change nothing users see and nothing the service can learn. Nobody objected to them.
+
+1. **Bodies.** JSON with camelCase fields. Binary values (keys, MACs, blobs) are base64url without padding.
+2. **Request signing.** Ed25519 over `METHOD\nPATH\nX-Time\nhex(SHA-256(body))`. `X-Time` is in Unix seconds. `PATH` has no query string, because the API uses none. `X-Key` and `X-Sig` are base64url. A time more than 5 minutes off gets its own error, `clockSkew`, so the app can ask the user to check the phone's date and time. A replay inside the window is harmless, because every write is conditional or safe to repeat.
+3. **Ids and expiry.** Invite and grant ids are random UUIDs made on the owner's phone, and the service refuses duplicates. The service sets the 7-day invite expiry from its own clock. This settles the grant-id note in `SnapshotSealing.swift`.
+4. **Invite link.** `https://<api host>/i#<inviteId>.<token>`, with the token in base64url. The part after `#` never reaches a server.
+5. **ETag and polling.** The ETag is the copy's `seq`, in quotes. "Shared with me" polls every 15 seconds while open (already built). The two waiting screens poll their invite every 5 seconds while open, and once when the app opens.
+6. **Errors.** `{"error": "<code>"}`, from a fixed list written in step 10. The generic invite error is a `404` with the same body, byte for byte, for unknown, expired, used and dead invites.
+7. **Deleting an account** also deletes the invites it redeemed that were never approved.
+8. **Out-of-date spec.** Remove session login, push tokens, the Device table and silent push from `design.md` and tasks 7.1 to 7.3.
+9. **Versions.** Exact versions in `package.json`, with a lockfile. Node 24 in `.nvmrc`.
+
+## The checklist, in order
+
+There are thirty steps: Claude owns 20, Diya 6, and Diya and Ian 4 together. Work down the list, and update Status as you go. Steps 19 to 24 run in a second Claude session alongside the service work.
+
+_[Timeline: plan by track · 18 Nov to 4 Dec 2026. See the checklist table below for the same dates.]_
+
+The service is done on dev by 24 November. The Circle and Viewer screens run to 1 December, and they set the finish date.
+
+| # | Step | Owner | Depends on | Hours | Target | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Confirm the inputs in "Decisions and inputs needed first" | Diya and Ian | — | 1 | 2026-11-19 | Done |
+| 2 | Install the AWS CLI, Node.js 24 (through `nvm`) and a JDK 21 for DynamoDB Local | Claude | Diya approves the installs | 0.5 | 2026-11-18 | Done |
+| 3 | Set up the `cycle` SSO profile and log in: `! aws configure sso` | Diya | 1, 2 | 0.5 | 2026-11-19 | Done |
+| 4 | Scaffold `Services/sharing/`: TypeScript, CDK app, Lambda, HTTP API, table, Vitest, DynamoDB Local runner | Claude | 2 | 2 to 3 | 2026-11-19 | Not started |
+| 5 | Walking skeleton: signed requests, create and redeem an invite, `invite-happy-path` replayed locally | Claude | 4 | 3 to 4 | 2026-11-19 | Not started |
+| 6 | **Gate:** `cdk bootstrap`, the first deploy of `SharingDev`, `curl` from the simulator | Claude | 3, 5; Diya's go-ahead | 0.5 to 1 | 2026-11-19 | Not started |
+| 7 | Choose the bundle id, select the team in Xcode, create the App Store Connect record | Diya | 1 | 1 | 2026-11-19 | In progress |
+| 8 | Set the bundle id and signing in the project; add a `/privacy` page to the service | Claude | 7 | 0.5 to 1 | 2026-11-20 | Not started |
+| 9 | Upload a first TestFlight build (no sharing yet) and submit it for Beta App Review | Diya | 8 | 1 to 1.5 | 2026-11-20 | Not started |
+| 10 | API contract: the API table and DynamoDB model in `design.md`; tasks 7.1 to 7.3 updated in Kiro | Claude | 5 | 1 to 1.5 | 2026-11-20 | Not started |
+| 11 | Review the contract | Diya and Ian | 10 | 0.5 | 2026-11-20 | Not started |
+| 12 | Invite endpoints | Claude | 11 | 5 to 7 | 2026-11-23 | Not started |
+| 13 | Grant and copy endpoints | Claude | 11 | 4 to 5 | 2026-11-23 | Not started |
+| 14 | `DELETE /account` | Claude | 13 | 3 to 4 | 2026-11-24 | Not started |
+| 15 | Fixture replay against DynamoDB Local (task 7.2) | Claude | 12 to 14 | 5 to 7 | 2026-11-24 | Not started |
+| 16 | Operations in CDK: alarms, budget, throttling, log retention, no IP addresses in logs | Claude | 6 | 2 to 3 | 2026-11-24 | Not started |
+| 17 | Confirm the alarm email subscription (click the link AWS sends) | Diya | 16 | 0.1 | 2026-11-24 | Not started |
+| 18 | Deploy dev and run the smoke test | Claude | 15, 16; Diya's go-ahead | 1 | 2026-11-24 | Not started |
+| 19 | `SyncClient` (task 7.3), in the second Claude session | Claude | 10 | 7 to 9 | 2026-11-23 | Not started |
+| 20 | Invite links: Associated Domains, `.onOpenURL`, the AASA file and the landing page | Claude | 8, 19 | 2 to 3 | 2026-11-24 | Not started |
+| 21 | Wire sharing into the app (task 10.1, sharing parts) | Claude | 19 | 2 to 3 | 2026-11-25 | Not started |
+| 22 | Circle, Add a person, Preview, Invite and the approval card (task 8.8) | Claude | 21 | 8 to 12 | 2026-11-30 | Not started |
+| 23 | Viewer-only mode and "Shared with me" (task 8.9) | Claude | 21 | 6 to 10 | 2026-12-01 | Not started |
+| 24 | Two-account integration test against dev | Claude | 18, 21 | 3 to 5 | 2026-12-01 | Not started |
+| 25 | Deploy `SharingProd` and point Release builds at it | Claude | 24; Diya's go-ahead | 0.5 to 1 | 2026-12-01 | Not started |
+| 26 | Two-phone test and demo rehearsal (task 10.2) | Diya and Ian | 22, 23, 25 | 1 to 2 | 2026-12-02 | Not started |
+| 27 | Upload the sharing build to TestFlight and update the test notes | Diya | 26 | 0.5 to 1 | 2026-12-02 | Not started |
+| 28 | Record the demo video (under 3 minutes, on a device) | Diya and Ian | 26 | 2 to 3 | 2026-12-02 | Not started |
+| 29 | Freeze: tag the deployed version, write the runbook, check the repo for anything that shouldn't go public | Claude | 27 | 0.5 to 1 | 2026-12-03 | Not started |
+| 30 | Make the repo public, add the licence, finish the Kiro write-up, submit before 2:00pm PT | Diya | 29 | 2 to 3 | 2026-12-04 | Not started |
+
+## Phase 1: accounts, tools and the walking skeleton (steps 1 to 9)
+
+Phase 1 ends at the gate on Thursday 19 November: a deployed `SharingDev` stack that answers a signed request from the simulator.
+
+**Tools on this Mac (step 2, Claude).** Homebrew on this Mac belongs to another macOS account, so everything installs into Diya's home folder without admin rights. Diya approves each install.
+
+- AWS CLI: done on 18 November. Version 2.41.0, from AWS's signed per-user installer, in `~/aws-cli` and linked into `~/.local/bin`.
+- Node.js 24: done on 18 November. Version 24.22.3, through nvm v0.40.8 in `~/.nvm`.
+- JDK 21: done on 18 November. Eclipse Temurin 21.0.13.1, checksum verified, in Diya's home folder, used only by the DynamoDB Local runner.
+
+The JDK is only for DynamoDB Local. Its jar is downloaded into `Services/sharing/.dynamodb-local/`, which is gitignored. iOS 27.0 and 27.1 simulators are already installed.
+
+**AWS access (step 3, Diya).**
+
+About 15 minutes. You already sign in through the organization's access portal as SandboxAdmin, so there is nothing to set up in IAM Identity Center. The error you saw in the Identity Center console is expected: the organization runs Identity Center from its management account and blocks it in member accounts.
+
+1. In the access portal, find this account and the SandboxAdmin role, then open **Access keys**. Copy the **SSO start URL** and **SSO Region** from the box marked "AWS IAM Identity Center credentials (Recommended)". Leave the keys themselves alone. They expire within hours, whereas the profile below can be renewed with one command.
+2. Once step 2 has installed the AWS CLI, run `! aws configure sso` in this Claude Code session. Without the `!`, it also works in any terminal. Answer the prompts as follows:
+   - SSO session name: `cycle`.
+   - SSO start URL and SSO region: the two values from the portal. The SSO region is where the organization runs Identity Center, which may not be `us-east-1`.
+   - Registration scopes: press Return to keep the default.
+   - The browser opens: sign in and choose **Allow**. Pick this account and SandboxAdmin.
+   - Default client Region: `us-east-1`.
+   - Output format: `json`.
+   - Profile name: `cycle`.
+3. Check it with `! aws sts get-caller-identity --profile cycle`. The `Arn` it prints should contain `AWSReservedSSO_SandboxAdmin`.
+4. Confirmed on 18 November: nothing in this account is ever wiped, so the service can stay up through judging, until about 3 February 2027.
+5. When the session expires, run `! aws sso login --profile cycle`.
+
+**Bootstrap done on 18 November.** `cdk bootstrap` (CDK CLI 2.1147.0) created the CDK toolkit stack in `us-east-1`: an S3 bucket, an ECR repository, five IAM roles and an SSM parameter. So SandboxAdmin can create IAM roles there, and the gate in step 6 needs only the first deploy.
+
+Claude only ever uses `AWS_PROFILE=cycle` and never handles keys.
+
+**Repo layout (step 4, Claude).**
+
+```
+Services/sharing/
+  package.json  tsconfig.json  vitest.config.ts  .nvmrc
+  src/handler.ts        one Lambda: routing, errors, responses
+  src/auth.ts           signed-request check, account id from the key
+  src/routes/           invites.ts  grants.ts  accounts.ts  public.ts
+  src/store.ts          every DynamoDB read and write
+  infra/app.ts          SharingDev and SharingProd
+  infra/sharing-stack.ts
+  test/                 fixture replay, unit tests, CDK assertions
+  scripts/              ddb-local.sh  smoke.ts
+```
+
+**The stack (step 4, Claude).** One CDK stack, deployed twice with a `stage` prop:
+
+- **The table:** a DynamoDB table billed on demand, with string keys `PK` and `SK`.
+  - Two secondary indexes: `GSI1` (`byOwner`) and `GSI2` (`byViewer`).
+  - TTL on a `ttl` attribute.
+  - `RemovalPolicy.RETAIN`, and point-in-time recovery off.
+- **The function:** a `NodejsFunction` on `nodejs24.x` and `arm64`, with 256 MB, a 10-second timeout and `TABLE_NAME` in its environment. Nothing else goes in the environment.
+- **The API:** an `HttpApi` whose `$default` route and `$default` stage both point at the function. The stage throttles at 50 requests a second with a burst of 100.
+
+**The gate (steps 5 and 6, Claude, with Diya's go-ahead to deploy).** The gate has passed when all four of these hold:
+
+- `invite-happy-path` passes against DynamoDB Local;
+- `npx cdk bootstrap` and `npx cdk deploy SharingDev` succeed;
+- a signed `POST /invites` from the simulator gets `204`;
+- an unsigned one gets `401`.
+
+If it isn't green by the end of Thursday, the scope cuts in the last section start early.
+
+**Apple setup, so the first TestFlight build can go in early (steps 7 to 9).**
+
+- **Diya:**
+  - choose the bundle id. It is the app's permanent ID across Apple, written in reverse-DNS form. You choose it; nothing generates it. Users never see it. It must be unique among all apps, and it can't change after the first upload, but it doesn't have to match the app name. confirmed on 18 November: `co.larkwin.cycletracker`;
+  - register it at developer.apple.com/account. Go to **Certificates, IDs & Profiles**, then **Identifiers**, then **+**, then **App IDs** and **App**. Description `CycleTracker`. Bundle ID **Explicit**, the id above. Tick **Associated Domains**, which invite links need. Then **Continue** and **Register**;
+  - in Xcode, add your Apple ID under **Settings**, then **Accounts**. Claude sets the team and the bundle id in the project;
+  - in App Store Connect (appstoreconnect.apple.com), go to **Apps**, then **+**, then **New App**. Choose iOS and the name `CycleTracker` (if it's taken, `CycleTracker by Larkwin`; you can rename it before release). Then English (U.S.), the bundle id from the list, SKU `cycletracker-001`, and Full Access.
+- **Claude:**
+  - change the four `PRODUCT_BUNDLE_IDENTIFIER` entries in the project;
+  - set the development team;
+  - add a `/privacy` page to the service, written from the in-app privacy summary, for TestFlight's privacy policy field.
+- **Diya:**
+  - archive (Product, then Archive, for Any iOS Device) and upload from the Organizer;
+  - answer the export-compliance questions (the app uses standard encryption through CryptoKit);
+  - fill in Test Information;
+  - create an external group;
+  - submit for Beta App Review.
+
+Only the first build gets the full review, so later builds with sharing should go through faster.
+
+## Phase 2: the contract and the service (steps 10 to 18)
+
+Phase 2 ends on Tuesday 24 November, with every fixture scenario marked `service` passing against DynamoDB Local, and the smoke test passing on `SharingDev`.
+
+**The contract (step 10, Claude; step 11, Diya and Ian review it).** Claude updates the API table and data model in `design.md`, and tasks 7.1 to 7.3 in Kiro, from "Contract decisions" above. Every call is signed with three headers, `X-Key`, `X-Time` and `X-Sig`, over `METHOD\nPATH\nX-Time\nhex(SHA-256(body))`. A call is refused if its time is more than 5 minutes off. The account id is `base64url(SHA-256(signingPub))`, so the Lambda checks a signature without looking anything up.
+
+| Call | Who | Answers |
+| --- | --- | --- |
+| `POST /accounts` | anyone | `204`, idempotent |
+| `POST /invites` | owner | `204` |
+| `GET /invites/{id}` | owner or recipient | `200` with that party's view (the recipient gets the grant id, wrapped key and `grantKeyMac` once the invite is active); otherwise the generic invite error |
+| `POST /invites/{id}/redeem` | recipient | `204`, or the generic invite error: a `404` that is the same for expired, used and unknown invites |
+| `POST /invites/{id}/reject`, `POST /invites/{id}/approve`, `DELETE /invites/{id}` | owner | `204`, or the generic invite error; approve also `413` for `tooLarge` |
+| `PUT /grants/{id}/snapshot` | owner | `204` stored; `409` with `{"current": n}` for `staleSeq`; `403` for `notOwner`; `410` for `grantGone`; `413` for `tooLarge` |
+| `GET /grants/{id}/snapshot` | Viewer | `200` with the blob and an ETag; `304`; **`204` with no body and no ETag in every empty case** |
+| `DELETE /grants/{id}`, `DELETE /grants` | owner | `204` |
+| `DELETE /account` | anyone | `204`, including a retry after the purge |
+| `GET /privacy`, `GET /i`, `GET /.well-known/apple-app-site-association`, `GET /health` | public | Plain responses |
+
+**The table (Claude).** It is a single table:
+
+| Item | PK | SK | What it holds | Indexes |
+| --- | --- | --- | --- | --- |
+| Account | `ACCOUNT#<id>` | `META` | signing and agreement keys, `status`, `generation` | — |
+| Invite | `INVITE#<id>` | `META` | `ownerId`, `redeemHash`, `state`, `failedBinds`, `expiresAt`, the recipient's id and key, `bindMac`, `sealedName`, `grantId`, `ttl` | `GSI1PK = OWNER#<ownerId>` |
+| Grant | `GRANT#<id>` | `META` | `ownerId`, `viewerId`, `wrappedKey`, `grantKeyMac`, `revoked`, `generation`, `seq`, `etag` | `GSI1PK = OWNER#<ownerId>`, `GSI2PK = VIEWER#<viewerId>` |
+| Copy | `GRANT#<id>` | `SNAPSHOT` | `blob`, `seq`, `updatedAt` | — |
+
+**The writes that carry the rules (steps 12 to 14, Claude).**
+
+- **Redeem:** `UpdateItem` on the invite, on condition that `state = pending AND expiresAt > :now AND redeemHash = :hash`, where `:hash` is `SHA-256` of the `redeemKey` sent. The first redeem wins.
+- **Reject:** on condition that the caller is the owner, the invite is `bound` and it hasn't expired. The update adds one to `failedBinds`. The third rejection sets `dead`; otherwise the invite goes back to `pending`.
+- **Approve:** one `TransactWriteItems` that:
+  - moves the invite from `bound` to `active`;
+  - puts the grant (`attribute_not_exists`) and its first copy;
+  - runs a `ConditionCheck` that the owner's account is `active` and at the expected `generation`.
+- **`PUT` a copy:** one transaction that updates the grant on condition that the caller is the owner, it isn't revoked, `seq < :seq` and the generation matches, then puts the copy. A `ConditionCheck` on the account goes in the same transaction. When the transaction is cancelled, its reasons map to `403`, `409` or `410`.
+- **`GET` a copy:** a strongly consistent `Query` on `GRANT#<id>` (the grant and its copy together), plus a `GetItem` on the owner's account. Then the design's `canRead`.
+- **Stop all sharing:** add one to the account's `generation`, which kills every read at once. Then delete the copies through `byOwner`, retrying until done.
+- **`DELETE /account`:**
+  1. Set `status = deleting`, which kills reads at once.
+  2. Delete the invites, grants and copies found through `byOwner` and `byViewer`, retrying unprocessed items.
+  3. Delete the account.
+
+  A retry that finds no account checks the signature against the key in the header, and answers `204`.
+
+**Tests (step 15, Claude).**
+
+- Validate the three fixture files with Ajv.
+- Replay every scenario marked `service` against the handler with DynamoDB Local, including the `concurrent` steps with `Promise.all`, and the `failMidPurge` and `dropResponse` faults.
+- Add the test that a Viewer's `PUT` returns `403`.
+
+The clock and fault seams (`X-Test-Now` and `X-Test-Fault`) only work when `TEST_SEAMS` is set, and only the Vitest config sets it. A CDK assertion test fails the build if the deployed function's environment ever contains it.
+
+**Operations (steps 16 to 18).** Claude puts all of this in the stack:
+
+- **Alarms:** on 5xx responses and Lambda errors, sent to an SNS topic that emails the address from the inputs table.
+- **Budget:** an AWS Budgets alert at $10 a month.
+- **Throttling:** the stage throttling from Phase 1.
+- **Logs:** retained for 7 days. No API access logs, so no IP addresses get logged.
+- **The smoke test:** `scripts/smoke.ts` runs the happy path against the deployed URL.
+
+Diya confirms the SNS subscription email, and gives the go-ahead for each deploy.
+
+## Phase 3: the iPhone app (steps 19 to 25)
+
+Phase 3 ends on Tuesday 1 December, with sharing working end to end in the app against `SharingProd`. Claude does it all, in a second session that starts once the contract is drafted (step 10).
+
+**`SyncClient` (step 19, task 7.3).** It goes in `Packages/CycleStore`, next to `SharingTransport.swift`, and covers:
+
+- **Identity keys:** created on first share with `Curve25519.Signing` and `Curve25519.KeyAgreement`, and stored under the existing `SecretAccount.identitySigningKey` and `identityAgreementKey`.
+- **Signing:** a request signer that adds `X-Key`, `X-Time` and `X-Sig`.
+- **The existing protocols:** `SnapshotUploading`, `SnapshotFetching` and `AccountDeleting`, with the status mapping from the contract. Anything retryable throws.
+- **The invite calls:**
+  - create;
+  - the owner's poll for a bound invite;
+  - redeem;
+  - the recipient's poll for approval, which then calls `ViewerStore.addConnection`;
+  - approve, reject and decline.
+- **Backoff:** exponential backoff on errors.
+
+The base URL comes from an Info.plist key that each build configuration sets through an xcconfig: Debug points at `SharingDev`, and Release at `SharingProd`. The tests use a `URLProtocol` stub.
+
+**Invite links (step 20).**
+
+- The Associated Domains entitlement `applinks:<API host>`, with `?mode=developer` while developing.
+- `.onOpenURL` in `AppRootView`, where the placeholder already is.
+- The token is read from the URL fragment, so it never reaches a server.
+- The Lambda serves the AASA file, with `<TeamID>.<bundle id>` and paths `/i*`, and a landing page at `/i` that tells people without the app to install it from TestFlight and tap the link again.
+- The HTTP API's `$default` stage serves from the root of the host, which is where the AASA file has to be.
+
+**Wiring (step 21, task 10.1's sharing parts).** The app composition passes `SyncClient` to the `Outbox`, `ViewerStore` and `DeleteExecutor`. A fresh install opened from an invite link starts in viewer-only mode. The network allow-list check now names the API host.
+
+**Screens (steps 22 and 23, tasks 8.8 and 8.9).** These follow the Dusk handoff and the copy rules in `CopyCatalogue`.
+
+- **Circle (8.8):**
+  - the Circle list;
+  - the approval card, with the chosen name and the four-digit check code;
+  - Decline;
+  - category switches, all off by default;
+  - the preview before and after the invite;
+  - removing a person;
+  - "Stop all sharing" with a confirmation.
+- **Viewer (8.9):**
+  - code entry;
+  - the display name and the check code;
+  - waiting for approval;
+  - the single-destination "Shared with me" screen;
+  - the checking state and the empty card;
+  - the offline banner;
+  - "Start tracking".
+
+These are the longest steps on Claude's side, 14 to 22 hours together.
+
+**Integration test (step 24).** A Swift test with two `SyncClient`s, each holding its own keys, against `SharingDev`. It runs this sequence:
+
+1. invite, redeem, approve;
+2. upload, fetch;
+3. remove, then expect the empty result;
+4. stop all sharing;
+5. delete the account.
+
+It is skipped unless `SHARING_DEV_URL` is set, so routine `swift test` runs stay offline.
+
+**Production (step 25, Claude, with Diya's go-ahead).** `npx cdk deploy SharingProd` creates a separate table and API. Release builds point at it from here on.
+
+## Phase 4: test on two phones, ship and submit (steps 26 to 30)
+
+Phase 4 runs from Wednesday 2 December to submission on Friday 4 December, and is mostly Diya and Ian's. It needs two iPhones, or two simulators, on the Release build.
+
+**The two-phone test (step 26, Diya and Ian).** Tick each check off as it passes:
+
+- [ ] The owner adds a person, sends the link through one app and the code through another, and the recipient redeems both.
+- [ ] The owner sees the recipient's chosen name and the four-digit check code, and the same code shows on the recipient's phone. Nothing is shared before approval.
+- [ ] A category switched on appears on the Viewer's phone within about 15 seconds while the app is open.
+- [ ] Removing the person empties the Viewer's card within a minute, with no notice, and it looks the same as "nothing shared".
+- [ ] "Stop all sharing" empties every Viewer's card.
+- [ ] With the Viewer offline, the last copy stays visible with its last-updated time, and clears after reconnecting if access was removed.
+- [ ] "Delete everything" in airplane mode hides all data at once and says sharing hasn't ended yet. After reconnecting, the Viewer's card empties.
+
+**Ship (steps 27 and 28).**
+
+- **The TestFlight build (Diya):** upload the sharing build to the same external group. Update the Test Information to say that sharing needs two devices.
+- **The public link:** the TestFlight public link is the "URL to the working app" on Devpost.
+- **The demo video (Diya and Ian):**
+  - under 3 minutes;
+  - showing the app running on the device;
+  - public on YouTube;
+  - no copyrighted music.
+
+**Freeze and submit (steps 29 and 30).**
+
+- **Claude, before the repo goes public:**
+  - tag the deployed version;
+  - write a short runbook in `docs/sharing-service/`: deploy, roll back, tail the logs, rotate nothing (there are no secrets);
+  - check the repo for credentials, the AWS account id and `cdk.context.json`.
+- **Diya:**
+  - make the repo public;
+  - add the open-source licence so it shows in the About section;
+  - finish the write-up on how Kiro was used;
+  - submit before 2:00pm PT on Friday 4 December.
+
+## Through judging, risks, and what to cut
+
+Keep `SharingProd` running, untouched, until winners are announced around 3 February 2027. Judging runs from 16 December to 29 January.
+
+**During judging (Diya).**
+
+- Watch the alarm and budget emails.
+- Keep the AWS account in good standing. An account on AWS's new Free plan closes after 6 months unless it is upgraded.
+- Don't run `cdk destroy`. The table is `RETAIN` anyway.
+- A TestFlight build lasts 90 days, so one uploaded on 2 December is good until about 2 March.
+- After 3 February, Claude can tear down both stacks with Diya's go-ahead. The tables then need deleting by hand.
+
+**Risks.**
+
+| Risk | Effect | Mitigation | Owner |
+| --- | --- | --- | --- |
+| Beta App Review is slow or rejects the first build | Judges have no link to install | Submit the first build on 20 November (step 9), with no sharing needed for it | Diya |
+| The Circle and Viewer screens run long | No sharing in the demo | Start them on 25 November at the latest, and apply the cuts below | Claude |
+| A conditional-write bug lets an invite be redeemed twice, or a removed Viewer still read | A privacy promise is broken | The fixture replay, including the `concurrent` and fault scenarios, and the two-phone test | Claude |
+| Most of the code is written in Claude Code, not Kiro | Judges rate Kiro use as insufficient, and the rules disqualify for that | Keep the Kiro spec and `tasks.md` as the source of truth, run some tasks through Kiro, and describe the use honestly in the write-up | Diya and Ian |
+| Credentials or account details end up in the public repo | A leak once the repo is public | No keys in the repo (SSO only), `cdk.context.json` gitignored, and the check in step 29 | Claude checks; Diya flips visibility |
+| The SSO session expires mid-deploy | Claude is blocked | `! aws sso login --profile cycle` | Diya |
+| A new account's Lambda concurrency quota is low | Throttling under judge traffic | Check Service Quotas once; request an increase if it is under 100 | Diya |
+
+**If we fall behind, cut in this order.**
+
+1. Universal links: keep only the landing page, with an "Open in app" button that uses a custom URL scheme.
+2. The fixture replay: trim it to the race, expiry, delete and `403` scenarios.
+3. Then stop and decide together, because everything left is on the list below.
+
+**Never cut:**
+
+- **Invites:** single-use invites with the expiry checked inside the write, and the owner's approval as the final gate.
+- **Writes:** only the owner can write.
+- **Empty results:** one identical empty result for revoked, removed, stopped and never uploaded.
+- **Stopping and deleting:** "stop all sharing", and the staged delete.
+- **Signed requests** on every call.
+
+**After the hackathon.** `sharing-service-long-term-path.md` assumed Cloudflare. Its four decisions (backup, the business model, legal review, the security review) still apply on AWS. Its backend section should be redone for AWS once the hackathon is over.

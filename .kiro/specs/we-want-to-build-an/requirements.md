@@ -246,6 +246,7 @@ These are left out of the first version and may be revisited later.
 - A stronger invite exchange that removes the offline-guess risk on the invite code (a PAKE such as SPAKE2+).
 - Predictions and insights for cycles longer than 90 days, for example around perimenopause and menopause or after a pregnancy.
 - Batching share uploads onto a fixed schedule, so that upload times reveal less about when the user logs.
+- Handling a shared copy that grows past the Sharing Service's size limit. Only very long notes reach it, roughly 600 words a day for 90 days. Until then, uploads to that person stop and neither person is told.
 - Further protections against pressure to share: shares that lapse unless renewed, private reminders of who sees what, and extra confirmation before sharing sensitive categories. These need more discovery, including testing with a domestic-abuse organisation.
 - A review against the UK Children's Code before any public launch.
 - A decoy screen and scheduled auto-delete.
