@@ -97,6 +97,49 @@ These have standard answers, change nothing users see and nothing the service ca
 8. **Out-of-date spec.** Remove session login, push tokens, the Device table and silent push from `design.md` and tasks 7.1 to 7.3.
 9. **Versions.** Exact versions in `package.json`, with a lockfile. Node 24 in `.nvmrc`.
 
+### Answers to the spec's open questions
+
+Kiro's spec update for step 10 left seven questions open, numbered 4 to 10 under "Open questions for review" in `design.md`. They were settled on 19 November 2026.
+
+**Decided by Diya:**
+
+- **9. What the invited person sees after a rejected bind.** A rejected bind sends the invite back to `pending`, and the design allows three tries. So the recipient's flow doesn't end when its waiting screen gets the generic invite error after its redeem was accepted.
+  - The screen shows a neutral message with a way to enter the code again, for example "Couldn't connect yet. Check the code with the person who invited you, then enter it again."
+  - The message doesn't say the code was wrong. A decline or an expiry gives the same error, and the phone can't tell them apart.
+  - The phone keeps the invite token and drops the code that was entered. A redeem with the new code works while the invite is `pending`.
+  - If a redeem itself gets the generic invite error, the phone shows "This invite can't be used" and deletes the invite secrets.
+  - The new wording goes in `CopyCatalogue`.
+- **10. How long the invited person has to pick up an approved connection.** Approve sets the invite's `ttl` to 30 days after approval. Until then, `GET /invites/{id}` gives the recipient the active invite, whatever the 7-day `expiresAt` says. After that, the recipient gets the generic invite error. The owner's Circle would still show the person as connected. That edge case is accepted for the first version, and the owner can remove the person and invite them again.
+
+**Standard choices:**
+
+- **4. Lost responses: an exact repeat succeeds.** `POST /invites`, redeem and approve answer `204` when they repeat a write that already succeeded, from the same caller with the same content. That covers:
+  - a repeat `POST /invites` with the same `redeemHash`;
+  - a repeat redeem while the invite is `bound` to the same recipient with the same `bindMac`;
+  - a repeat approve while the invite is `active` with the same grant id.
+
+  Anything else that finds the id taken still gets `duplicateId` or the generic invite error. The app just retries, with no lookup first, so the "Lost responses" rule in `design.md` goes. Every write stays safe to repeat.
+- **5. Invite index: yes.** The Invite item carries `GSI2PK = VIEWER#<recipientId>` while it is `bound` or `active`. A rejected bind removes it, along with the recipient.
+- **6. Signed string: yes, lower-case hex.**
+- **7. Id letter case.** Ids are lower case on the wire. `SyncClient` sends them in lower case, the service lower-cases any it receives, and every response uses lower case. The service checks the signature against the path exactly as received, before it lower-cases anything.
+- **8. Body field names: yes,** as `design.md` lists them: `inviteId`, `redeemHash`, `redeemKey`, `agreementPub`, `bindMac`, `sealedName`, `grantId`, `wrappedKey`, `grantKeyMac`, `blob` and `seq`.
+
+**Kiro's follow-up questions.** Folding in these answers left three more questions, numbered 4 to 6 in `design.md`, and one gap. They were settled the same day.
+
+- **Limits on a repeated redeem: both confirmed.** A repeat redeem answers `204` while the invite is `bound` only before `expiresAt`. While the invite is `active` with the same recipient and `bindMac`, it answers `204` only within the 30 days after approval.
+- **Clearing the recipient.** A rejected bind, and a decline of a `bound` invite, remove all of the recipient's data from the invite: `recipientId`, `recipientPub`, `bindMac`, `sealedName` and `GSI2PK`. Otherwise a dead invite could keep a recipient's key and sealed name where deleting that recipient's account can't find them.
+- **A reject that gets the generic invite error: confirmed.** The owner's phone keeps its invite secrets, and the next poll of `GET /invites/{id}` decides.
+- **"Remove this invite" (decided by Diya).** The recipient's waiting screens get a "Remove this invite" button, both while waiting for approval and on "Couldn't connect yet".
+  - It deletes the invite's Keychain item and `invite_local` row on the phone, and returns to where the recipient started.
+  - It doesn't contact the service. Only the owner can end an invite there, and the invite expires on its own.
+  - The wording goes in `CopyCatalogue`.
+
+**Kiro's third pass** found three more gaps, settled the same day:
+
+- **A reject names the bind it rejects.** The reject body carries the `bindMac` being rejected, and the write's condition requires it to match. Otherwise a reject retried after a lost response could reject a new bind the owner never checked. Approve carries it too, with the same condition, so a grant only ever goes to the bind the owner checked.
+- **Every invite has a `ttl`.** Create sets `ttl` to `expiresAt`, and approve moves it to 30 days after approval. Without this, an invite that expires or is removed while `bound` would keep the recipient's key and sealed name on the service indefinitely.
+- **Where "Remove this invite" leads on a new install.** On a phone with nothing else on it, such as a new install made only to accept this invite, it leads to the start screen a new install shows. Nothing else on the phone changes.
+
 ## The checklist, in order
 
 There are thirty steps: Claude owns 20, Diya 6, and Diya and Ian 4 together. Work down the list, and update Status as you go. Steps 19 to 24 run in a second Claude session alongside the service work.
@@ -116,7 +159,7 @@ The service is done on dev by 24 November. The Circle and Viewer screens run to 
 | 7 | Choose the bundle id, select the team in Xcode, create the App Store Connect record | Diya | 1 | 1 | 2026-11-19 | In progress |
 | 8 | Set the bundle id and signing in the project; add a `/privacy` page to the service | Claude | 7 | 0.5 to 1 | 2026-11-20 | Not started |
 | 9 | Upload a first TestFlight build (no sharing yet) and submit it for Beta App Review | Diya | 8 | 1 to 1.5 | 2026-11-20 | Not started |
-| 10 | API contract: the API table and DynamoDB model in `design.md`; tasks 7.1 to 7.3 updated in Kiro | Claude | 5 | 1 to 1.5 | 2026-11-20 | Not started |
+| 10 | API contract: the API table and DynamoDB model in `design.md`; tasks 7.1 to 7.3 updated in Kiro | Claude | 5 | 1 to 1.5 | 2026-11-20 | Done |
 | 11 | Review the contract | Diya and Ian | 10 | 0.5 | 2026-11-20 | Not started |
 | 12 | Invite endpoints | Claude | 11 | 5 to 7 | 2026-11-23 | Not started |
 | 13 | Grant and copy endpoints | Claude | 11 | 4 to 5 | 2026-11-23 | Not started |
@@ -257,11 +300,12 @@ Phase 2 ends on Tuesday 24 November, with every fixture scenario marked `service
 - **Redeem:** `UpdateItem` on the invite, on condition that `state = pending AND expiresAt > :now AND redeemHash = :hash`, where `:hash` is `SHA-256` of the `redeemKey` sent. The first redeem wins.
 - **Reject:** on condition that the caller is the owner, the invite is `bound` and it hasn't expired. The update adds one to `failedBinds`. The third rejection sets `dead`; otherwise the invite goes back to `pending`.
 - **Approve:** one `TransactWriteItems` that:
-  - moves the invite from `bound` to `active`;
+  - moves the invite from `bound` to `active`, and sets its `ttl` to 30 days after approval;
   - puts the grant (`attribute_not_exists`) and its first copy;
   - runs a `ConditionCheck` that the owner's account is `active` and at the expected `generation`.
 - **`PUT` a copy:** one transaction that updates the grant on condition that the caller is the owner, it isn't revoked, `seq < :seq` and the generation matches, then puts the copy. A `ConditionCheck` on the account goes in the same transaction. When the transaction is cancelled, its reasons map to `403`, `409` or `410`.
 - **`GET` a copy:** a strongly consistent `Query` on `GRANT#<id>` (the grant and its copy together), plus a `GetItem` on the owner's account. Then the design's `canRead`.
+- **Repeats:** an exact repeat of a create, redeem or approve that already succeeded answers `204` (answer 4 in "Contract decisions").
 - **Stop all sharing:** add one to the account's `generation`, which kills every read at once. Then delete the copies through `byOwner`, retrying until done.
 - **`DELETE /account`:**
   1. Set `status = deleting`, which kills reads at once.

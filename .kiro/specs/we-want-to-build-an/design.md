@@ -39,16 +39,16 @@ Custom trackers with their per-person sharing (Req 3.4, 8.19) and the tracker-po
 
 - Decoding of CSV exports. Encoding stays in.
 
-Three things to confirm with a short spike before task planning:
+Three things were settled before task planning:
 
-- SwiftCheck builds and runs with the current Xcode and Swift version.
-- GRDB with SQLCipher installs cleanly through Swift Package Manager. If it does not, the fallback is plain GRDB with iOS file protection.
-- The Sharing Service language. If it is not Swift, the state-machine transition tables are shared with it as test fixtures.
+- SwiftCheck 0.12.0 builds and runs on the current Xcode and Swift version.
+- GRDB 7.12.0 with SQLCipher 4.20.0 works through Swift Package Manager, so the fallback of plain GRDB with iOS file protection is not needed. `docs/spike-grdb-sqlcipher.md` has the details.
+- The Sharing Service is TypeScript. The state-machine transition tables are shared with it as JSON fixtures in `fixtures/transitions/`.
 
 ### Research summary
 
 - CryptoKit (iOS 17) ships HPKE (RFC 9180) with X25519, plus ChaChaPoly, AES-GCM, HKDF and HMAC. That covers all the sharing cryptography with no third-party crypto. It does not ship a password-hashing function, so code stretching uses PBKDF2 from CommonCrypto.
-- Silent push (`content-available`) is throttled by iOS. A one-minute revocation guarantee therefore cannot rely on push alone. The design combines server-side enforcement, foreground polling and sync-before-render.
+- Push is cut from the first version. Silent push (`content-available`) is throttled by iOS anyway, so a one-minute revocation guarantee could not rely on it. Revocation relies on server-side enforcement, foreground polling and sync-before-render, with a background refresh task as best effort.
 - GRDB.swift with SQLCipher gives transactional SQLite with an observation API and a single file key. Deleting that key makes the whole store unreadable in one operation.
 - SwiftCheck is the Swift property-testing library used in the testing strategy. Swift Testing or XCTest hosts the tests.
 
@@ -69,9 +69,8 @@ flowchart TB
     Notif["Local notifications"]
   end
   subgraph Service["Sharing Service (stateless HTTPS API)"]
-    API["API + Authorizer"]
-    DB[("Transactional store\nciphertext + metadata only")]
-    Push["APNs silent push"]
+    API["HTTP API + Lambda\nsigned-request check"]
+    DB[("DynamoDB table\nciphertext + metadata only")]
   end
   UI --> VM --> Core
   VM --> Store
@@ -79,8 +78,7 @@ flowchart TB
   Sync --> Crypto --> Keys
   Store --> Keys
   VM --> Notif
-  Sync <-->|"TLS, ciphertext"| API --> DB
-  API --> Push -.-> Device
+  Sync <-->|"TLS, signed requests, ciphertext"| API --> DB
 ```
 
 Layers:
@@ -89,7 +87,7 @@ Layers:
 - LogStore. Persists raw data in one SQLCipher database. Exposes an async write API and one observation that publishes an immutable `CycleState`.
 - ShareCrypto. Key generation, HPKE wrapping, snapshot sealing, invite key confirmation.
 - SyncClient. REST client with a persisted outbox. Used only when an account exists.
-- Sharing Service. A small stateless API plus a transactional store. I suggest AWS (API Gateway, Lambda, DynamoDB with conditional writes and TTL), but nothing in the design depends on it. The service stores only ciphertext and the metadata listed in "Data Models".
+- Sharing Service. A small stateless API plus one DynamoDB table with conditional writes and TTL. It is TypeScript on Lambda (Node.js 24, arm64) behind an API Gateway HTTP API, with the infrastructure in CDK, in `us-east-1`. It is deployed as two stacks, `SharingDev` and `SharingProd`, each with its own table and API. Dependencies are pinned to exact versions in `package.json` with a lockfile, and `.nvmrc` names Node 24. The service stores only ciphertext and the metadata listed in "Data Models".
 - App modes. `AppMode` is `.tracker` or `.viewerOnly`. In viewer-only mode `LogStore` is never created.
 
 ### Atomic recalculation (Req 2.6, 2.8)
@@ -114,11 +112,11 @@ History, calendar marks, prediction, insights, reminders and the Viewer projecti
 
 Key hierarchy, all held in the Keychain with `ThisDeviceOnly` accessibility:
 
-- Identity: an X25519 agreement key pair and an Ed25519 signing key pair. The public keys are the account. The service authenticates a session by challenge and signature.
+- Identity: an X25519 agreement key pair and an Ed25519 signing key pair. The public keys are the account. Every request is signed with the Ed25519 key. There are no sessions and no challenge login. The account id is `base64url(SHA-256(signingPub))`, so the service checks a signature without looking anything up (see "Request signing").
 - Grant key: 256 random bits per (owner, viewer) grant. It is wrapped to the viewer's X25519 public key with HPKE and uploaded as an opaque blob.
 - Snapshot: the owner's `ViewerSnapshot` sealed with ChaChaPoly under the grant key. The associated data is `grantId || schemaVersion`. The plaintext is padded to the next 4 KiB bucket. A monotonic `seq` stops the service replaying older snapshots.
 
-What the operator can see: account public keys, the sharing graph (which accounts hold a grant from which), timestamps, bucketed blob sizes, and push tokens. It cannot see: any log data, names, pronouns, the chosen word, category settings, or the labels the owner gives people. Labels and category settings stay on the owner's device only. The sharing graph is an accepted leak and is stated in the privacy summary. Upload times are visible too, and they can hint at when the owner logs. Batching uploads onto a fixed schedule would reduce that and is left for a later version (see "Out of scope for the first version" in `requirements.md`).
+What the operator can see: account public keys, the sharing graph (which accounts hold a grant from which), timestamps and bucketed blob sizes. It also holds invite and grant metadata: `redeemHash`, the `redeemKey` sent with a redeem, the bound recipient's public key, `bindMac`, the sealed display name, wrapped grant keys and `grantKeyMac`. None of it helps guess an invite code without the invite token, which never reaches the service. It cannot see: any log data, names, pronouns, the chosen word, category settings, or the labels the owner gives people. Labels and category settings stay on the owner's device only. The sharing graph is an accepted leak and is stated in the privacy summary. Upload times are visible too, and they can hint at when the owner logs. Batching uploads onto a fixed schedule would reduce that and is left for a later version (see "Out of scope for the first version" in `requirements.md`).
 
 Known limit: cryptography cannot unshare what a Viewer has already read or copied. Revocation stops all future access and removes the Viewer app's copy. The privacy summary says this.
 
@@ -129,29 +127,54 @@ sequenceDiagram
   participant O as Owner app
   participant S as Service
   participant V as Recipient app
-  O->>O: make token (128 bit) and code (8 chars, 40 bit)
-  O->>S: create invite: hash(token), expiresAt = now + 7d
-  O-->>V: link (carries token) via one channel
+  O->>S: POST /accounts (first share only)
+  O->>O: make invite id, token (128 bit) and code (8 chars, 40 bit)
+  O->>O: redeemKey = HKDF(token), redeemHash = SHA-256(redeemKey)
+  O->>S: POST /invites with inviteId and redeemHash
+  S->>S: store as pending, expiresAt = service clock + 7 days
+  O-->>V: link (carries invite id and token) via one channel
   O-->>V: code via a different channel (spoken, other app)
-  V->>V: install app, create account keys, open link, enter code
-  V->>V: k = HKDF(PBKDF2(code, token)); mac = HMAC(k, viewerPubKey || inviteId)
-  V->>S: redeem(token, viewerPubKey, mac, sealedName)
-  S->>S: atomic: PENDING -> BOUND (one winner)
-  S-->>O: silent push / poll shows BOUND
-  O->>O: verify mac with own k; show name + check code
-  O->>S: approve: HPKE-wrapped grant key, first empty snapshot
-  S->>S: atomic: BOUND -> ACTIVE
+  V->>V: install app, create account keys
+  V->>S: POST /accounts
+  V->>V: open link, enter code, choose display name
+  V->>V: k = HKDF(PBKDF2(code, token)), bindMac = HMAC(k, viewerPub || inviteId)
+  V->>S: redeem with redeemKey, viewerPub, bindMac, sealedName
+  S->>S: atomic pending to bound if SHA-256(redeemKey) = redeemHash (one winner)
+  O->>S: poll GET /invites/{id}
+  S-->>O: bound, with viewerPub, bindMac, sealedName
+  O->>O: verify bindMac with own k, show name and check code
+  O->>S: approve with bindMac, grantId, wrapped grant key, grantKeyMac, first empty copy
+  S->>S: atomic bound to active, grant and first copy stored
+  V->>S: poll GET /invites/{id}
+  S-->>V: active, with grantId, wrapped key, grantKeyMac
+  V->>V: check grantKeyMac, then unwrap and store the grant key
+  V->>V: delete invite secrets
 ```
 
 How this meets the requirements:
 
-- Single use: `PENDING -> BOUND -> ACTIVE` is enforced by conditional writes. Only one redeem can win the move out of `PENDING`.
-- Expiry: invites older than 7 days cannot be redeemed or approved. Expired, used and unknown invites all return the same generic error, so the service is not an oracle.
-- Recipient binding: redeeming needs the link and the code. The owner's device checks the MAC, which only someone holding the code can produce. A wrong MAC makes the owner reject the bind, which returns the invite to `PENDING`. After three rejected binds the invite is dead.
-- Server man-in-the-middle: the service cannot substitute its own public key, because it cannot produce a valid MAC without the code. The owner also sees the Viewer's chosen display name and the check code before approving.
-- Approval: on the Circle screen the owner sees an approval card with the chosen name and the check code. The code is four digits taken from a hash of the Viewer's public key and the invite id. The recipient's app shows the same code, so the two people can compare. Nothing is shared before approval, because the grant key and the first snapshot are uploaded only on approve (Req 8.18). "Decline" on that card is `ownerRevokeInvite`: the invite dies at once, and the owner can add the person again with a new invite.
+- Single use: `pending -> bound -> active` is enforced by conditional writes. Only one redeem can win the move out of `pending`.
+- Expiry: invites older than 7 days cannot be redeemed or approved. The service sets `expiresAt` from its own clock when the invite is created and checks it inside each write's condition. Expired, used and unknown invites all return the same generic error, so the service is not an oracle.
+- Recipient binding: redeeming needs the link and the code. The link's token gives `redeemKey`, which the service checks against `redeemHash`. Only someone holding the code and the token can produce a valid `bindMac`. The owner's device checks it. A wrong MAC makes the owner reject the bind, which returns the invite to `pending`. Reject and approve both carry the `bindMac` of the bind the owner checked, and the service acts on either only when it matches the invite's `bindMac`. A reject retried after a lost response therefore cannot reject a newer bind the owner never checked, and a grant only ever goes to the bind the owner checked. A rejected bind removes all of the recipient's data from the invite: `recipientId`, `recipientPub`, `bindMac`, `sealedName` and `GSI2PK`. After three rejected binds the invite is dead.
+  - A rejected bind does not end the recipient's flow, because the invite allows three tries. After its redeem was accepted, the recipient's waiting screen gets the generic invite error from its next poll. The screen then shows "Couldn't connect yet. Check the code with the person who invited you, then enter it again." with a way to enter the code again.
+  - The message does not say the code was wrong. A decline or an expiry gives the same error, and the phone cannot tell them apart.
+  - The phone keeps the invite token and drops the code that was entered. A redeem with a new code works while the invite is `pending`.
+  - If a redeem itself gets the generic invite error, the phone shows "This invite can't be used" and deletes the invite secrets.
+  - Both of the recipient's waiting screens, while waiting for approval and on "Couldn't connect yet", have a "Remove this invite" button. It deletes the invite's Keychain item and `invite_local` row on the phone, and returns the recipient to where they started. On a phone with nothing else on it, such as a new install made only to accept this invite, that is the start screen a new install shows, and nothing else on the phone changes. It does not contact the service, because only the owner can end an invite there, and the invite expires on its own.
+  - Because removal does not contact the service, a `bound` invite stays bound until the owner approves, rejects or declines it, or it expires. If the owner then approves it, the owner's Circle shows the person as connected although the recipient will never collect the grant key. This is the same edge case accepted for a recipient who does not open the app within 30 days of approval (see "Error Handling"), and the owner can remove the person and invite them again.
+  - The wording of these screens and of "Remove this invite" goes in `CopyCatalogue`, with the other Viewer strings.
+- Redeem without the invite token: the token is the salt that stretches the code, so a service that saw it could test guessed codes against `bindMac`. Both phones therefore derive `redeemKey` from the token with HKDF. `POST /invites` sends only `redeemHash = SHA-256(redeemKey)`, and the redeem sends `redeemKey`. The token itself never reaches the service, and the link carries it after `#`, which is never sent to a server.
+- Server man-in-the-middle: the service cannot substitute its own public key at redeem, because it cannot produce a valid `bindMac` without the code and the token. It cannot substitute its own grant key at approve either, because it cannot produce a valid `grantKeyMac` (next bullet). The owner also sees the Viewer's chosen display name and the check code before approving.
+- The Viewer checks the grant key came from the owner. Without this check, anyone could wrap a key to the Viewer's public key. Someone in control of the service could then hand the Viewer a grant key of their own and serve invented snapshots under the owner's name. They still could not read the owner's real data.
+  - The check reuses the secret both phones already share from the code and the token. `deriveInviteKeys` derives a third key, `grantKeyMacKey`.
+  - At approve, the owner's phone sends `grantKeyMac = HMAC-SHA256(grantKeyMacKey, inviteId || grantId || wrappedKey)` with the wrapped key. The service stores it on the grant and returns it to the recipient from `GET /invites/{id}`.
+  - The recipient's phone checks it in constant time before it unwraps or stores the grant key. A failed check is handled like any failed invite. When an invite becomes active, the recipient's phone deletes its invite secrets only after the check.
+  - Snapshots need no signatures. ChaChaPoly refuses anything not sealed with the grant key, and the service never has that key.
+  - This holds only while a grant's key never changes after approval, which is true in this design. Replacing grant keys later would need owner signatures.
+  - Build this check together with redeem without the invite token, and never ship the check without it. If the service had the token, it could guess the code offline and rebuild `grantKeyMacKey`.
+- Approval: on the Circle screen the owner sees an approval card with the chosen name and the check code. The code is four digits taken from a hash of the Viewer's public key and the invite id. The recipient's app shows the same code, so the two people can compare. Nothing is shared before approval, because the grant key and the first snapshot are uploaded only on approve (Req 8.18). "Decline" on that card is `ownerRevokeInvite`, sent as `DELETE /invites/{id}`: the invite dies at once, and the owner can add the person again with a new invite. Declining a `bound` invite also removes all of the recipient's data from the invite: `recipientId`, `recipientPub`, `bindMac`, `sealedName` and `GSI2PK`.
 - Display name: the recipient's chosen display name is sealed with ChaChaPoly under a second key derived from the same code and token, and sent with the redeem as `sealedName`. The owner's device opens it. The service never sees the name.
-- Residual risk: an operator who recorded a redeem could try to brute-force a 40-bit code offline. PBKDF2 at 600,000 iterations makes each guess slow. This is the weakest point in the design. The team accepted it for the first version on 13 November 2026. A PAKE such as SPAKE2+ would remove it and is listed for later (see "Out of scope for the first version" in `requirements.md`).
+- Residual risk: the service never learns the token, and the token is the PBKDF2 salt that stretches the code. An operator who recorded a redeem therefore has nothing to test guessed codes against. An offline guess now needs both the link and the service's stored data. Someone holding only the link can guess online, but the owner rejects each wrong bind and the invite dies after three. PBKDF2 at 600,000 iterations still makes each guess slow. The team first accepted this risk for the first version on 13 November 2026, and accepted it again in this form on 19 November 2026. A PAKE such as SPAKE2+ would remove it and stays listed for later (see "Out of scope for the first version" in `requirements.md`).
 
 ### Revocation and offline Viewers (Req 8.9, 8.10, 8.15, 8.16, 12.3)
 
@@ -168,15 +191,15 @@ canRead(viewer, grant) =
 - Remove one person: set `grant.revoked`, then purge the blob asynchronously.
 - Stop all sharing: increment `ownerAccount.generation` in one conditional write. Every grant dies at once in O(1), whatever the Circle size.
 - Switch a category off: the owner re-seals the snapshot with that slot emptied and uploads it with a higher `seq`.
-- A read that fails `canRead` returns an empty result with no blob. The Viewer app shows this exactly as it shows a snapshot whose slots are all empty, so inside the app revoked, withheld and empty look the same. Someone inspecting their own phone's network traffic could tell a revoked grant from an empty snapshot. That limit is accepted.
+- A read that fails `canRead` returns an empty result with no blob: `204` with no body and no ETag, the same answer as a grant with nothing uploaded. The Viewer app shows this exactly as it shows a snapshot whose slots are all empty, so inside the app revoked, withheld and empty look the same. Someone inspecting their own phone's network traffic could tell a revoked grant from an empty snapshot. That limit is accepted.
 
 The Viewer app must also delete its local copy. The one-minute target "while online" is met by three triggers:
 
 1. Foreground: poll every 15 seconds. When the device has a network path, the app never renders cached data before a sync completes. It shows a neutral waiting state, "Checking for changes…", on each card and retries (Req 12.4). Cached data is shown without a sync only when there is no network path (Req 12.3).
-2. Background: a silent push with no alert text, plus a background refresh task. iOS may throttle these, so they are best effort.
+2. Background: a background refresh task. iOS decides when it runs, so it is best effort. The first version has no push.
 3. Offline: nothing can be learned, so the last snapshot stays visible with its last-synced time (Req 12.3). The next successful sync wipes it if access was revoked.
 
-When a sync returns the empty result, the app deletes the cached snapshot and the grant key. The connection stays in "Shared with me" under the owner's last known name and word, which the app keeps separately from the snapshot, and it shows the same empty card used for "nothing shared" (Req 8.16). The Viewer receives no explanation, and can remove the connection themselves. The owner's removal or toggle sends no notification of any kind (Req 8.16): the only push in this flow is a silent data-changed push with no content.
+When a sync returns the empty result, the app deletes the cached snapshot and the grant key. The connection stays in "Shared with me" under the owner's last known name and word, which the app keeps separately from the snapshot, and it shows the same empty card used for "nothing shared" (Req 8.16). The Viewer receives no explanation, and can remove the connection themselves. The owner's removal or toggle sends no notification of any kind (Req 8.16). The first version sends no push at all.
 
 "Last updated" on a Viewer screen is the time of the Viewer's last successful sync, not the owner's last edit. A sync that returns the empty result counts as successful, so the time keeps moving for a removed Viewer too. That value is identical whether data is withheld or just not logged. The mockup shows it on the empty card as well. That is not required in the first version (see "Out of scope for the first version" in `requirements.md`).
 
@@ -199,14 +222,15 @@ stateDiagram-v2
 - On confirmation the app writes a `delete_intent` record to a minimal file outside the main database, then destroys the SQLCipher key in the Keychain. Destroying the key is a single operation that makes the log data unreadable at once, even if the later file deletion is interrupted.
 - Local cleanup then deletes the database files, grant keys and caches. A crash during cleanup resumes from the intent record on the next launch.
 - The identity signing key is kept until the server step succeeds, because it is needed to authenticate `DELETE /account`. It is deleted, with the intent record, on reaching `Erased`.
-- Server step: `DELETE /account` is idempotent. It first flips `account.status = DELETING` in one conditional write, which instantly kills all reads. It then purges grants, snapshots, invites and push tokens, and answers success only when the purge is complete. A retry after a partial purge continues the purge.
+- Server step: `DELETE /account` is idempotent. It first sets the account's `status` to `deleting` in one conditional write, which instantly kills all reads. It then deletes the invites, grants and copies it finds through the `byOwner` and `byViewer` indexes, retrying unprocessed items. That includes grants made to the account and invites it redeemed that were never approved. It deletes the account item last, and answers success only when the purge is complete. A retry after a partial purge continues the purge. A retry that finds no account checks the signature against the key in the `X-Key` header and answers success.
 - From confirmation onwards the UI shows no data. In `AwaitingServer` it shows "Your data is erased from this phone. Sharing has not ended yet and will end when you are back online" and retries with backoff (Req 9.10). Until then, Viewers keep the last snapshot they received.
 - A user with no account goes straight from local cleanup to `Erased`.
 - The user can start again once the saga reaches `Erased`.
 
 ### Viewer-only mode (Req 8.11, 8.12)
 
-- A fresh install that opens an invite link skips cycle onboarding and runs in `.viewerOnly`. The UI has one destination, "Shared with me". There is no Today, Calendar or Insights, and no `LogStore`.
+- A fresh install that opens an invite link skips cycle onboarding and runs in `.viewerOnly`. The UI has one destination, "Shared with me". There is no Today, Calendar or Insights, and no `LogStore`. The fresh install does not save `.viewerOnly` as its app mode until its first connection is added, after a passing grant key check. Until then, "Remove this invite" leaves the phone exactly as a new install.
+- The first run is the recipient's side of the invite flow: enter the code, choose a display name, compare the check code and wait for approval. After a rejected bind, the waiting screen shows "Couldn't connect yet" and lets the recipient enter the code again. Both waiting screens have a "Remove this invite" button, which deletes the invite from the phone without contacting the service. On a phone with nothing else on it, such as a new install made only to accept this invite, it leads to the start screen a new install shows, and nothing else on the phone changes (see "Invite flow").
 - A `ViewerStore` exposes read-only access to cached snapshots. No write API for another person's data exists in the client at all.
 - The service enforces it too: `PUT snapshot` is allowed only for the grant's owner. A Viewer's attempt returns 403.
 - A viewer-only user can later choose "Start tracking" to move to `.tracker`. Mutual sharing (Req 8.13) is two independent grants, one in each direction, each with its own key and categories.
@@ -346,13 +370,54 @@ struct DeleteSaga { mutating func apply(_ e: DeleteEvent); var phase: DeletePhas
 
 ### ShareCrypto
 
+`ShareCrypto` is a namespace of pure functions in `CycleCore`. Key storage lives in the app, not here.
+
 ```swift
-func seal(_ s: ViewerSnapshot, grantKey: SymmetricKey, grantId: UUID) throws -> Data   // pad, then ChaChaPoly
-func open(_ blob: Data, grantKey: SymmetricKey, grantId: UUID) throws -> ViewerSnapshot
-func wrapGrantKey(_ k: SymmetricKey, to viewer: Curve25519.KeyAgreement.PublicKey) throws -> Data   // HPKE
-func unwrapGrantKey(_ w: Data, with sk: Curve25519.KeyAgreement.PrivateKey) throws -> SymmetricKey
-func inviteMAC(token: Data, code: String, viewerPub: Data, inviteId: UUID) -> Data
+enum ShareCrypto {
+    // Grant keys
+    static func makeGrantKey() -> SymmetricKey                                   // 256 random bits
+    static func wrapGrantKey(_ grantKey: SymmetricKey,
+                             to viewer: Curve25519.KeyAgreement.PublicKey) throws -> Data   // HPKE, 80 bytes
+    static func unwrapGrantKey(_ wrapped: Data,
+                               with privateKey: Curve25519.KeyAgreement.PrivateKey) throws -> SymmetricKey
+
+    // Snapshots: pad to 4 KiB buckets, then ChaChaPoly with grantId || schema as associated data
+    static func seal(_ snapshot: ViewerSnapshot, grantKey: SymmetricKey, grantId: UUID) throws -> Data
+    static func open(_ blob: Data, grantKey: SymmetricKey, grantId: UUID) throws -> ViewerSnapshot
+
+    // Invites
+    static func deriveInviteKeys(token: Data, code: String,
+                                 iterations: UInt32 = 600_000) throws -> InviteKeys
+    static func inviteMAC(keys: InviteKeys, viewerPub: Data, inviteId: UUID) -> Data               // bindMac
+    static func verifyInviteMAC(_ mac: Data, keys: InviteKeys, viewerPub: Data, inviteId: UUID) -> Bool
+    static func sealName(_ name: String, keys: InviteKeys, inviteId: UUID) throws -> Data          // sealedName
+    static func openName(_ blob: Data, keys: InviteKeys, inviteId: UUID) throws -> String
+    static func checkCode(viewerPub: Data, inviteId: UUID) -> String                               // four digits
+
+    // Redeem without the invite token
+    static func redeemKey(token: Data) throws -> Data                                              // 32 bytes
+    static func redeemHash(_ redeemKey: Data) -> Data                                              // SHA-256
+
+    // The Viewer checks the grant key came from the owner
+    static func grantKeyMac(keys: InviteKeys, inviteId: UUID, grantId: UUID, wrappedKey: Data) -> Data
+    static func verifyGrantKeyMac(_ mac: Data, keys: InviteKeys, inviteId: UUID,
+                                  grantId: UUID, wrappedKey: Data) -> Bool
+}
+
+struct InviteKeys { let macKey, nameKey, grantKeyMacKey: SymmetricKey }   // made only by deriveInviteKeys
 ```
+
+- Every failure to open or unwrap throws one error case (`openFailed` or `unwrapFailed`), so a caller cannot tell a wrong key from a changed byte. The `ViewerSnapshot` overloads sit on a `Data` layer that takes an explicit schema version.
+- Ids become bytes the same way everywhere in `ShareCrypto`: the 16 raw bytes of the UUID (`id.uuid`), in the order of its text form.
+- `deriveInviteKeys` runs PBKDF2-HMAC-SHA256 over the normalized code, with the token as salt, at 600,000 iterations. HKDF-SHA256 with an empty salt then derives three 32-byte keys from that output, with these info labels:
+  - `macKey`: `CycleCore.ShareCrypto.inviteMAC.v1`, for `bindMac`.
+  - `nameKey`: `CycleCore.ShareCrypto.inviteName.v1`, for `sealedName`.
+  - `grantKeyMacKey`: `CycleCore.ShareCrypto.grantKeyMAC.v1`, for `grantKeyMac`. This key is new.
+- `redeemKey(token:)` is HKDF-SHA256 with the raw token as input key material, an empty salt like the other HKDF calls, the info `CycleCore.ShareCrypto.inviteRedeem.v1` and 32 bytes of output. It needs no PBKDF2, because the token already carries at least 128 random bits. Like `deriveInviteKeys`, it throws `invalidInviteToken` for a shorter token.
+- `redeemHash(_:)` is SHA-256 of the redeem key.
+- `grantKeyMac` is `HMAC-SHA256(grantKeyMacKey, inviteId || grantId || wrappedKey)`. Both ids are a fixed 16 bytes, so the split is unambiguous. `wrappedKey` is the 80-byte output of `wrapGrantKey`, exactly as sent.
+- `verifyGrantKeyMac` compares in constant time with CryptoKit's `HMAC.isValidAuthenticationCode`, as `verifyInviteMAC` does.
+- `SnapshotSealer` and `SnapshotOpener` in `CycleStore` do not change.
 
 ### LogStore and view models
 
@@ -644,7 +709,7 @@ Each of these still needs a design before or during the build:
 - Delete everything: the confirmation and the offline "sharing has not ended yet" message (Req 9.7, 9.8, 9.10).
 - Person detail: switches, preview after the invite, and remove person (Req 8.8, 8.9, 8.16).
 - "Stop all sharing" confirmation (Req 8.15).
-- The Viewer's first run: open the link, enter the code, choose a display name, see the check code, and wait for approval (Req 8.4, 8.12, 8.17).
+- The Viewer's first run: open the link, enter the code, choose a display name, see the check code, wait for approval, and the "Couldn't connect yet" screen that lets the recipient enter the code again after a rejected bind. Both waiting screens have a "Remove this invite" button (Req 8.4, 8.12, 8.17).
 - Sex drive and sexual activity tracker cards (Req 3.5, 3.8), and adding a medication item.
 - The log button on Today once today is logged: its label and what it does (Req 11.1).
 - Dark appearance for all six themes (Req 11.6).
@@ -654,18 +719,121 @@ Each of these still needs a design before or during the build:
 
 ### Sharing Service API
 
-| Call | Who | Purpose |
+| Call | Who | Answers |
 |---|---|---|
-| `POST /accounts`, `POST /sessions` | any | register public keys; challenge and signature login |
-| `POST /invites` | owner | store hash of token and expiry |
-| `POST /invites/{id}/redeem` | recipient | atomic bind with MAC |
-| `POST /invites/{id}/reject`, `/approve` | owner | verify result; approve uploads wrapped key |
-| `PUT /grants/{id}/snapshot` | grant owner only | upload sealed snapshot with `seq` |
-| `GET /grants/{id}/snapshot` | grant viewer only | fetch, with ETag; a revoked or missing grant returns an empty result |
-| `DELETE /grants/{id}` | owner | remove one person |
-| `DELETE /grants` | owner | stop all sharing (generation bump) |
-| `DELETE /account` | owner | idempotent staged delete |
-| `PUT /devices/{id}/push-token` | any | silent push registration |
+| `POST /accounts` | anyone | `204`. Registers the signing key from `X-Key` and `agreementPub` from the body. Idempotent. |
+| `POST /invites` | owner | `204`, also for an exact repeat from the same owner with the same `redeemHash` (see "Repeated writes"). The body carries `inviteId` and `redeemHash`. `409 duplicateId` for any other request with an id the service already holds. |
+| `GET /invites/{id}` | owner or recipient | `200` with that party's view. The owner sees `state` and, while the invite is `bound`, the recipient's `agreementPub`, `bindMac` and `sealedName`. The recipient sees `state` and, once the invite is `active`, `grantId`, `wrappedKey` and `grantKeyMac`. The recipient can read an active invite for 30 days after approval, whatever the 7-day `expiresAt` says. The read checks that limit itself against the invite's `ttl`, and does not rely on TTL having deleted the item. Otherwise the generic invite error. |
+| `POST /invites/{id}/redeem` | recipient | `204`, also for an exact repeat from the same recipient with the same `bindMac`, while the invite is `bound` and before `expiresAt`, or while it is `active` and within the 30 days after approval (see "Repeated writes"). Otherwise the generic invite error, which is the same for expired, used and unknown invites. The body carries `redeemKey`, `agreementPub`, `bindMac` and `sealedName`. |
+| `POST /invites/{id}/reject` | owner | `204`, or the generic invite error, which includes a `bindMac` that does not match the invite's. The body carries the `bindMac` of the bind being rejected. |
+| `POST /invites/{id}/approve` | owner | `204`, also for an exact repeat while the invite is `active` with the same `grantId` and `bindMac` (see "Repeated writes"). Otherwise the generic invite error, which includes a `bindMac` that does not match the invite's, `409 duplicateId` for a grant id already in use, or `413 tooLarge`. The body carries the `bindMac` of the bind the owner checked, `grantId`, `wrappedKey`, `grantKeyMac`, and the first copy as `blob` with its `seq`. |
+| `DELETE /invites/{id}` | owner | `204`, or the generic invite error. This is "Decline", and it works on a pending or bound invite. |
+| `PUT /grants/{id}/snapshot` | grant owner only | `204` stored. `409 staleSeq` with `current`, `403 notOwner`, `410 grantGone` or `413 tooLarge`. |
+| `GET /grants/{id}/snapshot` | grant Viewer only | `200` with `blob` and an ETag. `304` when `If-None-Match` still matches. `204` with no body and no ETag in every empty case: revoked, removed, sharing stopped, owner being deleted, nothing uploaded, or not this caller's grant. |
+| `DELETE /grants/{id}` | owner | `204`. Removes one person. |
+| `DELETE /grants` | owner | `204`. Stops all sharing with a generation bump. |
+| `DELETE /account` | anyone | `204`, including a retry after the purge. |
+| `GET /privacy`, `GET /i`, `GET /.well-known/apple-app-site-association`, `GET /health` | public | Plain responses, with no signature needed: the privacy page, the invite landing page, the universal-links file and a health check. |
+
+#### Request signing
+
+Every call except the public routes is signed with the account's Ed25519 identity key. There are no sessions and no login.
+
+- Headers: `X-Key` is the signing public key (its 32 raw bytes), `X-Time` is the time in Unix seconds, and `X-Sig` is the signature. `X-Key` and `X-Sig` are base64url without padding, like every binary value.
+- The signed string is `METHOD\nPATH\nX-Time\nhex(SHA-256(body))`, joined with single line feeds. `PATH` has no query string, because the API uses none, and `SyncClient` puts ids in it in lower case. The service checks the signature against the path exactly as received, before it lower-cases anything. The hex is lower case. A call with no body hashes the empty string.
+- The account id is `base64url(SHA-256(signingPub))`. The service derives it from `X-Key`, so it checks a signature without looking anything up.
+- A time more than 5 minutes from the service's clock gets `clockSkew`, so the app can ask the user to check the phone's date and time.
+- A replay inside the 5-minute window is harmless, because every write is conditional or safe to repeat.
+
+#### Bodies, ids and expiry
+
+- Bodies are JSON with camelCase fields. Binary values (keys, MACs, hashes, sealed names and blobs) are base64url without padding. Field names follow the stored fields in "Data Models", for example `inviteId`, `redeemHash`, `redeemKey`, `agreementPub`, `bindMac`, `sealedName`, `grantId`, `wrappedKey`, `grantKeyMac`, `blob` and `seq`.
+- Invite and grant ids are random UUIDs made on the owner's phone. They travel in their text form, which `GrantID` already requires.
+- Ids are lower case on the wire, in paths, bodies and responses. `UUID.uuidString` is upper case, so `SyncClient` lower-cases it before sending. The service lower-cases any id it receives before it uses it as a key, and every response uses lower case. The signature is checked against the path exactly as received, before any id in it is lower-cased (see "Request signing").
+- `grantKeyMac` and the snapshot's associated data use the UUID's 16 raw bytes, like every id in `ShareCrypto`, so letter case does not affect them.
+- The service refuses an id it already holds with `duplicateId`, except for an exact repeat (see "Repeated writes").
+- The service sets the 7-day invite expiry from its own clock when the invite is created. The phone's clock plays no part in it.
+
+#### Errors
+
+Every error body is `{"error": "<code>"}`, with the code from this fixed list:
+
+| Code | Status | When |
+|---|---|---|
+| `unauthorized` | 401 | A signature header is missing or malformed, or the signature does not verify. |
+| `clockSkew` | 401 | `X-Time` is more than 5 minutes from the service's clock. |
+| `badRequest` | 400 | The body is not valid JSON, or a field is missing, has the wrong type or decodes to the wrong length. |
+| `notFound` | 404 | Unknown route. |
+| `inviteUnavailable` | 404 | The generic invite error. Its status and body are identical, byte for byte, for unknown, expired, used and dead invites, for a refused invite event, and for a caller who is not a party to the invite. |
+| `notOwner` | 403 | A snapshot write from an account that is not the grant's owner (Req 8.11). |
+| `staleSeq` | 409 | The service holds a copy whose `seq` is at least as high. The body adds a `current` field with that `seq`. |
+| `duplicateId` | 409 | An invite or grant id the service already holds, unless the request is an exact repeat of a write that succeeded (see "Repeated writes"). |
+| `grantGone` | 410 | The grant is revoked or removed, the owner stopped all sharing, or the owner's account is being deleted. |
+| `tooLarge` | 413 | A blob over the size limit. |
+| `internal` | 500 | Anything else. |
+
+The client treats network failures, `429` (the API's throttling) and any `5xx` as retryable with backoff.
+
+#### Size limit
+
+- A blob longer than 393,244 bytes, after base64url decoding, gets `413 tooLarge`. That is 96 buckets of 4 KiB plus the 28-byte seal overhead. It keeps a copy's item under DynamoDB's 400 KB item limit.
+- The same check applies to the first copy sent with approve. That copy is all empty, so a `413` there is only a service-side guard.
+- On the phone, `413` maps to a new `SnapshotUploadOutcome.tooLarge`. The outbox drops the job, as it does for `notOwner`, so it does not retry forever. The next change to that person's view tries again. Neither person is told. This matches "Out of scope for the first version" in `requirements.md`.
+
+#### Invite link
+
+The link is `https://<api host>/i#<inviteId>.<token>`, with the token in base64url. The part after `#` never reaches a server, so neither the Sharing Service nor anything that logs URLs sees the token.
+
+#### ETag and polling
+
+- The ETag is the copy's `seq` in quotes, for example `"42"`. The Viewer's app sends it back in `If-None-Match`.
+- "Shared with me" polls every 15 seconds while it is open.
+- The owner's and the recipient's waiting screens poll `GET /invites/{id}` every 5 seconds while open, and once when the app opens. There is no push.
+
+#### The writes that carry the rules
+
+Expiry is checked inside each write's condition. TTL only cleans up later. The recipient's read of an active invite checks the invite's `ttl` itself (see `GET /invites/{id}`).
+
+- Create (`POST /invites`): one `PutItem` on condition `attribute_not_exists`. It stores the invite as `pending`, with `expiresAt` set from the service's clock and `ttl` set to `expiresAt`. Every invite therefore has a `ttl`, so an invite that is still `bound` when it expires, for example after the recipient removed it from their phone, does not keep the recipient's key and sealed name on the service indefinitely. When the condition fails, the service reads the invite. If the caller is its owner and its `redeemHash` matches, the request is an exact repeat and answers `204`. Otherwise it answers `409 duplicateId`.
+- Redeem: one `UpdateItem` on the invite, on condition that `state = pending AND expiresAt > :now AND redeemHash = :hash`, where `:hash` is SHA-256 of the `redeemKey` sent. It sets `bound` and stores the recipient's id and key, `bindMac`, `sealedName` and `GSI2PK = VIEWER#<recipientId>`, the `byViewer` key (see "Data Models"). The first redeem wins. When the condition fails, the service reads the invite. If it is `bound` to the caller with the same `bindMac` and `expiresAt` has not passed, or `active` with the caller as recipient and the same `bindMac` within the 30 days after approval, the redeem is an exact repeat and answers `204` (see "Repeated writes"). Otherwise it answers the generic invite error.
+- Reject: on condition that the caller is the owner, the invite is `bound`, it has not expired and `bindMac = :bindMac`, where `:bindMac` is the `bindMac` sent in the body. That last condition stops a reject retried after a lost response from rejecting a newer bind the owner never checked. The update adds one to `failedBinds` and removes all of the recipient's data from the invite: `recipientId`, `recipientPub`, `bindMac`, `sealedName` and `GSI2PK`. The third rejection sets `dead`. Otherwise the invite goes back to `pending`, so the rejected recipient's next poll gets the generic invite error, and its phone offers to enter the code again (see "Invite flow").
+- Decline (`DELETE /invites/{id}`): on condition that the caller is the owner, the invite is `pending` or `bound` and it has not expired, the invite becomes `dead`. Declining a `bound` invite also removes all of the recipient's data from the invite: `recipientId`, `recipientPub`, `bindMac`, `sealedName` and `GSI2PK`, as a rejected bind does.
+- Approve: one `TransactWriteItems` that:
+  - moves the invite from `bound` to `active`, on condition that the caller is the owner, it has not expired and `bindMac = :bindMac`, records `grantId` on it, and moves its `ttl` from `expiresAt` to 30 days after approval;
+  - puts the grant, on condition `attribute_not_exists`, and its first copy;
+  - runs a `ConditionCheck` that the owner's account is `active` and at the expected `generation`.
+
+  The `bindMac` condition means a grant only ever goes to the bind the owner checked. When the transaction is cancelled, the service reads the invite. If it is `active`, the caller is its owner, and its `grantId` and `bindMac` match the request, the approve is an exact repeat and answers `204`. Otherwise a cancelled transaction answers `duplicateId` when the grant id is taken, and the generic invite error otherwise.
+- `PUT` a copy: one transaction. It updates the grant on condition that the caller is the owner, the grant is not revoked, `seq < :seq` and the generation matches, then puts the copy. A `ConditionCheck` on the owner's account goes in the same transaction. When the transaction is cancelled, its reasons map to `403 notOwner`, `409 staleSeq` or `410 grantGone`.
+- `GET` a copy: a strongly consistent `Query` on `GRANT#<id>`, which returns the grant and its copy together, plus a `GetItem` on the owner's account. Then `canRead` decides between the copy and the empty result.
+- Stop all sharing (`DELETE /grants`): add one to the account's `generation`, which kills every read at once. Then delete the copies found through `byOwner`, retrying until done.
+- `DELETE /account`:
+  1. Set `status = deleting`, which kills reads at once.
+  2. Delete the invites, grants and copies found through `byOwner` and `byViewer`, retrying unprocessed items.
+  3. Delete the account.
+
+  A retry that finds no account checks the signature against the key in the header, and answers `204`.
+
+#### Repeated writes
+
+`POST /invites`, redeem and approve answer `204` when they repeat a write that already succeeded, from the same caller with the same content:
+
+- a repeat `POST /invites` from the same owner with the same `redeemHash`;
+- a repeat redeem from the same recipient with the same `bindMac`, while the invite is `bound` or `active`, within the limits below;
+- a repeat approve while the invite is `active` with the same `grantId` and `bindMac`.
+
+Anything else that finds the id taken still gets `duplicateId` or the generic invite error. After an error or a timeout, the app retries the same call, with no lookup first. Every write stays safe to repeat.
+
+A repeat redeem has two limits:
+
+- While the invite is `bound`, it answers `204` only before `expiresAt`. A recipient who enters the same code again after a `bound` invite expired gets the generic invite error, instead of returning to the waiting screen and getting that error from every poll.
+- While the invite is `active` with the same recipient and `bindMac`, it answers `204` only within the 30 days after approval. A recipient whose redeem response was lost while the owner approved still gets `204`, keeps its invite secrets and receives the grant key from its next poll.
+
+A repeated reject is not recognised. It finds the invite `pending`, `dead` after a third rejection, or `bound` to a newer redeem with a different `bindMac`, and gets the generic invite error. Because a reject must match the invite's `bindMac`, the repeat never rejects that newer bind. The owner's phone keeps its invite secrets, and the next poll of `GET /invites/{id}` decides (see "Invite secrets").
+
+#### Compatibility
+
+Once a build with sharing reaches testers, the service must keep accepting the request formats of every installed build.
 
 ## Data Models
 
@@ -681,24 +849,42 @@ Each of these still needs a design before or during the build:
 | `pause_span` | `from_day`, `to_day` (null while open) |
 | `settings` | period word, name, pronouns, theme, reminder settings, typical length, `offer_state`, lock settings, `onboarding_completed_at`, `app_mode` |
 | `circle_member` | `id`, `label` (local only), `grant_id`, `categories` bitset, `status` (invited, bound, active) |
-| `invite_local` | `invite_id`, `token`, `code_hash`, `expires_at` |
+| `invite_local` | One row per open invite, on the owner's phone and on the recipient's phone: `invite_id` (PK), `role` (owner, recipient), `member_id` (owner only: the Circle member the invite is for). It holds no secrets and no expiry (see "Invite secrets" below). |
 | `viewer_connection` | `connection_id`, `grant_id`, `owner_display` (last known name and word, kept after the snapshot is cleared), `cache_blob` (encrypted), `last_synced_at`, `last_seq` |
 | `outbox` | `grant_id`, `reason`, `enqueued_at` |
 | `delete_intent` | single row, kept in a minimal file outside the main database |
 
-Keychain items: `db_key`, identity key pairs, one grant key per grant (owner side) or per connection (viewer side), passcode hash, invite secrets.
+Keychain items: `db_key`, identity key pairs, one grant key per grant (owner side) or per connection (viewer side), passcode hash, and one invite item per open invite.
+
+Invite secrets:
+
+- Each phone keeps one Keychain item per open invite, `invite.<invite id>`, holding the invite token and the code. When the phone needs the invite keys, it derives them from these with `deriveInviteKeys` and keeps them in memory only, because `InviteKeys` is made only by that function. `redeemKey` and `redeemHash` are derived from the token.
+- The owner's phone needs the keys to check `bindMac`, open `sealedName` and make `grantKeyMac`. It needs the token to rebuild the link and `redeemHash` if `POST /invites` has to be sent again. It deletes the Keychain item and the `invite_local` row once approve answers `204`, which includes the `204` for an exact repeat, after a decline, or when the invite answers with the generic invite error. A reject that gets the generic invite error is the exception: it may be the retry of a reject that succeeded, so the phone keeps the item and the row, and the next poll of `GET /invites/{id}` decides.
+- The recipient's phone needs the token for `redeemKey`, and the keys for `bindMac`, `sealedName` and the `grantKeyMac` check. When its waiting screen gets the generic invite error from a poll, it keeps the token and drops only the entered code, so the recipient can enter the code again. It deletes the Keychain item and the `invite_local` row once the `grantKeyMac` check has run (after storing the grant key, if the check passed), when a redeem itself gets the generic invite error, or when the recipient taps "Remove this invite" on a waiting screen. A poll that gets the generic invite error does not delete them.
+- Neither phone stores the expiry. The service sets it from its own clock, and `GET /invites/{id}` does not return it to either party, so a phone learns that an invite has expired only from the generic invite error.
 
 ### On the service (ciphertext and metadata only)
 
-| Entity | Fields |
-|---|---|
-| `Account` | `accountId`, `agreementPub`, `signingPub`, `status` (ACTIVE, DELETING), `generation` |
-| `Grant` | `grantId`, `ownerId`, `viewerId`, `wrappedKey`, `revoked`, `generation` |
-| `Snapshot` | `grantId`, `seq`, `blob` (padded ciphertext), `updatedAt` |
-| `Invite` | `inviteId`, `ownerId`, `tokenHash`, `state`, `failedBinds`, `boundViewerPub`, `bindMac`, `expiresAt` (TTL) |
-| `Device` | `accountId`, `pushToken` |
+One DynamoDB table holds everything:
 
-Not present on the service, by design: labels, category settings, names, pronouns, period word, any log value.
+- String keys `PK` and `SK`, billed on demand.
+- Two secondary indexes: `GSI1` (`byOwner`, on `GSI1PK`) and `GSI2` (`byViewer`, on `GSI2PK`).
+- TTL on the `ttl` attribute. Expiry is enforced inside each write's condition, and TTL only cleans up later.
+- Point-in-time recovery is off, so deleted ciphertext is not kept for up to 35 days.
+- The table is retained if the stack is deleted.
+
+| Item | PK | SK | What it holds | Indexes |
+|---|---|---|---|---|
+| Account | `ACCOUNT#<id>` | `META` | `signingPub`, `agreementPub`, `status` (`active`, `deleting`), `generation` | — |
+| Invite | `INVITE#<id>` | `META` | `ownerId`, `redeemHash`, `state` (`pending`, `bound`, `active`, `dead`), `failedBinds`, `expiresAt`, the recipient's id and key (`recipientId`, `recipientPub`), `bindMac`, `sealedName`, `grantId`, `ttl` (create sets it to `expiresAt`, approve moves it to 30 days after approval, and the recipient's read of an active invite checks it) | `GSI1PK = OWNER#<ownerId>`, and `GSI2PK = VIEWER#<recipientId>` while the invite is `bound` or `active` |
+| Grant | `GRANT#<id>` | `META` | `ownerId`, `viewerId`, `wrappedKey`, `grantKeyMac`, `revoked`, `generation`, `seq`, `etag` | `GSI1PK = OWNER#<ownerId>`, `GSI2PK = VIEWER#<viewerId>` |
+| Copy | `GRANT#<id>` | `SNAPSHOT` | `blob` (the sealed, padded snapshot), `seq`, `updatedAt` | — |
+
+- The account id is `base64url(SHA-256(signingPub))`.
+- The Invite item carries `GSI2PK` while it is `bound` or `active`, because deleting an account also deletes the invites it redeemed, including those never approved, and the service needs a way to find them. A rejected bind, and a decline of a `bound` invite, remove all of the recipient's data from the invite: `recipientId`, `recipientPub`, `bindMac`, `sealedName` and `GSI2PK`. Otherwise an invite that is no longer bound to that recipient could keep its key and sealed name where deleting that recipient's account cannot find them.
+- Binary values (keys, MACs, hashes, sealed names and blobs) are stored as DynamoDB binary. As base64url text, a blob at the size limit would push its item past the 400 KB limit.
+
+Not present on the service, by design: labels, category settings, names, pronouns, period word, any log value, the invite token and the invite code.
 
 ### Export schema
 
@@ -867,7 +1053,7 @@ For any sequence of add, set-categories, remove and stop-all operations on a led
 
 ### Property 27: Removal produces no notice
 
-For any ledger operation that removes access or switches a category off, the outbound events contain no alert notification to the affected Viewer. Only silent data-changed events can appear.
+For any ledger and any operation that removes access or switches a category off, the grant ledger's effects for that operation contain no notice addressed to the affected Viewer. The only effect a Viewer can get is `GrantEffect.silentDataChanged`, a data-changed signal with no content, and it is the same for a removal as for a category change.
 
 **Validates: Requirements 8.16**
 
@@ -914,13 +1100,18 @@ For any schedule of server failures, local failures, crashes and restarts, the s
 | Write to the database fails | The tap shows a short inline "Couldn't save, try again" message. No partial state is published, because the transaction rolled back. |
 | Log to a future date | Rejected before any write. The control for future days is disabled (Req 2.5). |
 | No network, with an account | Local features are unaffected. Sharing changes sit in the outbox and flush on reconnect (Req 12.2). |
+| The service answers `clockSkew` | The phone's clock is more than 5 minutes off. Ask the user to check the phone's date and time. Local features are unaffected, and sharing calls retry with backoff. |
+| An upload gets `tooLarge` | The outbox drops the job, as it does for `notOwner`, so it does not retry forever. The next change to that person's view tries again. Neither person is told. |
 | Viewer sync returns empty for a known connection | Delete cache and grant key. Keep the connection listed under its last known name. Show the same empty card as "nothing shared". No explanation. |
 | Viewer offline | Show cached data marked with the last-synced time (Req 12.3). |
 | Snapshot fails to open (tamper, wrong key) | Discard it. Keep showing the previous cache. Retry on the next sync. Do not tell the Viewer anything that distinguishes this from "nothing shared". |
 | Snapshot `seq` older than last seen | Ignore it. This blocks replay by the service. |
-| Invite expired, used or unknown | One generic "This invite can't be used" screen. |
-| Wrong invite code | Generic failure for the recipient. The owner is asked to reject the bind. After three rejected binds the invite is dead and the owner is told to make a new one. |
+| Invite expired, used or unknown | One generic "This invite can't be used" screen when a redeem gets the generic invite error. A waiting screen that gets it after an accepted redeem shows "Couldn't connect yet" instead, with a way to enter the code again and a "Remove this invite" button (see "Wrong invite code"). |
+| Wrong invite code | Recipient: the redeem is accepted, then the waiting screen gets the generic invite error and shows "Couldn't connect yet. Check the code with the person who invited you, then enter it again.", with a way to enter the code again and a "Remove this invite" button. The phone keeps the token and drops the code. "Remove this invite" deletes the invite's Keychain item and `invite_local` row on the phone, returns the recipient to where they started, and does not contact the service. On a phone with nothing else on it, such as a new install made only to accept this invite, it leads to the start screen a new install shows, and nothing else on the phone changes. Owner: asked to reject the bind. After three rejected binds the invite is dead, the owner is told to make a new one, and the recipient's next redeem gets "This invite can't be used". |
 | Invite redeemed on a device that reports the MAC invalid | Owner sees "Couldn't confirm this person" with a reject button. |
+| The Viewer's `grantKeyMac` check fails | Handled like any failed invite: the generic "This invite can't be used" screen. The grant key is not unwrapped, and nothing is stored. |
+| Lost response on creating, redeeming or approving an invite | The app retries the same call. An exact repeat of a write that succeeded answers `204`, so the retry reads as success (see "Repeated writes"). |
+| Recipient opens the app more than 30 days after approval | `GET /invites/{id}` answers with the generic invite error, so the recipient never receives the grant key. The waiting screen shows "Couldn't connect yet" with a "Remove this invite" button, and entering the code again gets "This invite can't be used". The owner's Circle still shows the person as connected. This is accepted for the first version: the owner can remove the person and invite them again. |
 | Delete: local cleanup is interrupted | The database key is already destroyed, so no data is readable. Show "Finishing deletion" and retry the cleanup on every launch from the persisted intent. |
 | Delete: server step fails or the device is offline | Show no data. Say that the phone is erased and sharing has not ended yet, and retry with backoff until it does (Req 9.10). |
 | Database file present but its key is missing (restored from a backup) | The file is unreadable by design. Delete it and start as a fresh install. The privacy summary already says data cannot be recovered (Req 9.9). |
@@ -929,7 +1120,6 @@ For any schedule of server failures, local failures, crashes and restarts, the s
 | Biometrics change or are unavailable | Fall back to the passcode. |
 | Time zone or clock change | Days are civil dates. A device date earlier than the latest logged bleed makes new bleeds on dates after it still valid, and `derive` takes the date as input, so it stays deterministic. |
 | Import or export file errors | Export writes to a temporary file and shows a system share sheet. Failure shows a plain error and leaves the data untouched. |
-| Push token registration fails | The app falls back to polling. Nothing is shown to the user. |
 
 ## Testing Strategy
 
@@ -962,9 +1152,10 @@ Property-based testing applies to `CycleCore` and `ShareCrypto`, which are pure 
 
 ### Integration tests
 
-- Two simulator instances against a local service: invite, redeem, approve, share a category, remove the person, and confirm the Viewer cache is cleared on the next sync within one minute with the app in the foreground (Req 8.4, 8.9).
+- A Swift integration test runs two `SyncClient`s, each with its own keys, against the deployed dev stack `SharingDev`: invite, redeem and approve; upload and fetch a snapshot; remove the person and expect the empty result; stop all sharing; and delete the account. It is skipped unless `SHARING_DEV_URL` is set, so routine `swift test` runs stay offline (Req 8.4, 8.9).
+- The service's own tests replay every fixture scenario in `fixtures/transitions/` whose `appliesTo` includes `service` against the handler with DynamoDB Local, including the concurrent steps and the injected faults. They include the test that a Viewer's `PUT /grants/{id}/snapshot` returns `403` (Req 8.11).
 - Revocation of an offline Viewer: data stays visible with the last-synced time, then clears on reconnect (Req 12.3).
-- Silent-push-only revocation with the app in the background is verified as best effort and is not a pass criterion.
+- Revocation with the app in the background, through the background refresh task, is verified as best effort and is not a pass criterion.
 - Delete in airplane mode makes the data unreadable at once and ends sharing after reconnecting. Delete with a forced server failure shows no data and retries. Delete with a forced local cleanup failure retries on relaunch. Kill the app at each step (Req 9.7, 9.10).
 - Network allow-list: the app contacts only the Sharing Service host, and no analytics or advertising SDK is linked (Req 9.3).
 - Fresh install in viewer-only mode shows no tracking screens and creates no `LogStore` (Req 8.12).
@@ -975,6 +1166,7 @@ Property-based testing applies to `CycleCore` and `ShareCrypto`, which are pure 
 - WCAG 2.2 AA: contrast, touch target size and VoiceOver labelling need an audit with assistive technology and an accessibility specialist. Automated Xcode accessibility audits catch only part of this (Req 11.7).
 - Timing of a full daily entry under 15 seconds, measured with real users on the entry flow only (Req 11.2).
 - Home screen fits without scrolling at the default text size and at larger sizes (Req 11.1).
+- A two-phone test on the Release build of the full share, remove, stop-all and offline-delete flows, including that a removed Viewer's copy clears within one minute with the app in the foreground (Req 8.9).
 
 ### Open questions for review
 
@@ -999,3 +1191,37 @@ Ian answered the earlier open questions. Each answer is folded into the sections
 | Check code length and format? | Left to the design: four digits. |
 | What "Decline" does? | The invite dies at once. |
 | Log button after logging today? | It stays visible (Req 11.1). |
+
+### Settled on 19 November 2026
+
+Diya and Ian settled the Sharing Service contract after a review of the sharing flow. Each answer is folded into the sections named below. `docs/sharing-service/sharing-service-aws-build-plan.md` records the discussion.
+
+| Subject | Answer | Folded into |
+|---|---|---|
+| The Viewer checks the grant key came from the owner | Yes. Approve carries `grantKeyMac`, and the recipient's phone checks it in constant time before it unwraps or stores the grant key. | Invite flow, ShareCrypto, Sharing Service API, Data Models, Error Handling |
+| Redeem without the invite token | Yes. Both phones derive `redeemKey` from the token, the service stores only `redeemHash`, and the token never reaches the service. | Invite flow (including Residual risk), ShareCrypto, Sharing and encryption |
+| Copies over the size limit | Out of scope for the first version. A blob over 393,244 bytes gets `413 tooLarge`, and the outbox drops the job. | Sharing Service API, "Size limit"; Error Handling |
+| Request bodies | JSON with camelCase fields, and binary values in base64url without padding. | Sharing Service API, "Bodies, ids and expiry" |
+| Request signing | Ed25519 over method, path, time and body hash, with a 5-minute window, `clockSkew` for a clock that is off, and no sessions. | Sharing Service API, "Request signing"; Sharing and encryption |
+| Ids and expiry | The owner's phone makes random UUIDs, the service refuses duplicates, and the service sets the 7-day expiry from its own clock. | Sharing Service API, "Bodies, ids and expiry" |
+| Invite link | `https://<api host>/i#<inviteId>.<token>`, so the token stays in the part no server receives. | Sharing Service API, "Invite link" |
+| ETag and polling | The ETag is the copy's `seq` in quotes. "Shared with me" polls every 15 seconds, and the waiting screens every 5 seconds and once at app open. | Sharing Service API, "ETag and polling" |
+| Errors | `{"error": "<code>"}` from a fixed list, with one generic invite error that is identical for every unusable invite. | Sharing Service API, "Errors" |
+| Deleting an account | It deletes everything tied to the account, including grants made to it and invites it redeemed that were never approved. | Delete everything; Sharing Service API, "The writes that carry the rules" |
+| Push, sessions and device tokens removed | All removed from the first version. Every request is signed instead, and Viewers poll. | Architecture, Sharing and encryption, Revocation and offline Viewers, Data Models, Error Handling, Testing Strategy |
+| Service versions | Exact versions in `package.json` with a lockfile, and Node 24 in `.nvmrc`. | Architecture |
+| Compatibility with installed builds | Once a build with sharing reaches testers, the service keeps accepting the request formats of every installed build. | Sharing Service API, "Compatibility" |
+| Repeated writes | `POST /invites`, redeem and approve answer `204` for an exact repeat of a write that succeeded, from the same caller with the same content, and the app retries with no lookup first. | Sharing Service API (call table, "Errors", "The writes that carry the rules", "Repeated writes"); Data Models, "Invite secrets"; Error Handling |
+| Invite index | The Invite item carries `GSI2PK = VIEWER#<recipientId>` while it is `bound` or `active`. A rejected bind, and a decline of a `bound` invite, remove `GSI2PK` from the invite with the rest of the recipient's data. | Sharing Service API, "The writes that carry the rules"; Data Models |
+| Letter case of the body hash | The body hash in the signed string is lower-case hex. | Sharing Service API, "Request signing" |
+| Letter case of ids | Ids are lower case on the wire, and the service checks the signature against the path as received, before it lower-cases anything. | Sharing Service API, "Request signing" and "Bodies, ids and expiry" |
+| Body field names | Confirmed as listed: `inviteId`, `redeemHash`, `redeemKey`, `agreementPub`, `bindMac`, `sealedName`, `grantId`, `wrappedKey`, `grantKeyMac`, `blob` and `seq`. | Sharing Service API (call table, "Bodies, ids and expiry") |
+| What a recipient sees after a rejected bind | "Couldn't connect yet" with a way to enter the code again and a "Remove this invite" button. The phone keeps the token, drops the code, and deletes the invite secrets only once the `grantKeyMac` check has run, when a redeem itself gets the generic invite error, or when the recipient taps "Remove this invite". | Invite flow; Viewer-only mode; UI, "Not designed yet"; Data Models, "Invite secrets"; Error Handling |
+| How long a recipient has to pick up an approved connection | 30 days after approval, checked by the read itself. After that the recipient gets the generic invite error, and the owner's Circle still shows the person as connected. | Sharing Service API (call table, "The writes that carry the rules"); Data Models; Error Handling |
+| Limits on a repeated redeem | A repeat redeem answers `204` while the invite is `bound` only before `expiresAt`, and while it is `active` with the same recipient and `bindMac` only within the 30 days after approval. | Sharing Service API (call table, "The writes that carry the rules", "Repeated writes") |
+| Clearing the recipient after a reject or decline | A rejected bind, and a decline of a `bound` invite, remove `recipientId`, `recipientPub`, `bindMac`, `sealedName` and `GSI2PK` from the invite. | Invite flow; Sharing Service API, "The writes that carry the rules"; Data Models |
+| A reject that gets the generic invite error | The owner's phone keeps its invite secrets, and the next poll of `GET /invites/{id}` decides. | Sharing Service API, "Repeated writes"; Data Models, "Invite secrets" |
+| Remove this invite | Both of the recipient's waiting screens have a "Remove this invite" button that deletes the invite's Keychain item and `invite_local` row on the phone, returns to where the recipient started, and does not contact the service. | Invite flow; Viewer-only mode; UI, "Not designed yet"; Data Models, "Invite secrets"; Error Handling |
+| A reject or approve names the bind | Reject and approve carry the `bindMac` of the bind the owner checked, and the write's condition requires it to match the invite's `bindMac`, so a grant only ever goes to the bind the owner checked. A mismatch gets the generic invite error. | Invite flow (diagram and "Recipient binding"); Sharing Service API (call table, "The writes that carry the rules", "Repeated writes") |
+| Every invite has a ttl | Create sets `ttl` to `expiresAt`, and approve moves it to 30 days after approval, so no invite keeps a recipient's key and sealed name on the service indefinitely. | Sharing Service API, "The writes that carry the rules"; Data Models (Invite row) |
+| Where Remove this invite leads on a new install | On a phone with nothing else on it, such as a new install made only to accept this invite, it leads to the start screen a new install shows, and nothing else on the phone changes. | Invite flow; Viewer-only mode; Error Handling ("Wrong invite code") |

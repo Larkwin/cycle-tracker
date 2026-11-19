@@ -188,15 +188,67 @@ Scope follows the design's first version:
 
 - [ ] 7. Sharing Service and client sync
   - [ ] 7.1 Implement the Sharing Service
-    - Endpoints from the design, conditional writes for invite binding, grant generation bump, idempotent staged `DELETE /account`, generic invite errors, 403 for non-owner snapshot writes, silent push without alert text
-    - Stores only ciphertext and the listed metadata
-    - _Requirements: 8.4, 8.9, 8.11, 8.15, 8.16, 8.17, 9.2, 9.7_
-  - [ ]* 7.2 Write service tests and fixture replay
-    - Replay the shared transition fixtures against the service, check the Viewer `PUT snapshot` returns 403
-    - _Requirements: 8.4, 8.11_
+    - TypeScript in `Services/sharing/` on Lambda (Node.js 24, arm64) behind an API Gateway HTTP API, with one DynamoDB table and the infrastructure in CDK as two stacks, `SharingDev` and `SharingProd`, in `us-east-1`. Exact versions in `package.json` with a lockfile, and Node 24 in `.nvmrc`
+    - Every call and answer in design.md "Sharing Service API", with JSON bodies using the field names listed in "Bodies, ids and expiry", and the fixed error list in "Errors"
+    - Request signing as design.md "Request signing" describes: `X-Key`, `X-Time` and `X-Sig`, the body hash in the signed string as lower-case hex, and `clockSkew` for a time more than 5 minutes off. The signature is checked against the path exactly as received, before any id in it is lower-cased
+    - Ids are lower case on the wire: the service lower-cases every id it receives before using it as a key, and every response uses lower case
+    - The single table, its `byOwner` and `byViewer` indexes and TTL, as design.md "On the service" describes. An invite carries `GSI2PK = VIEWER#<recipientId>` while it is `bound` or `active`
+    - The invite writes in design.md "The writes that carry the rules": create sets `expiresAt` from the service's clock and `ttl` to `expiresAt`; redeem has a single winner, checked against `redeemHash`; approve is one transaction that stores `grantKeyMac` and moves the invite's `ttl` to 30 days after approval; the third rejected bind makes the invite dead
+    - Reject and approve act only on the bind the owner checked: each body carries that bind's `bindMac`, each write's condition requires it to match the invite's `bindMac`, and a mismatch gets the generic invite error
+    - A rejected bind, and a decline of a `bound` invite, remove `recipientId`, `recipientPub`, `bindMac`, `sealedName` and `GSI2PK` from the invite
+    - The recipient can read an active invite through `GET /invites/{id}` for 30 days after approval. The read checks that limit itself against the invite's `ttl`, and does not rely on TTL having deleted the item
+    - Exact repeats as design.md "Repeated writes" describes: `POST /invites`, redeem and approve answer `204` when they repeat a write that succeeded, from the same caller with the same content. A repeat redeem answers `204` while the invite is `bound` only before `expiresAt`, and while it is `active` with the same recipient and `bindMac` only within the 30 days after approval. A repeated reject is not recognised and gets the generic invite error
+    - The grant and account writes in the same section: `PUT` of a copy with `seq` and generation checks; strongly consistent reads decided by `canRead`; a generation bump for stop all sharing; a staged, idempotent `DELETE /account` through `byOwner` and `byViewer`
+    - The 393,244-byte size limit, with `413 tooLarge` on `PUT` and on approve; `204` with no body for every empty read; the public routes `/privacy`, `/i`, `/.well-known/apple-app-site-association` and `/health`
+    - Stores only ciphertext and the metadata listed in design.md "Data Models", and never the invite token or the invite code. No push and no sessions
+    - Operations in the stack: alarms on 5xx responses and Lambda errors to an SNS email topic whose address is passed at deploy time; a $10 monthly budget alert; stage throttling at 50 requests a second with a burst of 100; logs kept for 7 days; no API access logs, so no IP addresses are logged
+    - The test seams `X-Test-Now` and `X-Test-Fault` work only when `TEST_SEAMS` is set, and a CDK assertion test fails if the deployed function's environment contains it
+    - Working rules: no install, AWS command or deploy without Diya's go-ahead; AWS only through `AWS_PROFILE=cycle`; nothing private in the repo (no keys, no AWS account id, no alarm email address, no `cdk.context.json`)
+    - _Requirements: 8.4, 8.9, 8.11, 8.15, 8.16, 8.17, 8.18, 9.2, 9.7_
+  - [ ] 7.2 Update the transition fixtures and replay them against the service
+    - Bring `fixtures/transitions/` in line with design.md: remove push tokens from the schema (`pushTokens` in `serverSeed`) and from `delete-saga.json`; the account delete also purges grants made to the account and invites it redeemed that were never approved; reject and approve carry the `bindMac` of the bind the owner checked; approve carries `grantKeyMac`; `DELETE /invites/{id}` is in the API; stored state names match design.md; update `README.md` to match
+    - Add new scenarios with `appliesTo` set to `service` only, because the CycleCore invite reducer does not model the `bindMac` match, repeated writes, the stored recipient fields or `ttl`. That keeps the Swift client replay passing. Extend the schema and `check_fixtures.py` with the fields these scenarios need
+    - The new scenarios cover exact repeats of create, redeem and approve, each answering `204`; a repeat redeem on a `bound` invite after `expiresAt`, and on an `active` invite more than 30 days after approval, each getting the generic invite error; and reject and approve with a `bindMac` that does not match the invite's, including a reject retried after a new bind, each getting the generic invite error and leaving the invite unchanged
+    - They also cover `GSI2PK` set by a redeem, and `recipientId`, `recipientPub`, `bindMac`, `sealedName` and `GSI2PK` removed after a reject and after a decline of a `bound` invite; `ttl` set to `expiresAt` by create and moved to 30 days after approval by approve; and the recipient's `GET /invites/{id}` of an active invite inside the 30 days and after them
+    - Keep `check_fixtures.py` passing, and keep the CycleCore fixture replay tests (invite, grant ledger, delete saga) passing
+    - Validate the three fixture files with Ajv, and replay every scenario whose `appliesTo` includes `service` against the handler with DynamoDB Local, including the concurrent steps (run with `Promise.all`) and the `failMidPurge` and `dropResponse` faults
+    - Test that a Viewer's `PUT /grants/{id}/snapshot` returns `403`, that the generic invite error is byte-for-byte identical in every case, and that a blob one byte over the size limit gets `413`
+    - _Requirements: 8.4, 8.9, 8.11, 8.15, 8.17, 8.18, 9.7_
   - [ ] 7.3 Implement `SyncClient`
-    - Account creation and challenge login, invite create, redeem, approve, reject, snapshot upload and fetch with ETag, `seq` replay protection, push token registration with polling fallback
-    - _Requirements: 8.4, 8.9, 8.17, 8.18, 12.2_
+    - In `Packages/CycleStore`, next to `SharingTransport.swift`. Identity keys (`Curve25519.Signing` and `Curve25519.KeyAgreement`) are created on first share and stored under the existing `SecretAccount.identitySigningKey` and `identityAgreementKey`. Sends `POST /accounts`, and a request signer adds `X-Key`, `X-Time` and `X-Sig` as design.md "Request signing" describes, signing the path exactly as sent and the body hash as lower-case hex. No sessions and no push tokens
+    - Ids are lower case in paths and bodies: `SyncClient` lower-cases `UUID.uuidString` before sending. Bodies are JSON with the camelCase field names and base64url binary values in design.md "Bodies, ids and expiry"
+    - Implements `SnapshotUploading`, `SnapshotFetching` (with the ETag) and `AccountDeleting`, with the status mapping from design.md "Sharing Service API": `409 staleSeq` with `current`, `403 notOwner`, `410 grantGone`, `413 tooLarge`, and `204` with no body as the empty result. Network failures, `429` and `5xx` throw so callers retry with backoff. `clockSkew` is reported so the app can ask the user to check the phone's date and time
+    - Invite calls: create (with `inviteId` and `redeemHash`, and UUIDs made on the owner's phone); the owner's poll of `GET /invites/{id}` for a bound invite; redeem (with `redeemKey`, `agreementPub`, `bindMac` and `sealedName`); approve (with the `bindMac` the owner checked, `grantId`, `wrappedKey`, `grantKeyMac`, and the first all-empty copy as `blob` with its `seq` from `Outbox.nextSeq(for:)`); reject (with the `bindMac` the owner checked); decline (`DELETE /invites/{id}`); and the recipient's poll, which hands an active invite to the Viewer's grant key check (task 7.5)
+    - Polls every 5 seconds while a waiting screen is open, and once at app open. After an error or timeout on create, redeem or approve, retries the same call, with no lookup first. An exact repeat of a write that succeeded answers `204`, which reads as success (design.md "Repeated writes")
+    - Invite outcomes go to the invite secret rules from task 7.7. For the generic invite error: a redeem that gets it reports that the invite can't be used, and the invite secrets are deleted; the recipient's poll that gets it after an accepted redeem reports "couldn't connect yet", and the phone keeps the token and drops the entered code; the owner's reject that gets it keeps the invite secrets, and the next poll of `GET /invites/{id}` decides
+    - The base URL comes from an Info.plist key that each build configuration sets through an xcconfig: Debug points at `SharingDev`, Release at `SharingProd`. Tests use a `URLProtocol` stub, so they need no network
+    - Tests, with the stub, for lower-case ids in paths and bodies, the signed string, a retry of the same call after a timeout, and each generic invite error outcome above
+    - _Requirements: 8.4, 8.9, 8.11, 8.17, 8.18, 9.7, 12.2_
+  - [ ] 7.4 Add the redeem key and the grant key MAC to `ShareCrypto`
+    - `deriveInviteKeys` derives a third key, `grantKeyMacKey`, with the HKDF info `CycleCore.ShareCrypto.grantKeyMAC.v1`
+    - Add `redeemKey(token:)`, `redeemHash(_:)`, `grantKeyMac(keys:inviteId:grantId:wrappedKey:)` and `verifyGrantKeyMac`, which compares in constant time, exactly as design.md "ShareCrypto" specifies (empty HKDF salt, 16-byte ids, the 80-byte wrapped key)
+    - Update `InviteKeys` and its doc comment
+    - Unit tests with fixed test vectors that pin the format, and failure cases for a changed id, a changed wrapped key and a different code
+    - _Requirements: 8.17, 9.2_
+  - [ ] 7.5 Check the grant key on the Viewer's phone
+    - The step that takes an active invite from `GET /invites/{id}` and checks `grantKeyMac` before it unwraps or stores the grant key. On success it unwraps the key, stores it and adds the connection to `ViewerStore`
+    - A failed check is handled like any failed invite: nothing is stored, and the recipient sees the generic "This invite can't be used" screen
+    - Once the check has run, pass or fail, the recipient's phone deletes the invite's Keychain item and `invite_local` row through the invite secret rules from task 7.7. After a passing check, that happens only once the grant key is stored
+    - Pure enough to unit-test without a network, with unit tests for a passing and a failing check, each ending with the invite secrets deleted. `SyncClient` (task 7.3) calls it
+    - _Requirements: 8.17, 8.18, 9.2_
+  - [ ] 7.6 Handle copies over the size limit and remove outdated sharing comments
+    - Add `SnapshotUploadOutcome.tooLarge`. The outbox drops the job, as it does for `notOwner`, so it does not retry forever, and the next change to that person's view tries again. Nobody is told
+    - Tests that the outbox drops a `tooLarge` job and that the next change to that person's view queues a new upload
+    - Update the comments that no longer match design.md: `SharingTransport.swift` (no sessions, the service language is settled, the owner's phone makes grant ids), `SnapshotSealing.swift` (point the open-decision comment at the grant key check in design.md "Invite flow", and mark the grant-id note as settled), `GrantLedger.swift` (no "silent push") and `SecretInventory.swift` (no "session data")
+    - _Requirements: 8.16, 12.2_
+  - [ ] 7.7 Store invite secrets as design.md "Invite secrets" describes
+    - A new migration (never edit a shipped one) that changes `invite_local` to `invite_id`, `role` and `member_id`, with no secrets and no expiry
+    - A Keychain item `invite.<invite id>` in `SecretInventory` that holds the token and the code. The code can be dropped while the token stays, so the recipient can enter a code again. Delete everything removes these items too
+    - The owner's phone deletes the item and the `invite_local` row once approve answers `204`, including the `204` for an exact repeat, after a decline, or when a call on the invite gets the generic invite error. A reject that gets the generic invite error is the exception: the item and the row stay, and the next poll of `GET /invites/{id}` decides
+    - The recipient's phone deletes the item and the row once the `grantKeyMac` check has run (after storing the grant key, if the check passed), when a redeem itself gets the generic invite error, or when the recipient taps "Remove this invite". A poll that gets the generic invite error keeps the token and drops only the entered code
+    - These rules live in one place that `SyncClient` (task 7.3), the grant key check (task 7.5) and the recipient's screens (task 8.9) call, so each case can be tested without a network
+    - Tests for the migration, for dropping the code while the token stays, and for each deletion case above, including the owner's reject that keeps the item and the recipient's poll that keeps the token
+    - _Requirements: 8.4, 8.17, 9.7_
 
 - [ ] 8. SwiftUI app
   - [x] 8.1 Implement the theme system
@@ -221,11 +273,20 @@ Scope follows the design's first version:
     - Statistics when three valid full cycles exist, otherwise "N more cycles needed", observational wording only
     - _Requirements: 6.1, 6.3, 6.4, 6.5_
   - [ ] 8.8 Build Circle, Add a person, Preview, Invite and person detail
-    - Circle list, approval card with name and four-digit check code, Decline, category switches all off by default, preview before and after invite, remove person, "Stop all sharing" with confirmation
-    - _Requirements: 8.1, 8.2, 8.3, 8.5, 8.6, 8.8, 8.9, 8.13, 8.14, 8.15, 8.16, 8.17, 8.18_
+    - Circle list, category switches all off by default, preview before and after invite, remove person, "Stop all sharing" with confirmation
+    - The approval card with the chosen name and the four-digit check code, shown once the owner's phone has checked the bind's `bindMac`, with Approve and Decline. Approve and reject send the `bindMac` of the bind the owner's phone checked, so they act only on that bind. Decline sends `DELETE /invites/{id}` and ends the invite at once. A bind that fails the check shows "Couldn't confirm this person" with a reject button
+    - A reject that gets the generic invite error keeps the invite and its secrets, and the next poll of `GET /invites/{id}` decides what the card shows. After the third rejected bind, the owner is told to make a new invite
+    - A person whose approved grant is never collected, because the recipient removed the invite or did not open the app within 30 days of approval, still shows as connected. This is accepted: the owner can remove the person and invite them again
+    - _Requirements: 8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.8, 8.9, 8.13, 8.14, 8.15, 8.16, 8.17, 8.18_
   - [ ] 8.9 Build viewer-only mode and "Shared with me"
-    - Invite link handling, code entry, display name, check code, waiting for approval, single-destination UI with no `LogStore`, offline banner, checking state, empty card, "Start tracking"
-    - _Requirements: 8.10, 8.11, 8.12, 8.16, 12.3, 12.4_
+    - Invite link handling: a fresh install that opens an invite link skips cycle onboarding and runs in `.viewerOnly`. It does not save `.viewerOnly` as its app mode until its first connection is added, after a passing grant key check. Until then, "Remove this invite" leaves the phone exactly as a new install
+    - The recipient's screens, as design.md "Invite flow" and "Viewer-only mode" describe: code entry, display name, the check code, and waiting for approval, which polls `GET /invites/{id}` every 5 seconds while open and once at app open
+    - "Couldn't connect yet. Check the code with the person who invited you, then enter it again." when a poll gets the generic invite error after an accepted redeem, with code entry again. The phone keeps the token and drops the entered code, and the screen does not say the code was wrong
+    - "This invite can't be used" when a redeem itself gets the generic invite error, or when the grant key check fails (task 7.5). The invite secrets are deleted
+    - "Remove this invite" on both waiting screens, waiting for approval and "Couldn't connect yet". It deletes the invite's Keychain item and `invite_local` row, does not contact the service, and returns the recipient to where they started. On a phone with nothing else on it, such as a new install made only to accept this invite, that is the start screen a new install shows, and nothing else on the phone changes
+    - Single-destination UI with no `LogStore`, offline banner, checking state, empty card, "Start tracking"
+    - The new wording for these screens, including "Couldn't connect yet" and "Remove this invite", goes in `CopyCatalogue` with the other Viewer strings, and `CopyLintTests` pass
+    - _Requirements: 8.4, 8.10, 8.11, 8.12, 8.16, 8.17, 8.18, 12.3, 12.4_
   - [x] 8.10 Build Settings
     - Word, themes, built-in tracker toggles, reminders, app lock, pause predictions, export, privacy summary of at most 200 words including the lost-phone statement, delete everything with "cannot be undone" and the offline "sharing has not ended" message
     - _Requirements: 1.8, 3.2, 4.7, 7.2, 9.4, 9.6, 9.8, 9.9, 9.10, 10.1, 10.2, 10.4, 10.5_
@@ -247,8 +308,9 @@ Scope follows the design's first version:
 - [ ] 10. Wiring and integration
   - [ ] 10.1 Wire the app together
     - App composition for `.tracker` and `.viewerOnly` modes, store to view models to screens, projection to outbox to `SyncClient`, delete executor to settings, notifications to state changes
+    - Invite wiring: an invite link opens the recipient's screens, each open invite in `invite_local` is polled once at app open, and `SyncClient` invite outcomes reach the owner's approval card, the recipient's waiting screens and the invite secret rules (task 7.7). Removing the only invite on a phone with nothing else on it returns the app to the start screen a new install shows. The stored app mode becomes `.viewerOnly` only when the first connection is added after a passing grant key check, so removing the invite before then leaves the phone exactly as a new install
     - Confirm the app contacts only the Sharing Service host and links no analytics or advertising SDK
-    - _Requirements: 8.12, 9.3, 12.1, 12.2_
+    - _Requirements: 8.4, 8.12, 9.3, 12.1, 12.2_
   - [ ]* 10.2 Write integration tests
     - Two simulators against a local service: invite, approve, share, remove, cache cleared within one minute in the foreground
     - Offline Viewer keeps data then clears on reconnect; delete in airplane mode, with server failure, with local failure and with kills at each step; viewer-only install creates no `LogStore`; airplane-mode logging, calendar, insights and predictions
@@ -280,16 +342,19 @@ Scope follows the design's first version:
 {
   "waves": [
     { "id": 0, "tasks": ["1.1", "1.2", "1.3"] },
-    { "id": 1, "tasks": ["2.1", "3.1", "4.4", "4.7", "4.10", "4.16"] },
-    { "id": 2, "tasks": ["2.2", "2.3", "2.4", "2.12", "3.2", "3.3", "4.1", "4.5", "4.8", "4.9", "4.11", "4.12", "4.13", "4.17", "4.18"] },
+    { "id": 1, "tasks": ["2.1", "3.1", "4.4", "4.7", "4.10", "4.16", "7.1"] },
+    { "id": 2, "tasks": ["2.2", "2.3", "2.4", "2.12", "3.2", "3.3", "4.1", "4.5", "4.8", "4.9", "4.11", "4.12", "4.13", "4.17", "4.18", "7.2", "7.4"] },
     { "id": 3, "tasks": ["2.5", "2.6", "2.7", "2.8", "2.9", "2.10", "2.11", "2.13", "2.14", "2.15", "3.4", "3.5", "4.2", "4.3", "4.6", "4.14", "6.1", "8.1"] },
-    { "id": 4, "tasks": ["4.15", "6.2", "6.3", "6.6", "6.10", "7.1", "8.2"] },
-    { "id": 5, "tasks": ["6.4", "6.5", "6.7", "6.8", "7.2", "8.3", "8.4", "8.5", "8.6", "8.7", "8.11", "8.12", "8.13"] },
-    { "id": 6, "tasks": ["6.9", "7.3", "8.10"] },
-    { "id": 7, "tasks": ["8.8", "8.9"] },
-    { "id": 8, "tasks": ["8.14", "10.1"] },
-    { "id": 9, "tasks": ["10.2", "11.1"] },
-    { "id": 10, "tasks": ["11.2"] }
+    { "id": 4, "tasks": ["4.15", "6.2", "6.3", "6.6", "6.10", "8.2"] },
+    { "id": 5, "tasks": ["6.4", "6.5", "6.7", "6.8", "7.7", "8.3", "8.4", "8.5", "8.6", "8.7", "8.11", "8.12", "8.13"] },
+    { "id": 6, "tasks": ["6.9", "7.5", "7.6", "8.10"] },
+    { "id": 7, "tasks": ["7.3"] },
+    { "id": 8, "tasks": ["8.8", "8.9"] },
+    { "id": 9, "tasks": ["8.14"] },
+    { "id": 10, "tasks": ["9"] },
+    { "id": 11, "tasks": ["10.1", "11.1"] },
+    { "id": 12, "tasks": ["10.2", "11.2"] },
+    { "id": 13, "tasks": ["12"] }
   ]
 }
 ```
