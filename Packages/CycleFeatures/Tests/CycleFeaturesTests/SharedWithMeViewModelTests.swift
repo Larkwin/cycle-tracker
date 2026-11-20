@@ -232,8 +232,8 @@ final class SharedWithMeViewModelTests: XCTestCase {
 @MainActor
 final class BackgroundShareSyncTests: XCTestCase {
     func testTheTaskIdentifierFollowsTheBundleIdentifier() {
-        XCTAssertEqual(BackgroundShareSync.taskIdentifier(bundleIdentifier: "com.example.cycletracker"),
-                       "com.example.cycletracker.share-sync")
+        XCTAssertEqual(BackgroundShareSync.taskIdentifier(bundleIdentifier: "co.larkwin.cycletracker"),
+                       "co.larkwin.cycletracker.share-sync")
     }
 
     func testDoesNothingWhileProtectedDataIsUnavailable() async throws {

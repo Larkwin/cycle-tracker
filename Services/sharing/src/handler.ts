@@ -5,7 +5,7 @@ import { ApiError, errorResult, inviteUnavailable, normalizeId, parseBody, type 
 import { registerAccount } from './routes/accounts';
 import type { SignedRoute } from './routes/context';
 import { approveInvite, createInvite, declineInvite, readInvite, redeemInvite, rejectInvite } from './routes/invites';
-import { health } from './routes/public';
+import { health, privacy } from './routes/public';
 import { Store } from './store';
 
 /**
@@ -35,6 +35,9 @@ const SIGNED_ROUTES: readonly Route[] = [
   { method: 'POST', pattern: /^\/invites\/([^/]+)\/approve$/, body: 'json', idInPath: true, run: (c, id) => approveInvite(c, id!) },
 ];
 
+/** Public routes: no signature, `GET` or `HEAD` only. */
+const PUBLIC_PAGES: Readonly<Record<string, () => HttpResult>> = { '/health': health, '/privacy': privacy };
+
 /** What a `none` route sees as its body. */
 const NO_BODY: Body = Object.freeze({});
 
@@ -62,7 +65,12 @@ async function respond(event: APIGatewayProxyEventV2, store: Store, now: Clock):
   const path = event.rawPath;
   const headers = lowerCaseHeaders(event.headers);
   try {
-    if (method === 'GET' && path === '/health') return health();
+    const page = PUBLIC_PAGES[path];
+    if (page !== undefined && (method === 'GET' || method === 'HEAD')) {
+      const result = page();
+      // HEAD answers as GET does, without the body, so link checkers see the page.
+      return method === 'HEAD' ? { ...result, body: undefined } : result;
+    }
 
     const route = SIGNED_ROUTES.find((candidate) => candidate.method === method && candidate.pattern.test(path));
     if (route === undefined) throw new ApiError('notFound');

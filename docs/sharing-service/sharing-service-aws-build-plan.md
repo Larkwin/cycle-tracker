@@ -157,7 +157,7 @@ The service is done on dev by 24 November. The Circle and Viewer screens run to 
 | 5 | Walking skeleton: signed requests, create and redeem an invite, `invite-happy-path` replayed locally | Claude | 4 | 3 to 4 | 2026-11-19 | Done |
 | 6 | **Gate:** `cdk bootstrap`, the first deploy of `SharingDev`, the smoke checks, `/health` from the simulator | Claude | 3, 5 | 0.5 to 1 | 2026-11-19 | Done |
 | 7 | Choose the bundle id, select the team in Xcode, create the App Store Connect record | Diya | 1 | 1 | 2026-11-19 | App id registered. The App Store Connect record waits for Ian to accept Apple's updated Program License Agreement; that blocks only step 9 |
-| 8 | Set the bundle id and signing in the project; add a `/privacy` page to the service | Claude | 7 | 0.5 to 1 | 2026-11-20 | Not started |
+| 8 | Set the bundle id and signing in the project; add a `/privacy` page to the service | Claude | 7 | 0.5 to 1 | 2026-11-20 | Done (Kiro, 19 November): `co.larkwin.cycletracker` with team `5T9HH2XGH7`, tested on the simulator only; `/privacy` deployed to `SharingDev`. Device builds wait for Apple's updated agreement |
 | 9 | Upload a first TestFlight build (no sharing yet) and submit it for Beta App Review | Diya | 8 | 1 to 1.5 | 2026-11-20 | Not started |
 | 10 | API contract: the API table and DynamoDB model in `design.md`; tasks 7.1 to 7.3 updated in Kiro | Claude | 5 | 1 to 1.5 | 2026-11-20 | Done |
 | 11 | Review the contract | Diya and Ian | 10 | 0.5 | 2026-11-20 | Done: no changes (19 November) |

@@ -6,8 +6,9 @@ import { signedString } from '../src/auth';
  *
  *   npx tsx scripts/smoke.ts https://<api id>.execute-api.us-east-1.amazonaws.com
  *
- * For now it runs the gate checks (build plan step 6):
+ * For now it runs the gate checks (build plan step 6) and the privacy page (step 8):
  * - `GET /health` answers 200;
+ * - `GET /privacy` answers 200 with the privacy page;
  * - a signed `POST /invites` answers 204;
  * - the same call unsigned answers 401 with `{"error":"unauthorized"}`.
  *
@@ -33,6 +34,14 @@ function check(name: string, ok: boolean, detail: string) {
 async function main() {
   const health = await fetch(`${base}/health`);
   check('GET /health answers 200', health.status === 200, `${health.status} ${await health.text()}`);
+
+  const privacy = await fetch(`${base}/privacy`);
+  const privacyPage = await privacy.text();
+  check(
+    'GET /privacy answers 200 with the privacy page',
+    privacy.status === 200 && (privacy.headers.get('content-type') ?? '').startsWith('text/html') && privacyPage.includes('<h1>Privacy</h1>'),
+    `${privacy.status} ${privacy.headers.get('content-type')}, ${privacyPage.length} bytes`,
+  );
 
   const signing = generateKeyPairSync('ed25519');
   const signingPub = Buffer.from(signing.publicKey.export({ format: 'jwk' }).x!, 'base64url');

@@ -73,6 +73,23 @@ export function json(statusCode: number, value: unknown): HttpResult {
   return { statusCode, headers: { ...COMMON_HEADERS, 'content-type': 'application/json' }, body: JSON.stringify(value) };
 }
 
+/**
+ * A static HTML page. The policy allows nothing to load or run: no scripts, no
+ * styles, no images, no requests anywhere.
+ */
+export function html(statusCode: number, body: string): HttpResult {
+  return {
+    statusCode,
+    headers: {
+      ...COMMON_HEADERS,
+      'content-type': 'text/html; charset=utf-8',
+      'content-security-policy': "default-src 'none'",
+      'x-content-type-options': 'nosniff',
+    },
+    body,
+  };
+}
+
 export function text(statusCode: number, body: string): HttpResult {
   return { statusCode, headers: { ...COMMON_HEADERS, 'content-type': 'text/plain; charset=utf-8' }, body };
 }
