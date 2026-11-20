@@ -1,0 +1,6 @@
+node_modules/
+cdk.out/
+# Context lookups can record account details; never commit it.
+cdk.context.json
+# DynamoDB Local, downloaded by scripts/ddb-local.sh install.
+.dynamodb-local/

@@ -11,3 +11,6 @@ xcuserdata/
 *.xcuserstate
 
 # Do not ignore .kiro: the Kiroween rules require it in the repo.
+# CDK context can record account details, and the repo goes public.
+cdk.context.json
+cdk.out/

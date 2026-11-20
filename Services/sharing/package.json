@@ -1,0 +1,33 @@
+{
+  "name": "cycletracker-sharing-service",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The cycle tracker's Sharing Service: one Lambda behind an API Gateway HTTP API, one DynamoDB table, infrastructure in CDK. See design.md, \"Sharing Service API\".",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "smoke": "tsx scripts/smoke.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "cdk": "cdk",
+    "ddb-local:install": "scripts/ddb-local.sh install",
+    "ddb-local:start": "scripts/ddb-local.sh start"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "3.1173.0",
+    "@aws-sdk/lib-dynamodb": "3.1173.0"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "8.10.164",
+    "@types/node": "24.19.2",
+    "aws-cdk": "2.1149.0",
+    "aws-cdk-lib": "2.277.0",
+    "constructs": "10.8.1",
+    "esbuild": "0.28.2",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "vite": "8.3.8",
+    "vitest": "5.1.1"
+  }
+}

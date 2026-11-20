@@ -4,7 +4,7 @@
 
 > **Handed off to Kiro on 18 November 2026.** This is the exported build plan from the team's shared Claude Doc. From here on, this file and `tasks.md` are the source of truth; update them rather than the Claude Doc. Wherever a step says "Claude", read it as the coding agent, which is now Kiro. The same rules hold:
 >
-> - no installs, AWS commands or deploys without Diya's go-ahead;
+> - no installs without Diya's go-ahead. AWS commands and deploys need none, because the account is a sandbox with no real data or money at stake (Diya, 19 November);
 > - AWS only through `AWS_PROFILE=cycle` in `us-east-1` (the organization blocks `us-east-2`), never with access keys;
 > - nothing private in the repo, because it goes public: no keys, no AWS account ID, no alarm email address, no `cdk.context.json`.
 
@@ -12,7 +12,7 @@
 
 We build the Sharing Service on AWS, as Ian and Diya confirmed on 18 November 2026: TypeScript on Lambda (Node.js 24, arm64) behind an API Gateway HTTP API, one DynamoDB table, and infrastructure in CDK.
 
-- **Who does what.** Claude does everything programmatic in the repo: the service, the infrastructure code, tests, the iPhone app code, docs, and the deploy commands. Diya does what needs a person: accounts, logins, consoles, Apple setup, reviews and the two-phone test. Claude runs no install, AWS or deploy command without Diya's go-ahead.
+- **Who does what.** Claude does everything programmatic in the repo: the service, the infrastructure code, tests, the iPhone app code, docs, and the deploy commands. Diya does what needs a person: accounts, logins, consoles, Apple setup, reviews and the two-phone test. Claude runs no install without Diya's go-ahead. AWS commands and deploys need none, because the account is a sandbox.
 - **Targets.**
   - **Thu 19 Nov:** the dev stack answers from the simulator. This is the go/no-go gate.
   - **Tue 24 Nov:** the service is complete on dev.
@@ -72,7 +72,7 @@ Settled on 19 November 2026, after the review of the sharing flow. Step 10 write
 - Both phones derive `redeemKey = HKDF-SHA256(token)`, 32 bytes, with the info `CycleCore.ShareCrypto.inviteRedeem.v1`.
 - `POST /invites` sends `redeemHash = SHA-256(redeemKey)` where it used to send the token hash. `POST /invites/{id}/redeem` sends `redeemKey`, and the service checks it against `redeemHash`.
 - The service never learns the token. The token is the salt that stretches the code, so the service has nothing to test guessed codes against. An offline guess now needs both the link and the service's stored data. The "Residual risk" text in `design.md` is updated to say so. The PAKE item in `requirements.md` stays out of scope.
-- In step 11, Ian confirms that the token reaches the service nowhere else.
+- Ian confirmed on 19 November that the token reaches the service nowhere else.
 
 **C. Copies that outgrow the size limit are out of scope for the first version** (`requirements.md`).
 
@@ -153,28 +153,28 @@ The service is done on dev by 24 November. The Circle and Viewer screens run to 
 | 1 | Confirm the inputs in "Decisions and inputs needed first" | Diya and Ian | — | 1 | 2026-11-19 | Done |
 | 2 | Install the AWS CLI, Node.js 24 (through `nvm`) and a JDK 21 for DynamoDB Local | Claude | Diya approves the installs | 0.5 | 2026-11-18 | Done |
 | 3 | Set up the `cycle` SSO profile and log in: `! aws configure sso` | Diya | 1, 2 | 0.5 | 2026-11-19 | Done |
-| 4 | Scaffold `Services/sharing/`: TypeScript, CDK app, Lambda, HTTP API, table, Vitest, DynamoDB Local runner | Claude | 2 | 2 to 3 | 2026-11-19 | Not started |
-| 5 | Walking skeleton: signed requests, create and redeem an invite, `invite-happy-path` replayed locally | Claude | 4 | 3 to 4 | 2026-11-19 | Not started |
-| 6 | **Gate:** `cdk bootstrap`, the first deploy of `SharingDev`, `curl` from the simulator | Claude | 3, 5; Diya's go-ahead | 0.5 to 1 | 2026-11-19 | Not started |
-| 7 | Choose the bundle id, select the team in Xcode, create the App Store Connect record | Diya | 1 | 1 | 2026-11-19 | In progress |
+| 4 | Scaffold `Services/sharing/`: TypeScript, CDK app, Lambda, HTTP API, table, Vitest, DynamoDB Local runner | Claude | 2 | 2 to 3 | 2026-11-19 | Done |
+| 5 | Walking skeleton: signed requests, create and redeem an invite, `invite-happy-path` replayed locally | Claude | 4 | 3 to 4 | 2026-11-19 | Done |
+| 6 | **Gate:** `cdk bootstrap`, the first deploy of `SharingDev`, the smoke checks, `/health` from the simulator | Claude | 3, 5 | 0.5 to 1 | 2026-11-19 | Done |
+| 7 | Choose the bundle id, select the team in Xcode, create the App Store Connect record | Diya | 1 | 1 | 2026-11-19 | App id registered. The App Store Connect record waits for Ian to accept Apple's updated Program License Agreement; that blocks only step 9 |
 | 8 | Set the bundle id and signing in the project; add a `/privacy` page to the service | Claude | 7 | 0.5 to 1 | 2026-11-20 | Not started |
 | 9 | Upload a first TestFlight build (no sharing yet) and submit it for Beta App Review | Diya | 8 | 1 to 1.5 | 2026-11-20 | Not started |
 | 10 | API contract: the API table and DynamoDB model in `design.md`; tasks 7.1 to 7.3 updated in Kiro | Claude | 5 | 1 to 1.5 | 2026-11-20 | Done |
-| 11 | Review the contract | Diya and Ian | 10 | 0.5 | 2026-11-20 | Not started |
-| 12 | Invite endpoints | Claude | 11 | 5 to 7 | 2026-11-23 | Not started |
-| 13 | Grant and copy endpoints | Claude | 11 | 4 to 5 | 2026-11-23 | Not started |
+| 11 | Review the contract | Diya and Ian | 10 | 0.5 | 2026-11-20 | Done: no changes (19 November) |
+| 12 | Invite endpoints | Claude | 10 | 5 to 7 | 2026-11-23 | Done locally (Kiro, 19 November): `GET /invites/{id}`, reject and decline, with tests against DynamoDB Local. Deployed with step 18 |
+| 13 | Grant and copy endpoints | Claude | 10 | 4 to 5 | 2026-11-23 | Not started |
 | 14 | `DELETE /account` | Claude | 13 | 3 to 4 | 2026-11-24 | Not started |
 | 15 | Fixture replay against DynamoDB Local (task 7.2) | Claude | 12 to 14 | 5 to 7 | 2026-11-24 | Not started |
 | 16 | Operations in CDK: alarms, budget, throttling, log retention, no IP addresses in logs | Claude | 6 | 2 to 3 | 2026-11-24 | Not started |
 | 17 | Confirm the alarm email subscription (click the link AWS sends) | Diya | 16 | 0.1 | 2026-11-24 | Not started |
-| 18 | Deploy dev and run the smoke test | Claude | 15, 16; Diya's go-ahead | 1 | 2026-11-24 | Not started |
+| 18 | Deploy dev and run the smoke test | Claude | 15, 16 | 1 | 2026-11-24 | Not started |
 | 19 | `SyncClient` (task 7.3), in the second Claude session | Claude | 10 | 7 to 9 | 2026-11-23 | Not started |
 | 20 | Invite links: Associated Domains, `.onOpenURL`, the AASA file and the landing page | Claude | 8, 19 | 2 to 3 | 2026-11-24 | Not started |
 | 21 | Wire sharing into the app (task 10.1, sharing parts) | Claude | 19 | 2 to 3 | 2026-11-25 | Not started |
 | 22 | Circle, Add a person, Preview, Invite and the approval card (task 8.8) | Claude | 21 | 8 to 12 | 2026-11-30 | Not started |
 | 23 | Viewer-only mode and "Shared with me" (task 8.9) | Claude | 21 | 6 to 10 | 2026-12-01 | Not started |
 | 24 | Two-account integration test against dev | Claude | 18, 21 | 3 to 5 | 2026-12-01 | Not started |
-| 25 | Deploy `SharingProd` and point Release builds at it | Claude | 24; Diya's go-ahead | 0.5 to 1 | 2026-12-01 | Not started |
+| 25 | Deploy `SharingProd` and point Release builds at it | Claude | 24 | 0.5 to 1 | 2026-12-01 | Not started |
 | 26 | Two-phone test and demo rehearsal (task 10.2) | Diya and Ian | 22, 23, 25 | 1 to 2 | 2026-12-02 | Not started |
 | 27 | Upload the sharing build to TestFlight and update the test notes | Diya | 26 | 0.5 to 1 | 2026-12-02 | Not started |
 | 28 | Record the demo video (under 3 minutes, on a device) | Diya and Ian | 26 | 2 to 3 | 2026-12-02 | Not started |
@@ -183,7 +183,7 @@ The service is done on dev by 24 November. The Circle and Viewer screens run to 
 
 ## Phase 1: accounts, tools and the walking skeleton (steps 1 to 9)
 
-Phase 1 ends at the gate on Thursday 19 November: a deployed `SharingDev` stack that answers a signed request from the simulator.
+Phase 1 ends at the gate on Thursday 19 November: a deployed `SharingDev` stack that answers signed requests, and that the simulator can reach.
 
 **Tools on this Mac (step 2, Claude).** Homebrew on this Mac belongs to another macOS account, so everything installs into Diya's home folder without admin rights. Diya approves each install.
 
@@ -218,10 +218,12 @@ Claude only ever uses `AWS_PROFILE=cycle` and never handles keys.
 
 ```
 Services/sharing/
-  package.json  tsconfig.json  vitest.config.ts  .nvmrc
+  package.json  tsconfig.json  vitest.config.mts  .nvmrc  .npmrc  cdk.json
   src/handler.ts        one Lambda: routing, errors, responses
   src/auth.ts           signed-request check, account id from the key
-  src/routes/           invites.ts  grants.ts  accounts.ts  public.ts
+  src/http.ts           error codes, responses, base64url, ids, body fields, sizes
+  src/schema.ts         the table's keys and indexes, shared with the stack and tests
+  src/routes/           invites.ts  grants.ts (step 13)  accounts.ts  public.ts  context.ts
   src/store.ts          every DynamoDB read and write
   infra/app.ts          SharingDev and SharingProd
   infra/sharing-stack.ts
@@ -238,12 +240,14 @@ Services/sharing/
 - **The function:** a `NodejsFunction` on `nodejs24.x` and `arm64`, with 256 MB, a 10-second timeout and `TABLE_NAME` in its environment. Nothing else goes in the environment.
 - **The API:** an `HttpApi` whose `$default` route and `$default` stage both point at the function. The stage throttles at 50 requests a second with a burst of 100.
 
-**The gate (steps 5 and 6, Claude, with Diya's go-ahead to deploy).** The gate has passed when all four of these hold:
+**The gate (steps 5 and 6, Claude).** The gate has passed when all four of these hold:
 
 - `invite-happy-path` passes against DynamoDB Local;
 - `npx cdk bootstrap` and `npx cdk deploy SharingDev` succeed;
-- a signed `POST /invites` from the simulator gets `204`;
-- an unsigned one gets `401`.
+- `scripts/smoke.ts` against `SharingDev`: a signed `POST /invites` gets `204`, and an unsigned one gets `401`. The script signs exactly as `SyncClient` will. A signed call from the simulator itself waits for `SyncClient` (task 7.3);
+- `/health` opens in the simulator's Safari.
+
+Status on 19 November: all four hold. Kiro deployed `SharingDev` and ran the smoke checks, Claude ran them again, and Diya opened `/health` in the simulator. The gate is passed.
 
 If it isn't green by the end of Thursday, the scope cuts in the last section start early.
 
@@ -320,7 +324,7 @@ Phase 2 ends on Tuesday 24 November, with every fixture scenario marked `service
 - Replay every scenario marked `service` against the handler with DynamoDB Local, including the `concurrent` steps with `Promise.all`, and the `failMidPurge` and `dropResponse` faults.
 - Add the test that a Viewer's `PUT` returns `403`.
 
-The clock and fault seams (`X-Test-Now` and `X-Test-Fault`) only work when `TEST_SEAMS` is set, and only the Vitest config sets it. A CDK assertion test fails the build if the deployed function's environment ever contains it.
+The clock and fault seams (`X-Test-Now` and `X-Test-Fault`) live only in the test harness. `createHandler` takes the clock and the store as arguments, so the tests pass in a clock that reads `X-Test-Now` and a store that injects faults, and the deployed code has no test-only path (decided 19 November, after steps 4 and 5).
 
 **Operations (steps 16 to 18).** Claude puts all of this in the stack:
 
@@ -330,7 +334,7 @@ The clock and fault seams (`X-Test-Now` and `X-Test-Fault`) only work when `TEST
 - **Logs:** retained for 7 days. No API access logs, so no IP addresses get logged.
 - **The smoke test:** `scripts/smoke.ts` runs the happy path against the deployed URL.
 
-Diya confirms the SNS subscription email, and gives the go-ahead for each deploy.
+Diya confirms the SNS subscription email.
 
 ## Phase 3: the iPhone app (steps 19 to 25)
 
@@ -392,7 +396,7 @@ These are the longest steps on Claude's side, 14 to 22 hours together.
 
 It is skipped unless `SHARING_DEV_URL` is set, so routine `swift test` runs stay offline.
 
-**Production (step 25, Claude, with Diya's go-ahead).** `npx cdk deploy SharingProd` creates a separate table and API. Release builds point at it from here on.
+**Production (step 25, Claude).** `npx cdk deploy SharingProd` creates a separate table and API. Release builds point at it from here on.
 
 ## Phase 4: test on two phones, ship and submit (steps 26 to 30)
 
