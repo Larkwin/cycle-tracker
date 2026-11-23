@@ -31,6 +31,7 @@ enum Schema {
         migrator.registerMigration("v1", migrate: v1)
         migrator.registerMigration("v2", migrate: v2)
         migrator.registerMigration("v3", migrate: v3)
+        migrator.registerMigration("v4", migrate: v4)
         return migrator
     }
 
@@ -230,5 +231,31 @@ enum Schema {
         try db.execute(sql: "ALTER TABLE viewer_connection ADD COLUMN position INTEGER NOT NULL DEFAULT 0")
         try db.execute(sql: "UPDATE viewer_connection SET position = rowid")
         try db.execute(sql: "CREATE UNIQUE INDEX viewer_connection_position ON viewer_connection(position)")
+    }
+
+    /// `invite_local` as design.md "Invite secrets" describes it: one row per
+    /// open invite with `invite_id`, `role` and `member_id`, and no secrets and
+    /// no expiry. The token and the code live in the Keychain item
+    /// `invite.<invite id>` (see InviteSecrets.swift).
+    ///
+    /// - `invite_id` is upper-case UUID text, like every id in this database.
+    /// - `member_id` is set exactly on the owner's rows: the `circle_member.id`
+    ///   the invite is for. It is not a foreign key, so
+    ///   removing a member never fails or deletes a row behind the invite
+    ///   secret rules' back.
+    ///
+    /// The v1 table is dropped, not copied. No version wrote to it, and its
+    /// rows could not be kept anyway: they have no role, and the token belongs
+    /// in the Keychain, not in the database.
+    private static func v4(_ db: Database) throws {
+        try db.execute(sql: "DROP TABLE invite_local")
+        try db.execute(sql: """
+            CREATE TABLE invite_local (
+                invite_id TEXT PRIMARY KEY,
+                role TEXT NOT NULL CHECK (role IN ('owner', 'recipient')),
+                member_id TEXT,
+                CHECK ((role = 'owner') = (member_id IS NOT NULL))
+            ) STRICT
+            """)
     }
 }

@@ -12,6 +12,10 @@ import Foundation
 /// - Invites are bound to their recipient with a MAC keyed from the code and
 ///   the token: `k = HKDF(PBKDF2(code, token))`, `mac = HMAC(k, viewerPub || inviteId)`
 ///   (Req 8.17).
+/// - The service never sees the token: both phones derive `redeemKey = HKDF(token)`,
+///   and the service checks it against `redeemHash = SHA-256(redeemKey)`.
+/// - The Viewer checks that a grant key came from the owner with
+///   `grantKeyMac = HMAC(grantKeyMacKey, inviteId || grantId || wrappedKey)`.
 ///
 /// The sealing core works on raw `Data` with an explicit schema version, plus a
 /// thin `Codable` layer. `ViewerSnapshot` overloads belong next to that type.
@@ -41,6 +45,8 @@ public enum ShareCrypto {
     private static let grantKeyWrapInfo = Data("CycleCore.ShareCrypto.grantKeyWrap.v1".utf8)
     private static let inviteMACInfo = Data("CycleCore.ShareCrypto.inviteMAC.v1".utf8)
     private static let inviteNameInfo = Data("CycleCore.ShareCrypto.inviteName.v1".utf8)
+    private static let grantKeyMACInfo = Data("CycleCore.ShareCrypto.grantKeyMAC.v1".utf8)
+    private static let inviteRedeemInfo = Data("CycleCore.ShareCrypto.inviteRedeem.v1".utf8)
     private static let checkCodeLabel = Data("CycleCore.ShareCrypto.checkCode.v1".utf8)
 
     private static var grantKeyCiphersuite: HPKE.Ciphersuite { .Curve25519_SHA256_ChachaPoly }
@@ -170,8 +176,9 @@ public enum ShareCrypto {
     }
 
     /// Stretches the invite code with PBKDF2-HMAC-SHA256 (salt = token), then
-    /// derives two independent keys with HKDF-SHA256: one for the invite MAC and
-    /// one for sealing the Viewer's display name.
+    /// derives three independent keys with HKDF-SHA256 (empty salt): one for the
+    /// invite MAC (`bindMac`), one for sealing the Viewer's display name, and one
+    /// for the grant key MAC.
     ///
     /// At the default 600,000 iterations this takes a noticeable fraction of a
     /// second, so call it off the main thread. Derive once and reuse the keys.
@@ -195,7 +202,55 @@ public enum ShareCrypto {
         let inputKey = SymmetricKey(data: stretched)
         return InviteKeys(
             macKey: HKDF<SHA256>.deriveKey(inputKeyMaterial: inputKey, salt: Data(), info: inviteMACInfo, outputByteCount: 32),
-            nameKey: HKDF<SHA256>.deriveKey(inputKeyMaterial: inputKey, salt: Data(), info: inviteNameInfo, outputByteCount: 32)
+            nameKey: HKDF<SHA256>.deriveKey(inputKeyMaterial: inputKey, salt: Data(), info: inviteNameInfo, outputByteCount: 32),
+            grantKeyMacKey: HKDF<SHA256>.deriveKey(inputKeyMaterial: inputKey, salt: Data(), info: grantKeyMACInfo, outputByteCount: 32)
+        )
+    }
+
+    /// The key a redeem sends in place of the token: HKDF-SHA256 over the raw
+    /// token (empty salt), 32 bytes. No PBKDF2, because the token already carries
+    /// at least 128 random bits. Throws `invalidInviteToken` for a shorter token.
+    public static func redeemKey(token: Data) throws -> Data {
+        guard token.count >= minimumInviteTokenByteCount else { throw ShareCryptoError.invalidInviteToken }
+        let key = HKDF<SHA256>.deriveKey(
+            inputKeyMaterial: SymmetricKey(data: token),
+            salt: Data(),
+            info: inviteRedeemInfo,
+            outputByteCount: 32
+        )
+        return key.withUnsafeBytes { Data($0) }
+    }
+
+    /// `SHA-256(redeemKey)`, the value `POST /invites` sends so the service can
+    /// check a redeem without ever holding the token.
+    public static func redeemHash(_ redeemKey: Data) -> Data {
+        Data(SHA256.hash(data: redeemKey))
+    }
+
+    /// `HMAC-SHA256(grantKeyMacKey, inviteId || grantId || wrappedKey)`, sent by
+    /// the owner's phone at approve. `wrappedKey` is the 80-byte output of
+    /// `wrapGrantKey`, exactly as sent.
+    public static func grantKeyMac(keys: InviteKeys, inviteId: UUID, grantId: UUID, wrappedKey: Data) -> Data {
+        let code = HMAC<SHA256>.authenticationCode(
+            for: grantKeyMACMessage(inviteId: inviteId, grantId: grantId, wrappedKey: wrappedKey),
+            using: keys.grantKeyMacKey
+        )
+        return Data(code)
+    }
+
+    /// Checks `grantKeyMac` on the Viewer's phone, in constant time, before the
+    /// grant key is unwrapped or stored.
+    public static func verifyGrantKeyMac(
+        _ mac: Data,
+        keys: InviteKeys,
+        inviteId: UUID,
+        grantId: UUID,
+        wrappedKey: Data
+    ) -> Bool {
+        HMAC<SHA256>.isValidAuthenticationCode(
+            mac,
+            authenticating: grantKeyMACMessage(inviteId: inviteId, grantId: grantId, wrappedKey: wrappedKey),
+            using: keys.grantKeyMacKey
         )
     }
 
@@ -327,6 +382,11 @@ public enum ShareCrypto {
         viewerPub + bytes(of: inviteId)
     }
 
+    private static func grantKeyMACMessage(inviteId: UUID, grantId: UUID, wrappedKey: Data) -> Data {
+        // Both ids are a fixed 16 bytes in front, so the split is unambiguous.
+        bytes(of: inviteId) + bytes(of: grantId) + wrappedKey
+    }
+
     private static func requireGrantKeySize(_ key: SymmetricKey) throws {
         guard key.bitCount == grantKeyByteCount * 8 else { throw ShareCryptoError.invalidGrantKey }
     }
@@ -340,11 +400,13 @@ public enum ShareCrypto {
     }
 }
 
-/// The two keys derived from an invite code and token. Only
-/// `ShareCrypto.deriveInviteKeys` makes them.
+/// The three keys derived from an invite code and token: `macKey` for
+/// `bindMac`, `nameKey` for `sealedName` and `grantKeyMacKey` for
+/// `grantKeyMac`. Only `ShareCrypto.deriveInviteKeys` makes them.
 public struct InviteKeys: Sendable {
     let macKey: SymmetricKey
     let nameKey: SymmetricKey
+    let grantKeyMacKey: SymmetricKey
 }
 
 public enum ShareCryptoError: Error, Equatable, Sendable {

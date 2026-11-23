@@ -40,7 +40,10 @@ final class DeleteExecutorTests: XCTestCase {
         XCTAssertEqual(f.log.entries, [
             "intent.save localErased", "secret.remove db_key",
             // Local cleanup.
-            "secret.remove db_key", "secret.remove grant_key.g1", "secret.remove passcode_hash",
+            "secret.remove db_key", "secret.remove grant_key.g1",
+            "secret.remove invite.\(Fixture.ownerInviteID.uuidString)",
+            "secret.remove invite.\(Fixture.recipientInviteID.uuidString)",
+            "secret.remove passcode_hash",
             // No account: straight to erased.
             "intent.remove",
         ])
@@ -297,6 +300,10 @@ final class DeleteExecutorTests: XCTestCase {
 /// disk, the intent file and a cache folder, and secrets in memory.
 @MainActor
 private final class Fixture {
+    /// The open invites `openPopulatedDatabase` adds, one on each side.
+    nonisolated static let ownerInviteID = UUID(uuidString: "00000000-0000-4000-8000-000000000001")!
+    nonisolated static let recipientInviteID = UUID(uuidString: "00000000-0000-4000-8000-000000000002")!
+
     let directory: TemporaryDirectory
     let hasAccount: Bool
     let secrets = InMemorySecretStore()
@@ -336,6 +343,10 @@ private final class Fixture {
         try await GRDBLogStore(database: result.database).setBleed(day0, flow: .heavy)
         try secrets.setData(Data(repeating: 1, count: 32), for: SecretAccount.grantKey("g1"))
         try secrets.setData(Data("hash".utf8), for: "passcode_hash")
+        // An open invite on each side: its Keychain item and its row.
+        let invites = InviteSecrets(database: result.database, secrets: secrets)
+        try invites.addOwnerInvite(Self.ownerInviteID, memberID: UUID(), token: Data(0..<16), code: "ABCD-EFGH")
+        try invites.addRecipientInvite(Self.recipientInviteID, token: Data(16..<32))
         if hasAccount {
             try secrets.setData(Data(repeating: 2, count: 32), for: SecretAccount.identitySigningKey)
             try secrets.setData(Data(repeating: 3, count: 32), for: SecretAccount.identityAgreementKey)

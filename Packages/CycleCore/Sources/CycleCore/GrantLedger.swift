@@ -55,11 +55,12 @@ public enum GrantOp: Hashable, Sendable {
 ///
 /// There is deliberately no alert case. Removing a person or switching a
 /// category off never sends that person a notice (Req 8.16, Property 27). The
-/// only message is a silent push with no content, the same one any other
-/// change produces, so the Viewer's app cannot tell removal from an update.
+/// only effect is a data-changed signal with no content, the same one any
+/// other change produces, so removal looks like an update. The first version
+/// has no push: the Viewer's app picks the change up on its next sync.
 public enum GrantEffect: Hashable, Sendable {
-    /// A silent push with no alert text and no content, telling `viewer`'s
-    /// app to sync now.
+    /// `viewer`'s readable data changed. It carries no alert text and no
+    /// content; the Viewer's app learns what changed by syncing.
     case silentDataChanged(viewer: AccountID)
 }
 

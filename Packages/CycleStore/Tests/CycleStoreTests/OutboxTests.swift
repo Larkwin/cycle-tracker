@@ -239,6 +239,62 @@ final class OutboxTests: XCTestCase {
         XCTAssertFalse(second.needsRetry)
     }
 
+    func testATooLargeCopyDropsTheJobAndTheNextChangeQueuesANewUpload() async throws {
+        let test = try TestStore(self)
+        let grant = try await sharedGrant(test, categories: [.bleedDays])
+        let uploader = ScriptedUploader()
+        let outbox = makeOutbox(test, uploader: uploader)
+        try await test.store.setBleed(today - 1, flow: .light)
+
+        uploader.enqueue(.outcome(.tooLarge))
+        try await outbox.enqueue(grant, reason: .logChanged)
+        let refused = await outbox.flush()
+        XCTAssertEqual(refused.results[grant], .tooLarge)
+        XCTAssertEqual(refused.remaining, 0, "the job is dropped")
+        XCTAssertFalse(refused.needsRetry, "a 413 is not retried with backoff")
+        let digests = try await outbox.uploadedDigests()
+        XCTAssertNil(digests[grant], "a refused copy is not recorded as uploaded")
+
+        // Nothing goes out again until the view changes.
+        let idle = await outbox.flush()
+        XCTAssertEqual(idle, OutboxFlushReport(remaining: 0))
+        XCTAssertEqual(uploader.uploads.count, 1)
+
+        // The next change queues a new upload of the newest state.
+        try await test.store.setBleed(today, flow: .heavy)
+        try await outbox.enqueue(grant, reason: .logChanged)
+        let next = await outbox.flush()
+        XCTAssertEqual(next.results[grant], .uploaded(seq: 2))
+        XCTAssertEqual(next.remaining, 0)
+        XCTAssertEqual(uploader.uploads.map(\.seq), [1, 2])
+        let expectedLatest = try await expected(grant, test, seq: 2)
+        XCTAssertEqual(try open(uploader.uploads[1], test), expectedLatest)
+    }
+
+    func testATooLargeCopyKeepsTheJobWhenAChangeArrivedDuringTheUpload() async throws {
+        let test = try TestStore(self)
+        let grant = try await sharedGrant(test, categories: [.bleedDays])
+        let uploader = ScriptedUploader()
+        let outbox = makeOutbox(test, uploader: uploader)
+        try await outbox.enqueue(grant, reason: .logChanged)
+
+        uploader.enqueue(.outcome(.tooLarge))
+        uploader.hold = true
+        let flushing = Task { await outbox.flush() }
+        try await eventually("the upload to start") { uploader.waiting == 1 }
+        try await test.store.setBleed(today, flow: .medium)
+        try await outbox.enqueue(grant, reason: .logChanged)
+        uploader.release()
+
+        let first = await flushing.value
+        XCTAssertEqual(first.results[grant], .tooLarge)
+        XCTAssertEqual(first.remaining, 1, "the change that arrived during the upload is tried")
+
+        let second = await outbox.flush()
+        XCTAssertEqual(second.results[grant], .uploaded(seq: 2))
+        XCTAssertEqual(second.remaining, 0)
+    }
+
     func testNothingIsUploadedForARemovedOrUnapprovedPerson() async throws {
         let test = try TestStore(self)
         let removed = try await sharedGrant(test)

@@ -117,18 +117,24 @@ final class FakeLogStore: LogStore, @unchecked Sendable {
     }
 }
 
-/// Records uploads. The next `failNext(n)` uploads throw; the rest succeed.
+/// Records uploads. The next `failNext(n)` uploads throw, the next ones after
+/// those answer the outcomes given to `answerNext`, and the rest succeed.
 final class RecordingUploader: SnapshotUploading, @unchecked Sendable {
     struct Offline: Error {}
 
     private let lock = NSLock()
     private var sent: [SealedSnapshot] = []
     private var failuresLeft = 0
+    private var outcomes: [SnapshotUploadOutcome] = []
 
     var uploads: [SealedSnapshot] { lock.withLock { sent } }
 
     func failNext(_ count: Int) {
         lock.withLock { failuresLeft = count }
+    }
+
+    func answerNext(_ answers: SnapshotUploadOutcome...) {
+        lock.withLock { outcomes.append(contentsOf: answers) }
     }
 
     func upload(_ snapshot: SealedSnapshot) async throws -> SnapshotUploadOutcome {
@@ -138,8 +144,8 @@ final class RecordingUploader: SnapshotUploading, @unchecked Sendable {
                 failuresLeft -= 1
                 throw Offline()
             }
+            return outcomes.isEmpty ? .uploaded : outcomes.removeFirst()
         }
-        return .uploaded
     }
 }
 

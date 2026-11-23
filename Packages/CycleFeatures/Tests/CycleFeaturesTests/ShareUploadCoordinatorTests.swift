@@ -160,6 +160,39 @@ final class ShareUploadCoordinatorTests: XCTestCase {
         await h.stop()
     }
 
+    func testATooLargeCopyIsNotRetriedAndTheNextChangeTriesAgain() async throws {
+        let h = try OwnerHarness(self, online: true)
+        h.uploader.answerNext(.tooLarge)
+        h.log.set(sharedLog(grant: h.grant, categories: [.bleedDays], bleeds: [start - 1]))
+        h.run()
+
+        try await eventually("the refused upload") { h.uploader.uploads.count == 1 }
+        await h.coordinator.waitUntilIdle()
+        // The path report can ask for one more, empty pass, so the last report
+        // may not hold the refusal; what was sent and what is left show it.
+        try await Task.sleep(for: .milliseconds(100))
+        await h.coordinator.waitUntilIdle()
+        XCTAssertEqual(h.uploader.uploads.count, 1, "a 413 is not retried")
+        XCTAssertEqual(h.timer.waitingCount, 0, "a 413 is not retried on a timer")
+        XCTAssertEqual(h.coordinator.lastReport?.needsRetry, false)
+        let afterRefusal = try await h.pending()
+        XCTAssertEqual(afterRefusal, 0, "the job is dropped")
+
+        // Coming back to the foreground with the same view sends nothing.
+        await h.coordinator.refresh()
+        await h.coordinator.waitUntilIdle()
+        XCTAssertEqual(h.uploader.uploads.count, 1)
+
+        // The next change to the person's view tries again.
+        h.log.update { $0.days[start] = DayEntry(bleed: Bleed(flow: .heavy)) }
+        try await eventually("the next upload") { h.uploader.uploads.count == 2 }
+        await h.coordinator.waitUntilIdle()
+        XCTAssertEqual(try h.opened(1), try h.expected(seq: 2))
+        let left = try await h.pending()
+        XCTAssertEqual(left, 0)
+        await h.stop()
+    }
+
     func testAPathBecomingSatisfiedCutsABackoffShort() async throws {
         let h = try OwnerHarness(self, online: false)
         h.uploader.failNext(1)

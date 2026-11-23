@@ -8,8 +8,8 @@ import Security
 // signing key during local cleanup, and keeps that key until the Sharing
 // Service confirms `DELETE /account`, because the call is authenticated with
 // it (design.md, "Delete everything"). The secrets other features add (grant
-// keys, passcode hash, invite secrets, session data) need no registration:
-// anything in the store that is not in `keptUntilAccountDeleted` is removed.
+// keys, passcode hash, invite secrets) need no registration: anything in the
+// store that is not in `keptUntilAccountDeleted` is removed.
 
 extension SecretAccount {
     /// The Ed25519 identity signing private key, as its CryptoKit
@@ -34,6 +34,17 @@ extension SecretAccount {
     /// The item name of the grant key for `grantID`: `grant_key.<grant id>`.
     public static func grantKey(_ grantID: GrantID) -> String {
         grantKeyPrefix + grantID.rawValue
+    }
+
+    /// Prefix of the invite items: one per open invite, on the owner's phone
+    /// and on the recipient's phone.
+    public static let invitePrefix = "invite."
+
+    /// The item name of an open invite's secrets: `invite.<invite id>`, with
+    /// the id as `UUID.uuidString`, the form ids take in the database. It holds
+    /// the invite token and the code; `InviteSecrets` reads, writes and deletes it.
+    public static func invite(_ inviteID: UUID) -> String {
+        invitePrefix + inviteID.uuidString
     }
 
     /// The items delete everything keeps after local cleanup when the user has

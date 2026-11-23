@@ -9,7 +9,7 @@ final class SchemaTests: XCTestCase {
     func testMigratesAnEmptyDatabaseToTheDesignSchema() throws {
         let test = try TestStore(self)
         try test.writer.read { db in
-            XCTAssertEqual(try Schema.migrator.appliedMigrations(db), ["v1", "v2", "v3"])
+            XCTAssertEqual(try Schema.migrator.appliedMigrations(db), ["v1", "v2", "v3", "v4"])
             XCTAssertTrue(try Schema.migrator.hasCompletedMigrations(db))
             for table in Schema.tables {
                 XCTAssertTrue(try db.tableExists(table), "missing table \(table)")
@@ -49,7 +49,41 @@ final class SchemaTests: XCTestCase {
         let log = try await GRDBLogStore(database: second.database).snapshot()
         XCTAssertEqual(log.days[day0]?.bleed, Bleed(flow: .light, origin: .user))
         let migrations = try await second.database.writer.read { db in try Schema.migrator.appliedMigrations(db) }
-        XCTAssertEqual(migrations, ["v1", "v2", "v3"])
+        XCTAssertEqual(migrations, ["v1", "v2", "v3", "v4"])
+    }
+
+    /// v4 replaces the v1 `invite_local`, which held the token, a code hash
+    /// and the expiry, with one that holds no secrets and no expiry.
+    func testV4ChangesInviteLocalToIdRoleAndMember() throws {
+        let queue = try DatabaseQueue()
+        try Schema.migrator.migrate(queue, upTo: "v3")
+        try queue.write { db in
+            XCTAssertEqual(try db.columns(in: "invite_local").map(\.name), ["invite_id", "token", "code_hash", "expires_at"])
+            try db.execute(sql: "INSERT INTO invite_local VALUES ('old', x'00', x'00', '2026-11-30')")
+        }
+
+        try Schema.migrator.migrate(queue)
+        try queue.write { db in
+            XCTAssertEqual(try Schema.migrator.appliedMigrations(db), ["v1", "v2", "v3", "v4"])
+            XCTAssertEqual(try db.columns(in: "invite_local").map(\.name), ["invite_id", "role", "member_id"])
+            XCTAssertEqual(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM invite_local"), 0, "old rows are not kept")
+
+            let owner = UUID().uuidString, recipient = UUID().uuidString, member = UUID().uuidString
+            try db.execute(sql: "INSERT INTO invite_local VALUES (?, 'owner', ?)", arguments: [owner, member])
+            try db.execute(sql: "INSERT INTO invite_local VALUES (?, 'recipient', NULL)", arguments: [recipient])
+            // The owner's rows name a member and the recipient's never do; no other role exists.
+            for (id, role, memberID) in [
+                (UUID().uuidString, "owner", nil), (UUID().uuidString, "recipient", member),
+                (UUID().uuidString, "viewer", nil), (owner, "owner", member),
+            ] as [(String, String, String?)] {
+                XCTAssertThrowsError(
+                    try db.execute(sql: "INSERT INTO invite_local VALUES (?, ?, ?)", arguments: [id, role, memberID]),
+                    "\(role) with member \(memberID ?? "none")"
+                )
+            }
+            // STRICT: a blob is not an id.
+            XCTAssertThrowsError(try db.execute(sql: "INSERT INTO invite_local VALUES (x'00', 'recipient', NULL)"))
+        }
     }
 
     /// The CHECK lists in the migration are literal. This fails if CycleCore

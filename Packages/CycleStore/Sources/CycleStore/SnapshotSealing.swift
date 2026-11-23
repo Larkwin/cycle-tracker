@@ -10,19 +10,23 @@ import Foundation
 // snapshot (`SnapshotOpener`, Viewer side). The outbox and `ViewerStore` call
 // these and never `ShareCrypto` directly.
 //
-// Open decision: the owner may later sign snapshots (and wrapped grant keys)
-// with their Ed25519 identity key, and the Viewer verify against an owner key
-// carried in the invite link. If that is chosen, the signature is added in
-// `SnapshotSealer.seal` and checked in `SnapshotOpener.open`, and nothing in
-// the outbox or the Viewer's sync logic changes. A failed check must then
-// throw from `open` like any other blob that does not open, so the Viewer's
-// app sends no sync event for it.
+// Snapshots carry no signatures. The Viewer knows a grant key came from the
+// owner through the grant key check in design.md "Invite flow": before it
+// unwraps or stores the key, the Viewer's phone checks `grantKeyMac`, keyed
+// from the secret both phones share from the invite code and token. After
+// that, ChaChaPoly refuses any blob not sealed with the grant key, and the
+// service never has the key. This holds only while a grant's key never
+// changes after approval, which is true in this design. If grant keys are
+// ever replaced, owner signatures would be added in `SnapshotSealer.seal` and
+// checked in `SnapshotOpener.open`, and a failed check must throw from `open`
+// like any other blob that does not open.
 //
-// Grant ids. `GrantLedger` and `CircleMember` use `GrantID`, a string wrapper,
-// while `ShareCrypto` binds a blob to `grantId: UUID`. This seam requires the
-// `GrantID` raw value to be a UUID string and throws
-// `SnapshotSealingError.grantIDNotUUID` otherwise. The Sharing Service
-// (task 7.1) must issue UUID grant ids, or this seam must change.
+// Grant ids (settled). `GrantLedger` and `CircleMember` use `GrantID`, a
+// string wrapper, while `ShareCrypto` binds a blob to `grantId: UUID`. This
+// seam requires the `GrantID` raw value to be a UUID string and throws
+// `SnapshotSealingError.grantIDNotUUID` otherwise. The owner's phone makes
+// grant ids as random UUIDs (design.md "Bodies, ids and expiry"), so every
+// real grant id passes.
 
 /// Why a snapshot could not be sealed or opened for reasons other than the
 /// Keychain being unreadable. Errors from the `SecretStore` pass through

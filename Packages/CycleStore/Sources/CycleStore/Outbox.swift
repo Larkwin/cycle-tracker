@@ -30,6 +30,10 @@ import GRDB
 //      the next pass uploads again.
 //    - `.staleSeq`: move the counter past the service's `seq` and try once more.
 //    - `.grantGone`, `.notOwner`: drop the job; retrying cannot help.
+//    - `.tooLarge`: drop the job so it is not retried forever, and record no
+//      digest. The next change to that person's view enqueues a new job, which
+//      tries again; a change that arrived during the upload keeps the job for
+//      the next pass in the same way. Neither person is told.
 //    - thrown by the uploader: keep the job. The caller retries with backoff
 //      (`ShareUploadCoordinator`).
 //    - the grant id is not a UUID, or its key is missing: drop the job.
@@ -98,6 +102,9 @@ public struct OutboxFlushReport: Hashable, Sendable {
         case grantGone
         /// The service refused the upload with 403. The job was dropped.
         case notOwner
+        /// The service refused the upload with 413: the blob is over its size
+        /// limit. The job was dropped unless a change arrived meanwhile.
+        case tooLarge
         /// No active Circle member holds the grant now. The job was dropped.
         case notShared
         /// The snapshot could not be sealed. The job was dropped.
@@ -351,6 +358,12 @@ public actor Outbox {
             case .grantGone:
                 try? removeJob(job, onlyIfUnchanged: false)
                 return .grantGone
+            case .tooLarge:
+                // Unlike `.notOwner`, a later change can help: it may shrink
+                // the view. So a change folded in during the upload keeps the
+                // job, and the next pass tries that newer state.
+                try? removeJob(job, onlyIfUnchanged: true)
+                return .tooLarge
             }
         }
         return .retryLater

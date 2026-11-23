@@ -3,7 +3,7 @@ import CryptoKit
 import Foundation
 import XCTest
 
-/// Unit tests for `ShareCrypto` (task 4.4, Req 9.2 and 8.17). The numbered
+/// Unit tests for `ShareCrypto` (tasks 4.4 and 7.4, Req 9.2 and 8.17). The numbered
 /// property tests for sealing (Property 23) live in their own file.
 final class ShareCryptoTests: XCTestCase {
     private let grantId = UUID(uuidString: "6F9619FF-8B86-D011-B42D-00C04FC964FF")!
@@ -259,6 +259,121 @@ final class ShareCryptoTests: XCTestCase {
         let long = try ShareCrypto.sealName(String(repeating: "x", count: 200), keys: keys, inviteId: inviteId)
         XCTAssertEqual(short.count, ShareCrypto.nameBucketSize + ShareCrypto.sealOverheadByteCount)
         XCTAssertEqual(long.count, short.count)
+    }
+
+    // MARK: - Redeem key
+
+    /// Pins `HKDF-SHA256(token, salt: empty, info: inviteRedeem.v1)` and its
+    /// SHA-256 against an independent Python implementation. The service test
+    /// harness derives the same key with Node's `hkdfSync`.
+    func testRedeemKeyAndHashMatchTheReferenceVectors() throws {
+        let key = try ShareCrypto.redeemKey(token: token)
+        XCTAssertEqual(key.count, 32)
+        XCTAssertEqual(hex(key), "becdc797463fd572491b1b5d12c93ae9a28e0615b78d28902a9a13df591025ff")
+        XCTAssertEqual(
+            hex(ShareCrypto.redeemHash(key)),
+            "5ea28075c26380e8d63baf66269a80f433517c08baa343de7c2624f2185cdc88"
+        )
+    }
+
+    func testRedeemKeyIsNotTheTokenAndDependsOnIt() throws {
+        let key = try ShareCrypto.redeemKey(token: token)
+        XCTAssertNotEqual(key, token)
+        XCTAssertNotEqual(try ShareCrypto.redeemKey(token: flipping(token, at: 15)), key)
+        XCTAssertNotEqual(ShareCrypto.redeemHash(key), key)
+    }
+
+    func testRedeemKeyRejectsAShortToken() throws {
+        XCTAssertThrowsError(try ShareCrypto.redeemKey(token: Data(0..<15))) {
+            XCTAssertEqual($0 as? ShareCryptoError, .invalidInviteToken)
+        }
+        XCTAssertThrowsError(try ShareCrypto.redeemKey(token: Data())) {
+            XCTAssertEqual($0 as? ShareCryptoError, .invalidInviteToken)
+        }
+        XCTAssertNoThrow(try ShareCrypto.redeemKey(token: Data(0..<32)), "longer tokens are fine")
+    }
+
+    // MARK: - Grant key MAC
+
+    private let grantKeyMacGrantId = UUID(uuidString: "FFEEDDCC-BBAA-9988-7766-554433221100")!
+    /// Stands in for the 80-byte output of `wrapGrantKey`.
+    private let wrappedKey = Data(64..<144)
+
+    /// Pins `HMAC(HKDF(PBKDF2(code, token), info: grantKeyMAC.v1), inviteId || grantId || wrappedKey)`
+    /// against an independent Python implementation.
+    func testGrantKeyMacMatchesTheReferenceVector() throws {
+        XCTAssertEqual(wrappedKey.count, 80)
+        let keys = try ShareCrypto.deriveInviteKeys(token: token, code: "ABCD-EFGH", iterations: fastIterations)
+        let mac = ShareCrypto.grantKeyMac(keys: keys, inviteId: inviteId, grantId: grantKeyMacGrantId, wrappedKey: wrappedKey)
+        XCTAssertEqual(hex(mac), "3a94ad2eb1eb11923b60ee2ec33122f6e6b20ed30cb1c4783ebbcfb9a5373c32")
+    }
+
+    func testGrantKeyMacUsesItsOwnKey() throws {
+        let keys = try ShareCrypto.deriveInviteKeys(token: token, code: "ABCDEFGH", iterations: fastIterations)
+        let message = withUnsafeBytes(of: inviteId.uuid) { Data($0) }
+            + withUnsafeBytes(of: grantKeyMacGrantId.uuid) { Data($0) }
+            + wrappedKey
+        let mac = ShareCrypto.grantKeyMac(keys: keys, inviteId: inviteId, grantId: grantKeyMacGrantId, wrappedKey: wrappedKey)
+        let underMACKey = Data(HMAC<SHA256>.authenticationCode(for: message, using: keys.macKey))
+        let underNameKey = Data(HMAC<SHA256>.authenticationCode(for: message, using: keys.nameKey))
+        XCTAssertNotEqual(mac, underMACKey)
+        XCTAssertNotEqual(mac, underNameKey)
+        XCTAssertNotEqual(bytes(of: keys.grantKeyMacKey), bytes(of: keys.macKey))
+        XCTAssertNotEqual(bytes(of: keys.grantKeyMacKey), bytes(of: keys.nameKey))
+    }
+
+    func testGrantKeyMacVerifiesWithARealWrappedKey() throws {
+        let keys = try ShareCrypto.deriveInviteKeys(token: token, code: "ABCDEFGH", iterations: fastIterations)
+        let viewer = Curve25519.KeyAgreement.PrivateKey()
+        let wrapped = try ShareCrypto.wrapGrantKey(ShareCrypto.makeGrantKey(), to: viewer.publicKey)
+        let grantId = UUID()
+        let mac = ShareCrypto.grantKeyMac(keys: keys, inviteId: inviteId, grantId: grantId, wrappedKey: wrapped)
+        XCTAssertTrue(ShareCrypto.verifyGrantKeyMac(mac, keys: keys, inviteId: inviteId, grantId: grantId, wrappedKey: wrapped))
+    }
+
+    func testGrantKeyMacFailsForAnyChangedInput() throws {
+        let keys = try ShareCrypto.deriveInviteKeys(token: token, code: "ABCDEFGH", iterations: fastIterations)
+        let grantId = grantKeyMacGrantId
+        let mac = ShareCrypto.grantKeyMac(keys: keys, inviteId: inviteId, grantId: grantId, wrappedKey: wrappedKey)
+        XCTAssertTrue(ShareCrypto.verifyGrantKeyMac(mac, keys: keys, inviteId: inviteId, grantId: grantId, wrappedKey: wrappedKey))
+
+        let otherCodeKeys = try ShareCrypto.deriveInviteKeys(token: token, code: "ABCDEFGJ", iterations: fastIterations)
+        let otherTokenKeys = try ShareCrypto.deriveInviteKeys(token: flipping(token, at: 0), code: "ABCDEFGH", iterations: fastIterations)
+        let otherInvite = UUID(uuidString: "00112233-4455-6677-8899-AABBCCDDEEF0")!
+        let otherGrant = UUID(uuidString: "FFEEDDCC-BBAA-9988-7766-554433221101")!
+
+        let variants: [(String, InviteKeys, UUID, UUID, Data)] = [
+            ("different code", otherCodeKeys, inviteId, grantId, wrappedKey),
+            ("different token", otherTokenKeys, inviteId, grantId, wrappedKey),
+            ("different invite id", keys, otherInvite, grantId, wrappedKey),
+            ("different grant id", keys, inviteId, otherGrant, wrappedKey),
+            ("first wrapped byte changed", keys, inviteId, grantId, flipping(wrappedKey, at: 0)),
+            ("last wrapped byte changed", keys, inviteId, grantId, flipping(wrappedKey, at: 79)),
+            ("wrapped key cut", keys, inviteId, grantId, wrappedKey.dropLast()),
+            ("wrapped key extended", keys, inviteId, grantId, wrappedKey + Data([0])),
+        ]
+        for (name, variantKeys, variantInvite, variantGrant, variantWrapped) in variants {
+            let otherMAC = ShareCrypto.grantKeyMac(
+                keys: variantKeys, inviteId: variantInvite, grantId: variantGrant, wrappedKey: variantWrapped
+            )
+            XCTAssertNotEqual(otherMAC, mac, name)
+            XCTAssertFalse(
+                ShareCrypto.verifyGrantKeyMac(
+                    mac, keys: variantKeys, inviteId: variantInvite, grantId: variantGrant, wrappedKey: variantWrapped
+                ),
+                name
+            )
+        }
+
+        // The ids are not interchangeable.
+        XCTAssertFalse(ShareCrypto.verifyGrantKeyMac(mac, keys: keys, inviteId: grantId, grantId: inviteId, wrappedKey: wrappedKey))
+        // A changed, cut or empty MAC fails.
+        XCTAssertFalse(ShareCrypto.verifyGrantKeyMac(flipping(mac, at: 31), keys: keys, inviteId: inviteId, grantId: grantId, wrappedKey: wrappedKey))
+        XCTAssertFalse(ShareCrypto.verifyGrantKeyMac(mac.dropLast(), keys: keys, inviteId: inviteId, grantId: grantId, wrappedKey: wrappedKey))
+        XCTAssertFalse(ShareCrypto.verifyGrantKeyMac(Data(), keys: keys, inviteId: inviteId, grantId: grantId, wrappedKey: wrappedKey))
+        // bindMac does not pass as grantKeyMac.
+        let bindMac = ShareCrypto.inviteMAC(keys: keys, viewerPub: viewerPub, inviteId: inviteId)
+        XCTAssertFalse(ShareCrypto.verifyGrantKeyMac(bindMac, keys: keys, inviteId: inviteId, grantId: grantId, wrappedKey: wrappedKey))
     }
 
     // MARK: - Check code

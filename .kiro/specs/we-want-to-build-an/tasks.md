@@ -224,7 +224,7 @@ Scope follows the design's first version:
     - The base URL comes from an Info.plist key that each build configuration sets through an xcconfig: Debug points at `SharingDev`, Release at `SharingProd`. Tests use a `URLProtocol` stub, so they need no network
     - Tests, with the stub, for lower-case ids in paths and bodies, the signed string, a retry of the same call after a timeout, each generic invite error outcome above, an approve held while `DELETE /grants` is unconfirmed and sent once it answers `204`, the same after a relaunch with `DELETE /grants` still unconfirmed, a `409 staleSeq` whose `current` equals the `seq` sent reading as stored, and a second upload to the same grant waiting until the first has answered or timed out
     - _Requirements: 8.4, 8.9, 8.11, 8.17, 8.18, 9.7, 12.2_
-  - [ ] 7.4 Add the redeem key and the grant key MAC to `ShareCrypto`
+  - [x] 7.4 Add the redeem key and the grant key MAC to `ShareCrypto`
     - `deriveInviteKeys` derives a third key, `grantKeyMacKey`, with the HKDF info `CycleCore.ShareCrypto.grantKeyMAC.v1`
     - Add `redeemKey(token:)`, `redeemHash(_:)`, `grantKeyMac(keys:inviteId:grantId:wrappedKey:)` and `verifyGrantKeyMac`, which compares in constant time, exactly as design.md "ShareCrypto" specifies (empty HKDF salt, 16-byte ids, the 80-byte wrapped key)
     - Update `InviteKeys` and its doc comment
@@ -236,12 +236,12 @@ Scope follows the design's first version:
     - Once the check has run, pass or fail, the recipient's phone deletes the invite's Keychain item and `invite_local` row through the invite secret rules from task 7.7. After a passing check, that happens only once the grant key is stored
     - Pure enough to unit-test without a network, with unit tests for a passing and a failing check, each ending with the invite secrets deleted. `SyncClient` (task 7.3) calls it
     - _Requirements: 8.17, 8.18, 9.2_
-  - [ ] 7.6 Handle copies over the size limit and remove outdated sharing comments
+  - [x] 7.6 Handle copies over the size limit and remove outdated sharing comments
     - Add `SnapshotUploadOutcome.tooLarge`. The outbox drops the job, as it does for `notOwner`, so it does not retry forever, and the next change to that person's view tries again. Nobody is told
     - Tests that the outbox drops a `tooLarge` job and that the next change to that person's view queues a new upload
     - Update the comments that no longer match design.md: `SharingTransport.swift` (no sessions, the service language is settled, the owner's phone makes grant ids), `SnapshotSealing.swift` (point the open-decision comment at the grant key check in design.md "Invite flow", and mark the grant-id note as settled), `GrantLedger.swift` (no "silent push") and `SecretInventory.swift` (no "session data")
     - _Requirements: 8.16, 12.2_
-  - [ ] 7.7 Store invite secrets as design.md "Invite secrets" describes
+  - [x] 7.7 Store invite secrets as design.md "Invite secrets" describes
     - A new migration (never edit a shipped one) that changes `invite_local` to `invite_id`, `role` and `member_id`, with no secrets and no expiry
     - A Keychain item `invite.<invite id>` in `SecretInventory` that holds the token and the code. The code can be dropped while the token stays, so the recipient can enter a code again. Delete everything removes these items too
     - The owner's phone deletes the item and the `invite_local` row once approve answers `204`, including the `204` for an exact repeat, after a decline, or when a call on the invite gets the generic invite error. A reject that gets the generic invite error is the exception: the item and the row stay, and the next poll of `GET /invites/{id}` decides

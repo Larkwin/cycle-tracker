@@ -3,24 +3,31 @@ import Foundation
 
 // The network side of sharing that the outbox and the Viewer's store need
 // (task 6.8; design.md, "Sharing Service API" and "Revocation and offline
-// Viewers"). `SyncClient` (task 7.3) implements both protocols. Nothing here
-// fixes the service language or the wire format: the protocols describe what
-// each call means, and 7.3 maps them onto the endpoints.
+// Viewers"). `SyncClient` (task 7.3) implements both protocols against the
+// Sharing Service in `Services/sharing` (TypeScript on AWS Lambda). The wire
+// format is in design.md "Sharing Service API". The protocols here describe
+// what each call means, and 7.3 maps them onto the endpoints. Every request is
+// signed with the identity key; there are no sessions and no push.
 //
 // What 7.3 must implement:
 //
 // - `SnapshotUploading.upload(_:)` is `PUT /grants/{id}/snapshot`, sent by the
 //   grant's owner with the sealed blob and its `seq`. Return:
-//   - `.uploaded` when the service stored the snapshot;
-//   - `.staleSeq(current:)` when the service refused the `seq` because it
-//     holds one at least as high (pass the `seq` it holds; the outbox moves its
-//     counter past it and seals again);
-//   - `.notOwner` for 403 (this account is not the grant's owner, Req 8.11);
-//   - `.grantGone` when the grant no longer exists, was revoked, or the owner
-//     stopped all sharing or is being deleted.
-//   Throw for everything else: no network, a timeout, a 5xx, a lost response,
-//   no session yet. The outbox keeps the job and retries with backoff, so a
-//   thrown error must never mean "dropped".
+//   - `.uploaded` for `204` (stored);
+//   - `.staleSeq(current:)` for `409 staleSeq`, when the service refused the
+//     `seq` because it holds one at least as high (pass the `seq` it holds;
+//     the outbox moves its counter past it and seals again). A `current` equal
+//     to the `seq` sent reads as `.uploaded`, because only this phone writes
+//     the grant's copies (design.md "Repeated writes");
+//   - `.notOwner` for `403 notOwner` (this account is not the grant's owner,
+//     Req 8.11);
+//   - `.grantGone` for `410 grantGone`: the grant no longer exists, was
+//     revoked, or the owner stopped all sharing or is being deleted;
+//   - `.tooLarge` for `413 tooLarge`: the blob is over the service's size
+//     limit (design.md "Size limit").
+//   Throw for everything else: no network, a timeout, a `429`, a `5xx`, a lost
+//   response, `401 clockSkew`. The outbox keeps the job and retries with
+//   backoff, so a thrown error must never mean "dropped".
 //
 // - `SnapshotFetching.fetchSnapshot(grant:ifNoneMatch:)` is
 //   `GET /grants/{id}/snapshot`, sent by the grant's Viewer. Return:
@@ -40,10 +47,11 @@ import Foundation
 //   `.active`: the outbox uploads only for active members and drops a job whose
 //   key is missing. On the Viewer's side, `ViewerStore.addConnection` stores it.
 //
-// - Grant ids must be UUID strings (`UUID(uuidString:)` accepts them), because
-//   the sealed blob's associated data is the grant id's 16 bytes
-//   (`ShareCrypto.seal(_:grantKey:grantId:)`). The Sharing Service (task 7.1)
-//   must issue UUID grant ids, or the seam in SnapshotSealing.swift must change.
+// - Grant ids are UUIDs that the owner's phone makes and sends with approve
+//   (design.md "Bodies, ids and expiry"), lower case on the wire. The sealed
+//   blob's associated data is the grant id's 16 bytes
+//   (`ShareCrypto.seal(_:grantKey:grantId:)`), and `UUID(uuidString:)` accepts
+//   either case, so the seam in SnapshotSealing.swift holds.
 //
 // - Any other path that uploads a snapshot, such as the first snapshot sent
 //   with `approve`, must seal it with `SnapshotSealer` and take its `seq` from
@@ -80,6 +88,9 @@ public enum SnapshotUploadOutcome: Hashable, Sendable {
     /// The grant is gone: revoked, removed, ended by "stop all sharing", or its
     /// owner is being deleted. Not retried.
     case grantGone
+    /// 413: the blob is over the service's size limit. Not retried; the next
+    /// change to that person's view tries again. Neither person is told.
+    case tooLarge
 }
 
 /// Uploads sealed snapshots for the owner. `SyncClient` (task 7.3) implements it.
