@@ -3,12 +3,24 @@ import { fileURLToPath } from 'node:url';
 import { App } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { SharingStack, type SharingStackProps } from '../infra/sharing-stack';
+import { SharingStack, TABLE_ACTIONS, type SharingStackProps } from '../infra/sharing-stack';
 import { INDEXES } from '../src/schema';
 
 // CDK assertions on both stacks (build plan, "The stack" and "Operations").
 // Synthesizing bundles the Lambda with esbuild, so this also checks the
 // handler builds.
+
+/**
+ * `cdk.json`'s `context`: the feature flags `cdk synth`, `cdk diff` and
+ * `cdk deploy` build the app with. `new App()` alone doesn't read `cdk.json`,
+ * so the tests pass it in, read from the file at run time, and check the
+ * templates the deploy synthesizes.
+ */
+const CDK_CONTEXT = (
+  JSON.parse(readFileSync(fileURLToPath(new URL('../cdk.json', import.meta.url)), 'utf8')) as {
+    readonly context: Readonly<Record<string, unknown>>;
+  }
+).context;
 
 const STACKS: readonly { readonly id: string; readonly stage: SharingStackProps['stage'] }[] = [
   { id: 'SharingDev', stage: 'dev' },
@@ -100,11 +112,29 @@ function dynamoGrantsIn(template: Template): string[] {
 }
 
 describe.each(STACKS)('$id', ({ id, stage }) => {
+  let stack: SharingStack;
   let template: Template;
 
   beforeAll(() => {
-    template = Template.fromStack(new SharingStack(new App(), id, { stage }));
+    stack = new SharingStack(new App({ context: { ...CDK_CONTEXT } }), id, { stage });
+    template = Template.fromStack(stack);
   }, 120_000);
+
+  it("is built with every feature flag in cdk.json, and the flags reach the template", () => {
+    const flags = Object.keys(CDK_CONTEXT);
+    expect(flags.length).toBeGreaterThan(0);
+    expect(Object.fromEntries(flags.map((flag) => [flag, stack.node.tryGetContext(flag)]))).toEqual(CDK_CONTEXT);
+    // One flag's effect on the template: `@aws-cdk/aws-iam:minimizePolicies`
+    // sorts each statement's actions. TABLE_ACTIONS isn't sorted, so without
+    // the flag the table's statement keeps that order and this fails.
+    expect(CDK_CONTEXT['@aws-cdk/aws-iam:minimizePolicies']).toBe(true);
+    expect([...TABLE_ACTIONS]).not.toEqual([...TABLE_ACTIONS].sort());
+    const statements = Object.values(template.findResources('AWS::IAM::Policy')).flatMap(
+      (policy) => policy.Properties.PolicyDocument.Statement as Statement[],
+    );
+    const tableStatement = statements.find((statement) => [statement.Action].flat().length === TABLE_ACTIONS.length);
+    expect(tableStatement?.Action).toEqual([...TABLE_ACTIONS].sort());
+  });
 
   it('has one on-demand table with PK and SK, two keys-only indexes, TTL on ttl and no point-in-time recovery', () => {
     template.resourceCountIs('AWS::DynamoDB::Table', 1);

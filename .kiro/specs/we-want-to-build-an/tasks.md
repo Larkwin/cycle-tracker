@@ -187,7 +187,7 @@ Scope follows the design's first version:
     - _Requirements: 9.7, 9.8, 9.10_
 
 - [ ] 7. Sharing Service and client sync
-  - [-] 7.1 Implement the Sharing Service
+  - [x] 7.1 Implement the Sharing Service
     - TypeScript in `Services/sharing/` on Lambda (Node.js 24, arm64) behind an API Gateway HTTP API, with one DynamoDB table and the infrastructure in CDK as two stacks, `SharingDev` and `SharingProd`, in `us-east-1`. Exact versions in `package.json` with a lockfile, and Node 24 in `.nvmrc`
     - Every call and answer in design.md "Sharing Service API", with JSON bodies using the field names listed in "Bodies, ids and expiry", and the fixed error list in "Errors"
     - Request signing as design.md "Request signing" describes: `X-Key`, `X-Time` and `X-Sig`, the body hash in the signed string as lower-case hex, and `clockSkew` for a time more than 5 minutes off. The signature is checked against the path exactly as received, before any id in it is lower-cased
