@@ -174,7 +174,7 @@ The service is done on dev by 24 November. The Circle and Viewer screens run to 
 | 22 | Circle, Add a person, Preview, Invite and the approval card (task 8.8) | Claude | 21 | 8 to 12 | 2026-11-30 | Not started |
 | 23 | Viewer-only mode and "Shared with me" (task 8.9) | Claude | 21 | 6 to 10 | 2026-12-01 | Not started |
 | 24 | Two-account integration test against dev | Claude | 18, 21 | 3 to 5 | 2026-12-01 | Not started |
-| 25 | Deploy `SharingProd` and point Release builds at it | Claude | 24 | 0.5 to 1 | 2026-12-01 | Not started |
+| 25 | Deploy `SharingProd` and point Release builds at it | Claude | 24 | 0.5 to 1 | 2026-12-01 | `SharingProd` first deployed by Ian (Kiro, 22 November), ahead of plan, to close task 7.1, and its smoke test passed. Still to do: point Release builds at it, deploy it again if steps 19 to 24 changed the service, and run the smoke test against it again. |
 | 26 | Two-phone test and demo rehearsal (task 10.2) | Diya and Ian | 22, 23, 25 | 1 to 2 | 2026-12-02 | Not started |
 | 27 | Upload the sharing build to TestFlight and update the test notes | Diya | 26 | 0.5 to 1 | 2026-12-02 | Not started |
 | 28 | Record the demo video (under 3 minutes, on a device) | Diya and Ian | 26 | 2 to 3 | 2026-12-02 | Not started |
