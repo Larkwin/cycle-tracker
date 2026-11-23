@@ -11,8 +11,11 @@ import UIKit
 // (task 6.8; design.md, "Revocation and offline Viewers": "a background
 // refresh task", and "SyncClient and Outbox"; Req 8.9, 12.2).
 //
-// What the app root (task 10.1) must wire
-// =======================================
+// How the app wires it (task 10.1)
+// ================================
+//
+// `CycleTrackerApp` registers the task, and `SharingSession` (made by
+// `AppComposition` for each open session) follows the recipe below.
 //
 // At launch, in `App.init()`, before the app finishes launching:
 //

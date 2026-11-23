@@ -11,13 +11,13 @@ struct ContentView: View {
     @State private var composition: AppComposition
     private let startTab: AppTab
 
-    init() {
+    init(backgroundSync: BackgroundShareSync) {
         #if DEBUG
         _composition = State(initialValue: AppComposition(
-            environment: .live(prepareStore: DebugLaunchOptions.prepareStore)))
+            environment: .live(prepareStore: DebugLaunchOptions.prepareStore, backgroundSync: backgroundSync)))
         startTab = DebugLaunchOptions.startTab ?? .today
         #else
-        _composition = State(initialValue: AppComposition(environment: .live()))
+        _composition = State(initialValue: AppComposition(environment: .live(backgroundSync: backgroundSync)))
         startTab = .today
         #endif
     }

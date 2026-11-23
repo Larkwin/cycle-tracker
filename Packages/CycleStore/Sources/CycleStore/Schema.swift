@@ -33,6 +33,7 @@ enum Schema {
         migrator.registerMigration("v3", migrate: v3)
         migrator.registerMigration("v4", migrate: v4)
         migrator.registerMigration("v5", migrate: v5)
+        migrator.registerMigration("v6", migrate: v6)
         return migrator
     }
 
@@ -267,5 +268,18 @@ enum Schema {
     /// value of existing rows, means none is pending.
     private static func v5(_ db: Database) throws {
         try db.execute(sql: "ALTER TABLE settings ADD COLUMN stop_all_pending_since TEXT")
+    }
+
+    /// `invite_local.redeem_accepted`: 1 once the recipient's redeem answered
+    /// `204`, back to 0 when a poll drops the entered code (InviteSecrets.swift).
+    /// At app open, only an invite whose redeem was accepted is polled; one
+    /// whose redeem never reached the service is sent again instead, so a
+    /// correct code is not dropped. Only a recipient's row can be 1. Existing
+    /// rows get 0.
+    private static func v6(_ db: Database) throws {
+        try db.execute(sql: """
+            ALTER TABLE invite_local ADD COLUMN redeem_accepted INTEGER NOT NULL DEFAULT 0
+                CHECK (redeem_accepted IN (0, 1) AND (redeem_accepted = 0 OR role = 'recipient'))
+            """)
     }
 }

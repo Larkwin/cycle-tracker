@@ -1,12 +1,17 @@
+import CycleFeatures
 import CycleTheme
 import SwiftUI
 
 @main
 struct CycleTrackerApp: App {
-    // 10.1 sharing: make `BackgroundShareSync(availability:
-    // SystemProtectedDataAvailability())` here and call `register()` in an
-    // `init()`, before launch ends, then hand it to the composition so the
-    // session can set its `uploads` and `viewer` (BackgroundShareSync.swift).
+    /// The sharing sync background task (BackgroundShareSync.swift). It is
+    /// registered here, before launch ends, as `BGTaskScheduler` requires; each
+    /// session the composition opens sets its participants.
+    private let backgroundSync = BackgroundShareSync(availability: SystemProtectedDataAvailability())
+
+    init() {
+        backgroundSync.register()
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -14,7 +19,7 @@ struct CycleTrackerApp: App {
             // delete progress screen; the tabs apply the stored theme over it
             // (TrackerRootView). Light and dark follow the device (Req 11.6),
             // so no colour scheme is set.
-            ContentView()
+            ContentView(backgroundSync: backgroundSync)
                 .cycleTheme(.default)
         }
     }

@@ -153,6 +153,7 @@ public enum Copy: String, CaseIterable, Sendable {
     case viewerInviteUnusable, viewerInviteUnusableBody
     case viewerEnterCodeTitle, viewerEnterCodeBody, viewerNameTitle, viewerNameHelp
     case viewerCheckCodeTitle, viewerCheckCodeBody, viewerWaiting
+    case viewerRemoveInvite, viewerInviteNotInThisBuild, viewerNotInThisBuild
 
     // MARK: Lock (Req 9.4, 9.5). Neutral: nothing here says what the app is for.
     case lockTitle, lockWrongPasscode, lockWrongPasscodeWait, lockTryAgainIn, lockTryAgainNow
@@ -578,6 +579,15 @@ public enum Copy: String, CaseIterable, Sendable {
         case .viewerCheckCodeTitle: (.viewer, "Your check code")
         case .viewerCheckCodeBody: (.viewer, "They’ll see the same code on their screen. If the codes match, they can approve you.")
         case .viewerWaiting: (.viewer, "Waiting for them to approve you")
+        // Added in task 10.1 for an opened invite link before the recipient's
+        // screens exist. "Remove this invite" is the design's wording (Invite
+        // flow), and task 8.9 keeps it. TEMPORARY: the two "not in this build"
+        // lines go with their placeholders when task 8.9 builds the recipient's
+        // screens and "Shared with me".
+        case .viewerRemoveInvite: (.viewer, "Remove this invite")
+        case .viewerInviteNotInThisBuild:
+            (.viewer, "Accepting invites isn’t available in this build yet. You can remove this invite, then tap the link again once the app is updated.")
+        case .viewerNotInThisBuild: (.viewer, "Shared with me isn’t available in this build yet.")
 
         // Lock screen and passcode flows (Req 9.4, 9.5). Shown before anything is
         // unlocked, so no entry names the app's purpose, the user or their data.

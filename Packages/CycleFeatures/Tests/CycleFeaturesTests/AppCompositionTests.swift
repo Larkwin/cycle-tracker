@@ -408,7 +408,7 @@ final class SharedLogRunTests: XCTestCase {
 /// One simulated install, kept across launches: a folder for the database and
 /// the delete intent, an in-memory Keychain and install marker.
 @MainActor
-private final class Device {
+final class Device {
     let folder: URL
     let secrets = SwitchableSecretStore()
     let marker = InMemoryInstallMarker()
@@ -417,6 +417,8 @@ private final class Device {
     let clock: TestClock
     /// How many times a composition opened the store.
     private(set) var opens = 0
+    /// How many `LogStore`s a composition made. Viewer-only mode makes none.
+    private(set) var storesMade = 0
     /// Every lock a composition made, in order.
     private(set) var locks: [AppLock] = []
 
@@ -442,7 +444,8 @@ private final class Device {
     /// The Sharing Service host the test builds use.
     static let serviceHost = "sharing.example"
 
-    func makeComposition(serviceHost: String? = Device.serviceHost) -> AppComposition {
+    func makeComposition(serviceHost: String? = Device.serviceHost,
+                         sharing: SharingEnvironment? = nil) -> AppComposition {
         AppComposition(environment: AppEnvironment(
             makeDeleteExecutor: { [unowned self] in
                 DeleteExecutor(databaseURL: databaseURL, intent: DeleteIntentFile(url: intentURL),
@@ -457,11 +460,17 @@ private final class Device {
                 locks.append(lock)
                 return lock
             },
+            makeStore: { [unowned self] database in
+                storesMade += 1
+                return GRDBLogStore(database: database)
+            },
             makeNotificationCenter: { [unowned self] in center },
             clock: clock.dayClock,
             notificationCenter: notifications,
             exportWriter: TemporaryExportFileWriter(directory: folder.appendingPathComponent("Export")),
-            serviceHost: serviceHost
+            // With sharing, links are read for its host.
+            serviceHost: sharing?.host ?? serviceHost,
+            sharing: sharing
         ))
     }
 
@@ -490,7 +499,7 @@ private final class Device {
 
 /// An in-memory Keychain that can act as if the phone were locked: every call
 /// throws, as the data protection keychain does for `WhenUnlocked` items.
-private final class SwitchableSecretStore: ListableSecretStore, @unchecked Sendable {
+final class SwitchableSecretStore: ListableSecretStore, @unchecked Sendable {
     struct Unavailable: Error {}
 
     private let base = InMemorySecretStore()

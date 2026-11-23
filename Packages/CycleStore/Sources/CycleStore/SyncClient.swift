@@ -178,6 +178,9 @@ public enum RecipientInviteStatus: Hashable, Sendable {
     /// "Couldn't connect yet": the generic invite error after an accepted
     /// redeem. The token stays and the entered code is dropped.
     case couldNotConnectYet
+    /// No redeem has been accepted, and there is no code and display name to
+    /// send one with: the recipient is at code entry. Nothing was sent.
+    case awaitingCode
 }
 
 /// What a poll of `GET /invites/{id}` found, by this phone's role.
@@ -188,6 +191,7 @@ public enum InvitePollResult: Hashable, Sendable {
     /// True when the waiting screen has nothing more to wait for.
     public var isFinal: Bool {
         switch self {
+        // `.awaitingCode` is final: nothing changes until the code is entered.
         case .owner(.waitingForRedeem), .owner(.rejectedBind), .recipient(.waitingForApproval): false
         default: true
         }
@@ -217,8 +221,7 @@ public actor SyncClient: SnapshotUploading, SnapshotFetching, AccountDeleting {
     /// How often a waiting screen polls `GET /invites/{id}`.
     public static let invitePollInterval: Duration = .seconds(5)
 
-    private let baseURL: URL
-    private let session: URLSession
+    private let http: SignedHTTP
     private let database: AppDatabase
     private let secrets: any SecretStore
     private let invites: InviteSecrets
@@ -263,8 +266,7 @@ public actor SyncClient: SnapshotUploading, SnapshotFetching, AccountDeleting {
                 retryAttempts: Int = 4,
                 inviteIterations: UInt32 = ShareCrypto.defaultInviteIterations) {
         precondition(retryAttempts >= 1, "at least one attempt")
-        self.baseURL = baseURL
-        self.session = session
+        self.http = SignedHTTP(baseURL: baseURL, session: session, clock: clock)
         self.database = database
         self.secrets = secrets
         self.invites = InviteSecrets(database: database, secrets: secrets)
@@ -557,9 +559,13 @@ public actor SyncClient: SnapshotUploading, SnapshotFetching, AccountDeleting {
 
     /// Redeems an invite whose link was opened and whose code was entered
     /// (`InviteSecrets.addRecipientInvite` and `setCode`). Sends `redeemKey`,
-    /// never the token.
+    /// never the token. `displayName` is stored with the code first, so the
+    /// redeem can be sent again at app open, and a `204` is recorded with
+    /// `InviteSecrets.markRedeemAccepted`.
     public func redeem(_ inviteID: UUID, displayName: String) async throws -> RedeemOutcome {
         let identity = try await ensureAccount()
+        _ = try requireInvite(inviteID, role: .recipient)
+        try invites.setDisplayName(displayName, for: inviteID)
         let secret = try requireSecret(inviteID, role: .recipient)
         let keys = try await keys(for: inviteID, secret: secret)
         let agreementPub = identity.agreementKey.publicKey.rawRepresentation
@@ -578,7 +584,29 @@ public actor SyncClient: SnapshotUploading, SnapshotFetching, AccountDeleting {
             return .unusable
         }
         guard response.status == 204 else { throw Self.unexpected(response) }
+        try invites.markRedeemAccepted(inviteID)
         return .accepted(checkCode: ShareCrypto.checkCode(viewerPub: agreementPub, inviteId: inviteID))
+    }
+
+    /// The recipient's side of a poll, as the app opens and on a waiting
+    /// screen (docs/end-of-cycle-checks.md, "The poll at app open can drop a
+    /// correct code"):
+    /// - a redeem was accepted: poll `GET /invites/{id}`;
+    /// - none was, and a code and display name are stored: the redeem never
+    ///   reached the service (sent offline, or timed out), so send it again.
+    ///   Polling instead would get the generic invite error and drop a code
+    ///   that may be right. An accepted redeem is then polled at once;
+    /// - none was, and there is no code: `.awaitingCode`, with nothing sent.
+    public func resumeRecipientInvite(_ inviteID: UUID) async throws -> RecipientInviteStatus {
+        let invite = try requireInvite(inviteID, role: .recipient)
+        if invite.redeemAccepted { return try await pollRecipientInvite(inviteID) }
+        guard let secret = try invites.secret(for: inviteID), secret.code != nil, let name = secret.displayName else {
+            return .awaitingCode
+        }
+        switch try await redeem(inviteID, displayName: name) {
+        case .accepted: return try await pollRecipientInvite(inviteID)
+        case .unusable: return .unusable
+        }
     }
 
     /// The recipient's poll of `GET /invites/{id}`. An active invite goes to
@@ -619,17 +647,19 @@ public actor SyncClient: SnapshotUploading, SnapshotFetching, AccountDeleting {
 
     // MARK: Invites: polling
 
-    /// Polls the open invite `inviteID` in this phone's role.
+    /// Polls the open invite `inviteID` in this phone's role. On the
+    /// recipient's phone that is `resumeRecipientInvite(_:)`.
     public func pollInvite(_ inviteID: UUID) async throws -> InvitePollResult {
         guard let invite = try invites.invite(inviteID) else { throw SyncClientError.inviteNotOpen(inviteID) }
         switch invite.role {
         case .owner: return .owner(try await pollOwnerInvite(inviteID))
-        case .recipient: return .recipient(try await pollRecipientInvite(inviteID))
+        case .recipient: return .recipient(try await resumeRecipientInvite(inviteID))
         }
     }
 
-    /// Polls every open invite once, as the app does when it opens. A failure
-    /// for one invite does not stop the others.
+    /// Polls every open invite once, as the app does when it opens, after any
+    /// pending stop all sharing. A failure for one invite does not stop the
+    /// others.
     public func pollOpenInvites() async throws -> [(id: UUID, result: Result<InvitePollResult, any Error>)] {
         var results: [(id: UUID, result: Result<InvitePollResult, any Error>)] = []
         for invite in try invites.openInvites() {
@@ -760,17 +790,7 @@ public actor SyncClient: SnapshotUploading, SnapshotFetching, AccountDeleting {
 
     // MARK: Private: HTTP
 
-    private struct Response: Sendable {
-        let status: Int
-        /// Header names in lower case.
-        let headers: [String: String]
-        let body: Data
-
-        var error: ErrorBody? { try? JSONDecoder().decode(ErrorBody.self, from: body) }
-        var errorCode: String? { error?.error }
-        var current: UInt64? { error?.current }
-        var isInviteUnavailable: Bool { status == 404 && errorCode == "inviteUnavailable" }
-    }
+    private typealias Response = SignedHTTP.Response
 
     private func requireIdentity() throws -> SharingIdentity {
         guard let identity = try SharingIdentity.load(from: secrets) else { throw SyncClientError.noAccount }
@@ -787,39 +807,7 @@ public actor SyncClient: SnapshotUploading, SnapshotFetching, AccountDeleting {
     /// for `400`. Returns every other answer.
     private func send(_ method: String, _ path: String, body: Data?, signer: RequestSigner,
                       headers: [String: String] = [:]) async throws -> Response {
-        guard let url = URL(string: baseURL.absoluteString.trimmingSuffix("/") + path) else {
-            throw SyncClientError.badRequest
-        }
-        var request = URLRequest(url: url)
-        request.httpMethod = method
-        let time = Int64(clock().timeIntervalSince1970.rounded(.down))
-        for (name, value) in try signer.headers(method: method, path: path, time: time, body: body ?? Data()) {
-            request.setValue(value, forHTTPHeaderField: name)
-        }
-        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-        if let body {
-            request.httpBody = body
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        }
-
-        let data: Data
-        let urlResponse: URLResponse
-        do {
-            (data, urlResponse) = try await session.data(for: request)
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch let error as URLError where error.code == .cancelled && Task.isCancelled {
-            throw CancellationError()
-        } catch {
-            throw SyncClientError.retryable(status: nil)
-        }
-        guard let http = urlResponse as? HTTPURLResponse else { throw SyncClientError.retryable(status: nil) }
-        var lowered: [String: String] = [:]
-        for (name, value) in http.allHeaderFields {
-            if let name = name.base as? String, let value = value as? String { lowered[name.lowercased()] = value }
-        }
-        let response = Response(status: http.statusCode, headers: lowered, body: data)
-
+        let response = try await http.send(method, path, body: body, signer: signer, headers: headers)
         if response.status == 401 {
             if response.errorCode == "clockSkew" {
                 setClockLooksWrong(true)
@@ -829,11 +817,8 @@ public actor SyncClient: SnapshotUploading, SnapshotFetching, AccountDeleting {
             throw SyncClientError.unauthorized
         }
         setClockLooksWrong(false)
-        switch response.status {
-        case 429, 500...599: throw SyncClientError.retryable(status: response.status)
-        case 400: throw SyncClientError.badRequest
-        default: return response
-        }
+        if response.status == 400 { throw SyncClientError.badRequest }
+        return response
     }
 
     /// `send`, then the same call again after a retryable failure, with
@@ -886,7 +871,6 @@ public actor SyncClient: SnapshotUploading, SnapshotFetching, AccountDeleting {
     }
     private struct SnapshotBody: Encodable { let seq: UInt64; let blob: String }
 
-    private struct ErrorBody: Decodable { let error: String; let current: UInt64? }
     private struct SnapshotResponse: Decodable { let blob: String }
     private struct InviteResponse: Decodable {
         let state: String
@@ -896,6 +880,104 @@ public actor SyncClient: SnapshotUploading, SnapshotFetching, AccountDeleting {
         let grantId: String?
         let wrappedKey: String?
         let grantKeyMac: String?
+    }
+}
+
+// MARK: - Account delete without the database
+
+/// The server step of delete everything: `DELETE /account`, signed with the
+/// identity signing key alone.
+///
+/// It needs no database, so the app can give it to the `DeleteExecutor`,
+/// which is made before the database opens and runs on after the database is
+/// gone. `SyncClient.deleteAccount()` is this call too. The service answers
+/// `204` once the purge is complete, also for an account it no longer holds.
+public struct SharingAccountDeleter: AccountDeleting {
+    private let http: SignedHTTP
+    private let secrets: any SecretStore
+
+    public init(baseURL: URL, session: URLSession, secrets: any SecretStore,
+                clock: @escaping @Sendable () -> Date = { Date() }) {
+        http = SignedHTTP(baseURL: baseURL, session: session, clock: clock)
+        self.secrets = secrets
+    }
+
+    /// Without a signing key there is nothing to delete, and nothing is sent.
+    /// Throws `.retryable` and `.clockSkew` for what a retry can fix.
+    public func deleteAccount() async throws -> AccountDeletionOutcome {
+        guard let key = try SharingIdentity.loadSigningKey(from: secrets) else { return .alreadyGone }
+        let response = try await http.send("DELETE", "/account", body: nil, signer: RequestSigner(key: key))
+        switch response.status {
+        case 204: return .deleted
+        case 401: throw response.errorCode == "clockSkew" ? SyncClientError.clockSkew : .unauthorized
+        case 400: throw SyncClientError.badRequest
+        default: throw SyncClientError.unexpectedResponse(status: response.status)
+        }
+    }
+}
+
+// MARK: - One signed request
+
+/// Sends one request signed as design.md "Request signing" describes, and
+/// reads the answer. Shared by `SyncClient` and `SharingAccountDeleter`.
+struct SignedHTTP: Sendable {
+    struct Response: Sendable {
+        let status: Int
+        /// Header names in lower case.
+        let headers: [String: String]
+        let body: Data
+
+        var error: ErrorBody? { try? JSONDecoder().decode(ErrorBody.self, from: body) }
+        var errorCode: String? { error?.error }
+        var current: UInt64? { error?.current }
+        var isInviteUnavailable: Bool { status == 404 && errorCode == "inviteUnavailable" }
+    }
+
+    struct ErrorBody: Decodable { let error: String; let current: UInt64? }
+
+    let baseURL: URL
+    let session: URLSession
+    let clock: @Sendable () -> Date
+
+    /// Throws `.retryable` for no response, `429` and `5xx`, and returns every
+    /// other answer, `401` and `400` included.
+    func send(_ method: String, _ path: String, body: Data?, signer: RequestSigner,
+              headers: [String: String] = [:]) async throws -> Response {
+        guard let url = URL(string: baseURL.absoluteString.trimmingSuffix("/") + path) else {
+            throw SyncClientError.badRequest
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        let time = Int64(clock().timeIntervalSince1970.rounded(.down))
+        for (name, value) in try signer.headers(method: method, path: path, time: time, body: body ?? Data()) {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+        if let body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+
+        let data: Data
+        let urlResponse: URLResponse
+        do {
+            (data, urlResponse) = try await session.data(for: request)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError where error.code == .cancelled && Task.isCancelled {
+            throw CancellationError()
+        } catch {
+            throw SyncClientError.retryable(status: nil)
+        }
+        guard let http = urlResponse as? HTTPURLResponse else { throw SyncClientError.retryable(status: nil) }
+        var lowered: [String: String] = [:]
+        for (name, value) in http.allHeaderFields {
+            if let name = name.base as? String, let value = value as? String { lowered[name.lowercased()] = value }
+        }
+        switch http.statusCode {
+        case 429, 500...599: throw SyncClientError.retryable(status: http.statusCode)
+        default: return Response(status: http.statusCode, headers: lowered, body: data)
+        }
     }
 }
 

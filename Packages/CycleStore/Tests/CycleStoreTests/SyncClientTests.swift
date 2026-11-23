@@ -424,6 +424,7 @@ final class SyncClientTests: XCTestCase {
         let f = try SyncClientFixture(self)
         let owned = try await ownerInvite(f)
         let joined = try recipientInvite(f)
+        try f.invites.markRedeemAccepted(joined)  // so the recipient's invite is polled
         f.service.setHandler { request in
             request.method == "GET" ? .json(200, ["state": request.path.contains(owned.id.uuidString.lowercased())
                 ? "pending" : "bound"]) : .noContent
@@ -660,6 +661,148 @@ final class SyncClientTests: XCTestCase {
             XCTFail("expected a throw")
         } catch SyncClientError.noAccount {}
         XCTAssertTrue(f.service.requests.isEmpty)
+    }
+
+    // MARK: The poll at app open (docs/end-of-cycle-checks.md)
+
+    func testAnAcceptedRedeemIsRecordedAndADroppedCodeClearsIt() async throws {
+        let f = try SyncClientFixture(self)
+        let id = try recipientInvite(f)
+        _ = try await f.client.redeem(id, displayName: "Alex")
+        XCTAssertEqual(try f.invites.invite(id)?.redeemAccepted, true)
+        XCTAssertEqual(try f.invites.secret(for: id)?.displayName, "Alex", "kept to send the redeem again")
+
+        f.service.setHandler { $0.method == "GET" ? .inviteUnavailable : .noContent }
+        let status = try await f.client.pollInvite(id)
+        XCTAssertEqual(status, .recipient(.couldNotConnectYet))
+        XCTAssertEqual(try f.invites.invite(id)?.redeemAccepted, false)
+        XCTAssertEqual(try f.invites.secret(for: id), InviteSecret(token: Data(0..<16), code: nil, displayName: "Alex"))
+    }
+
+    func testAtAppOpenAnInviteWithAnAcceptedRedeemIsPolled() async throws {
+        let f = try SyncClientFixture(self)
+        let id = try recipientInvite(f)
+        _ = try await f.client.redeem(id, displayName: "Alex")
+        let before = f.service.requests.count
+        f.service.setHandler { $0.method == "GET" ? .json(200, ["state": "bound"]) : .noContent }
+
+        let results = try await f.client.pollOpenInvites()
+        XCTAssertEqual(try results.first?.result.get(), .recipient(.waitingForApproval))
+        XCTAssertEqual(Array(f.service.lines[before...]), ["GET /invites/\(id.uuidString.lowercased())"])
+    }
+
+    func testAtAppOpenARedeemThatNeverReachedTheServiceIsSentAgainNotPolled() async throws {
+        let f = try SyncClientFixture(self)
+        let id = try recipientInvite(f)
+        // The redeem was sent offline: every attempt failed, so none was accepted.
+        f.service.setHandler { $0.path.hasSuffix("/redeem") ? .timeout : .noContent }
+        do {
+            _ = try await f.client.redeem(id, displayName: "Alex")
+            XCTFail("expected a throw")
+        } catch SyncClientError.retryable {}
+        XCTAssertEqual(try f.invites.invite(id)?.redeemAccepted, false)
+
+        // Back online at the next app open. A poll now would get the generic
+        // invite error, because this phone is not bound to the invite.
+        let wire = id.uuidString.lowercased()
+        let before = f.service.requests.count
+        f.service.setHandler { request in
+            request.method == "GET" ? .json(200, ["state": "bound"]) : .noContent
+        }
+        let results = try await f.client.pollOpenInvites()
+        XCTAssertEqual(try results.first?.result.get(), .recipient(.waitingForApproval))
+        XCTAssertEqual(Array(f.service.lines[before...]), ["POST /invites/\(wire)/redeem", "GET /invites/\(wire)"])
+        XCTAssertEqual(try f.invites.secret(for: id)?.code, "ABCD-EFGH", "the code is kept")
+        XCTAssertEqual(try f.invites.invite(id)?.redeemAccepted, true)
+        let keys = try recipient.keys(token: Data(0..<16), code: "ABCD-EFGH")
+        let sealed = try XCTUnwrap(fromBase64url(f.service.requests("POST", "/invites/\(wire)/redeem").last?.json["sealedName"]))
+        XCTAssertEqual(try ShareCrypto.openName(sealed, keys: keys, inviteId: id), "Alex", "the stored name is sent")
+    }
+
+    func testAtAppOpenAnInviteWithNoCodeWaitsAtCodeEntryAndSendsNothing() async throws {
+        let f = try SyncClientFixture(self)
+        let fresh = UUID()
+        try f.invites.addRecipientInvite(fresh, token: Data(0..<16))
+        let dropped = try recipientInvite(f, token: Data(16..<32))
+        _ = try await f.client.redeem(dropped, displayName: "Alex")
+        f.service.setHandler { $0.method == "GET" ? .inviteUnavailable : .noContent }
+        _ = try await f.client.pollInvite(dropped)  // drops the code
+        let before = f.service.requests.count
+
+        let results = try await f.client.pollOpenInvites()
+        XCTAssertEqual(results.count, 2)
+        for (_, result) in results {
+            XCTAssertEqual(try result.get(), .recipient(.awaitingCode))
+            XCTAssertTrue(InvitePollResult.recipient(.awaitingCode).isFinal)
+        }
+        XCTAssertEqual(f.service.requests.count, before, "nothing sent")
+    }
+
+    func testAResentRedeemThatGetsTheGenericErrorEndsTheInvite() async throws {
+        let f = try SyncClientFixture(self)
+        let id = try recipientInvite(f)
+        try f.invites.setDisplayName("Alex", for: id)
+        f.service.setHandler { $0.path.hasSuffix("/redeem") ? .inviteUnavailable : .noContent }
+        let status = try await f.client.pollInvite(id)
+        XCTAssertEqual(status, .recipient(.unusable))
+        XCTAssertNil(try f.invites.invite(id))
+    }
+
+    // MARK: Account delete without the database
+
+    func testTheAccountDeleterNeedsNoDatabase() async throws {
+        let service = StubService()
+        let secrets = InMemorySecretStore()
+        let deleter = SharingAccountDeleter(baseURL: service.baseURL, session: service.session(), secrets: secrets,
+                                            clock: { SyncClientFixture.now })
+        let none = try await deleter.deleteAccount()
+        XCTAssertEqual(none, .alreadyGone)
+        XCTAssertTrue(service.requests.isEmpty, "no key, nothing sent")
+
+        let key = try SharingIdentity.loadOrCreate(in: secrets).signingKey
+        try secrets.removeData(for: SecretAccount.identityAgreementKey)
+        let deleted = try await deleter.deleteAccount()
+        XCTAssertEqual(deleted, .deleted)
+        let request = try XCTUnwrap(service.requests.last)
+        XCTAssertEqual(request.line, "DELETE /account")
+        XCTAssertTrue(request.body.isEmpty)
+        let hash = SHA256.hash(data: Data()).map { String(format: "%02x", $0) }.joined()
+        XCTAssertTrue(key.publicKey.isValidSignature(try XCTUnwrap(fromBase64url(request.headers["x-sig"])),
+                                                     for: Data("DELETE\n/account\n1800000000\n\(hash)".utf8)))
+
+        let cases: [(StubReply, SyncClientError)] = [
+            (.timeout, .retryable(status: nil)), (.error(503, "internal"), .retryable(status: 503)),
+            (.error(401, "clockSkew"), .clockSkew), (.error(401, "unauthorized"), .unauthorized),
+        ]
+        for (reply, expected) in cases {
+            service.setHandler { _ in reply }
+            do {
+                _ = try await deleter.deleteAccount()
+                XCTFail("expected \(expected)")
+            } catch let error as SyncClientError {
+                XCTAssertEqual(error, expected)
+            }
+        }
+    }
+
+    // MARK: App mode without a LogStore
+
+    func testTheAppModeIsReadAndSavedWithoutALogStore() async throws {
+        let test = try TestStore(self)
+        let database = test.store.database
+        XCTAssertEqual(try database.appModeRecord(), AppModeRecord(appMode: .tracker, onboardingFinished: false))
+        XCTAssertFalse(try database.appModeRecord().isSaved, "a new install has no saved mode")
+
+        try database.saveAppMode(.viewerOnly)
+        XCTAssertEqual(try database.appModeRecord().appMode, .viewerOnly)
+        XCTAssertTrue(try database.appModeRecord().isSaved)
+        let settings = try await test.store.snapshot().settings
+        XCTAssertEqual(settings.appMode, .viewerOnly, "the same column the LogStore reads")
+
+        try database.saveAppMode(.tracker)
+        try await test.store.updateSettings { $0.onboardingCompletedDay = day0 }
+        XCTAssertEqual(try database.appModeRecord(), AppModeRecord(appMode: .tracker, onboardingFinished: true))
+        XCTAssertTrue(try database.appModeRecord().isSaved)
     }
 
     func testTheInviteCodeUsesTheUnambiguousAlphabet() {

@@ -1,3 +1,5 @@
+import CycleFeatures
+import CycleStore
 import XCTest
 @testable import CycleTracker
 
@@ -6,7 +8,7 @@ import XCTest
 final class CycleTrackerSmokeTests: XCTestCase {
     @MainActor
     func testRootViewRendersABody() {
-        let view = ContentView()
+        let view = ContentView(backgroundSync: BackgroundShareSync(availability: AlwaysAvailableProtectedData()))
         XCTAssertNotNil(view.body)
     }
 }

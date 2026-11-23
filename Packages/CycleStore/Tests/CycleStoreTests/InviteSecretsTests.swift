@@ -64,7 +64,8 @@ final class InviteSecretsTests: XCTestCase {
         XCTAssertEqual(inviteItems(test), ["invite.\(id.uuidString)"])
         XCTAssertEqual(try invites.openInvites(), [OpenInvite(id: id, role: .owner, memberID: member)])
         let row = try test.writer.read { db in try Row.fetchOne(db, sql: "SELECT * FROM invite_local") }
-        XCTAssertEqual(row, ["invite_id": id.uuidString, "role": "owner", "member_id": member.uuidString])
+        XCTAssertEqual(row, ["invite_id": id.uuidString, "role": "owner", "member_id": member.uuidString,
+                             "redeem_accepted": 0])
 
         // The stored pair derives the same keys as the original.
         let stored = try XCTUnwrap(invites.secret(for: id))

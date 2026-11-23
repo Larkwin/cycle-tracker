@@ -12,9 +12,12 @@ import SwiftUI
 ///   also retries by itself when the scene becomes active.
 /// - Deleting: `SettingsDeleteProgressScreen`, in place of everything, until
 ///   "Start again" (Req 9.7, 9.10). It retries the executor on `.active`.
-/// - Onboarding and tracker: behind `AppLockGate`, so the lock screen and the
-///   task-switcher shield cover them and the view models exist only while
-///   unlocked (Req 9.4, 9.5).
+/// - Onboarding, tracker and viewer-only: behind `AppLockGate`, so the lock
+///   screen and the task-switcher shield cover them and the view models exist
+///   only while unlocked (Req 9.4, 9.5).
+/// - An opened invite link (`AppComposition.recipientInvite`): a sheet over
+///   the tabs in tracker mode, the whole screen in viewer-only mode. Both are
+///   placeholders until the recipient's screens (task 8.9).
 ///
 /// Theme: everything outside the tabs uses `Theme.default`, which
 /// `CycleTrackerApp` applies; the tabs apply the stored theme
@@ -36,8 +39,8 @@ struct AppRootView: View {
                 }
             }
             // Invite links (task 7.9), universal links included: SwiftUI routes
-            // them here. The composition keeps a valid one as
-            // `pendingInviteLink` for task 10.1 and ignores anything else.
+            // them here. The composition stores a valid one and shows it
+            // (`recipientInvite`), and ignores anything else.
             .onOpenURL { url in
                 composition.openInviteLink(url)
             }
@@ -59,8 +62,34 @@ struct AppRootView: View {
         case .tracker(let session, let scope):
             AppLockGate(scope: scope) { models in
                 TrackerRootView(models: models, lock: session.lock, startTab: startTab)
+                    .sheet(item: recipientInvite) { _ in
+                        // An invite opened in tracker mode shows over the tabs.
+                        // The gate's shield cannot cover a sheet, so it carries
+                        // its own, as Settings does.
+                        RecipientInvitePlaceholderView(
+                            onRemove: { Task { await composition.removeRecipientInvite() } },
+                            onClose: { composition.dismissRecipientInvite() }
+                        )
+                        .accessibilityHidden(session.lock.isShielded)
+                        .overlay {
+                            if session.lock.isShielded {
+                                LockShieldView()
+                            }
+                        }
+                    }
+            }
+        case .viewerOnly(let session, let scope):
+            AppLockGate(scope: scope) { models in
+                ViewerOnlyPlaceholderView(models: models, composition: composition,
+                                          isModeSaved: session.isModeSaved)
             }
         }
+    }
+
+    /// The invite over the tabs. Swiping the sheet away is Close.
+    private var recipientInvite: Binding<RecipientInviteRoute?> {
+        Binding(get: { composition.recipientInvite },
+                set: { if $0 == nil { composition.dismissRecipientInvite() } })
     }
 }
 

@@ -794,7 +794,7 @@ The link is `https://<api host>/i#<inviteId>.<token>`, with the token in base64u
 - The ETag is the copy's `seq` in quotes, for example `"42"`. The Viewer's app sends it back in `If-None-Match`.
 - `If-None-Match` matches when it is `*`, the ETag, the ETag's weak form (`W/"42"`), or a comma-separated list that holds one of them. A `304` carries the ETag, as HTTP asks.
 - "Shared with me" polls every 15 seconds while it is open.
-- The owner's and the recipient's waiting screens poll `GET /invites/{id}` every 5 seconds while open, and once when the app opens. There is no push.
+- The owner's and the recipient's waiting screens poll `GET /invites/{id}` every 5 seconds while open, and once when the app opens, after any pending stop all sharing is sent. The recipient's poll at app open follows "Invite secrets". There is no push.
 
 #### The writes that carry the rules
 
@@ -862,7 +862,7 @@ Once a build with sharing reaches testers, the service must keep accepting the r
 | `pause_span` | `from_day`, `to_day` (null while open) |
 | `settings` | period word, name, pronouns, theme, reminder settings, typical length, `offer_state`, lock settings, `onboarding_completed_at`, `app_mode`, `stop_all_pending_since` (set before `DELETE /grants` is sent, cleared once it answers `204`; see "Repeated writes") |
 | `circle_member` | `id`, `label` (local only), `grant_id`, `categories` bitset, `status` (invited, bound, active) |
-| `invite_local` | One row per open invite, on the owner's phone and on the recipient's phone: `invite_id` (PK), `role` (owner, recipient), `member_id` (owner only: the Circle member the invite is for). It holds no secrets and no expiry (see "Invite secrets" below). |
+| `invite_local` | One row per open invite, on the owner's phone and on the recipient's phone: `invite_id` (PK), `role` (owner, recipient), `member_id` (owner only: the Circle member the invite is for), `redeem_accepted` (recipient only: the redeem answered `204`, and no poll has dropped the code since). It holds no secrets and no expiry (see "Invite secrets" below). |
 | `viewer_connection` | `connection_id`, `grant_id`, `owner_display` (last known name and word, kept after the snapshot is cleared), `cache_blob` (encrypted), `last_synced_at`, `last_seq` |
 | `outbox` | `grant_id`, `reason`, `enqueued_at` |
 | `delete_intent` | single row, kept in a minimal file outside the main database |
@@ -874,6 +874,7 @@ Invite secrets:
 - Each phone keeps one Keychain item per open invite, `invite.<invite id>`, holding the invite token and the code. When the phone needs the invite keys, it derives them from these with `deriveInviteKeys` and keeps them in memory only, because `InviteKeys` is made only by that function. `redeemKey` and `redeemHash` are derived from the token.
 - The owner's phone needs the keys to check `bindMac`, open `sealedName` and make `grantKeyMac`. It needs the token to rebuild the link and `redeemHash` if `POST /invites` has to be sent again. It deletes the Keychain item and the `invite_local` row once approve answers `204`, which includes the `204` for an exact repeat, after a decline, or when the invite answers with the generic invite error. A reject that gets the generic invite error is the exception: it may be the retry of a reject that succeeded, so the phone keeps the item and the row, and the next poll of `GET /invites/{id}` decides.
 - The recipient's phone needs the token for `redeemKey`, and the keys for `bindMac`, `sealedName` and the `grantKeyMac` check. When its waiting screen gets the generic invite error from a poll, it keeps the token and drops only the entered code, so the recipient can enter the code again. It deletes the Keychain item and the `invite_local` row once the `grantKeyMac` check has run (after storing the grant key, if the check passed), when a redeem itself gets the generic invite error, or when the recipient taps "Remove this invite" on a waiting screen. A poll that gets the generic invite error does not delete them.
+- The recipient's phone records that its redeem was accepted: `invite_local.redeem_accepted` is set on the redeem's `204` and cleared when a poll drops the code. Its Keychain item also keeps the display name the redeem sent. At app open, an invite with an accepted redeem is polled. One without it, with a code and display name stored, has its redeem sent again, because its redeem may never have reached the service, and a poll would then get the generic invite error and drop a code that may be right. One with no code waits at code entry, and nothing is sent.
 - Neither phone stores the expiry. The service sets it from its own clock, and `GET /invites/{id}` does not return it to either party, so a phone learns that an invite has expired only from the generic invite error.
 
 ### On the service (ciphertext and metadata only)
