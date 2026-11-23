@@ -188,7 +188,7 @@ canRead(viewer, grant) =
   AND ownerAccount.status == ACTIVE
 ```
 
-- Remove one person: set `grant.revoked`, then purge the blob asynchronously.
+- Remove one person: set `grant.revoked`, then delete the blob (see "The writes that carry the rules").
 - Stop all sharing: increment `ownerAccount.generation` in one conditional write. Every grant dies at once in O(1), whatever the Circle size.
 - Switch a category off: the owner re-seals the snapshot with that slot emptied and uploads it with a higher `seq`.
 - A read that fails `canRead` returns an empty result with no blob: `204` with no body and no ETag, the same answer as a grant with nothing uploaded. The Viewer app shows this exactly as it shows a snapshot whose slots are all empty, so inside the app revoked, withheld and empty look the same. Someone inspecting their own phone's network traffic could tell a revoked grant from an empty snapshot. That limit is accepted.
@@ -222,7 +222,8 @@ stateDiagram-v2
 - On confirmation the app writes a `delete_intent` record to a minimal file outside the main database, then destroys the SQLCipher key in the Keychain. Destroying the key is a single operation that makes the log data unreadable at once, even if the later file deletion is interrupted.
 - Local cleanup then deletes the database files, grant keys and caches. A crash during cleanup resumes from the intent record on the next launch.
 - The identity signing key is kept until the server step succeeds, because it is needed to authenticate `DELETE /account`. It is deleted, with the intent record, on reaching `Erased`.
-- Server step: `DELETE /account` is idempotent. It first sets the account's `status` to `deleting` in one conditional write, which instantly kills all reads. It then deletes the invites, grants and copies it finds through the `byOwner` and `byViewer` indexes, retrying unprocessed items. That includes grants made to the account and invites it redeemed that were never approved. It deletes the account item last, and answers success only when the purge is complete. A retry after a partial purge continues the purge. A retry that finds no account checks the signature against the key in the `X-Key` header and answers success.
+- Server step: `DELETE /account` is idempotent. It first sets the account's `status` to `deleting` in one conditional write, which instantly kills all reads. It then deletes the invites, grants and copies it finds through the `byOwner` and `byViewer` indexes, retrying unprocessed items. That includes grants made to the account and invites it redeemed that were never approved. Index reads are only eventually consistent, so before deleting the account item it queries both indexes again and deletes anything new. It repeats until both come back empty, for up to 3 more passes, and after the last pass it goes on regardless. It deletes the account item last, and answers success only when the purge is complete. A retry after a partial purge continues the purge. A call that finds no account, a retry included, still runs the purge for the key in `X-Key`, then answers success.
+- Some items can still escape the purge, and the first version accepts that. One case is a grant to the account that another owner approves after the last `byViewer` query. The other is an item written just before a query that the index doesn't show yet. TTL removes a leftover invite. A leftover grant or copy stays, but the service never serves it: reading a copy needs the Viewer's signing key and an active owner account, and a deleted account has neither.
 - From confirmation onwards the UI shows no data. In `AwaitingServer` it shows "Your data is erased from this phone. Sharing has not ended yet and will end when you are back online" and retries with backoff (Req 9.10). Until then, Viewers keep the last snapshot they received.
 - A user with no account goes straight from local cleanup to `Erased`.
 - The user can start again once the saga reaches `Erased`.
@@ -723,14 +724,14 @@ Each of these still needs a design before or during the build:
 |---|---|---|
 | `POST /accounts` | anyone | `204`. Registers the signing key from `X-Key` and `agreementPub` from the body. Idempotent. |
 | `POST /invites` | owner | `204`, also for an exact repeat from the same owner with the same `redeemHash` (see "Repeated writes"). The body carries `inviteId` and `redeemHash`. `409 duplicateId` for any other request with an id the service already holds. |
-| `GET /invites/{id}` | owner or recipient | `200` with that party's view. The owner sees `state` and, while the invite is `bound`, the recipient's `agreementPub`, `bindMac` and `sealedName`. The recipient sees `state` and, once the invite is `active`, `grantId`, `wrappedKey` and `grantKeyMac`. The recipient can read an active invite for 30 days after approval, whatever the 7-day `expiresAt` says. The read checks that limit itself against the invite's `ttl`, and does not rely on TTL having deleted the item. Otherwise the generic invite error. |
+| `GET /invites/{id}` | owner or recipient | `200` with that party's view. The owner sees `state` and, while the invite is `bound`, the recipient's `agreementPub`, `bindMac` and `sealedName`. The recipient sees `state` and, once the invite is `active`, `grantId`, `wrappedKey` and `grantKeyMac`. The recipient can read an active invite for 30 days after approval, whatever the 7-day `expiresAt` says. The read checks that limit itself against the invite's `ttl`, and does not rely on TTL having deleted the item. The owner's read of an active invite has the same 30-day limit, so neither party can read an invite the other no longer can. Otherwise the generic invite error. |
 | `POST /invites/{id}/redeem` | recipient | `204`, also for an exact repeat from the same recipient with the same `bindMac`, while the invite is `bound` and before `expiresAt`, or while it is `active` and within the 30 days after approval (see "Repeated writes"). Otherwise the generic invite error, which is the same for expired, used and unknown invites. The body carries `redeemKey`, `agreementPub`, `bindMac` and `sealedName`. |
 | `POST /invites/{id}/reject` | owner | `204`, or the generic invite error, which includes a `bindMac` that does not match the invite's. The body carries the `bindMac` of the bind being rejected. |
 | `POST /invites/{id}/approve` | owner | `204`, also for an exact repeat while the invite is `active` with the same `grantId` and `bindMac` (see "Repeated writes"). Otherwise the generic invite error, which includes a `bindMac` that does not match the invite's, `409 duplicateId` for a grant id already in use, or `413 tooLarge`. The body carries the `bindMac` of the bind the owner checked, `grantId`, `wrappedKey`, `grantKeyMac`, and the first copy as `blob` with its `seq`. |
 | `DELETE /invites/{id}` | owner | `204`, or the generic invite error. This is "Decline", and it works on a pending or bound invite. |
-| `PUT /grants/{id}/snapshot` | grant owner only | `204` stored. `409 staleSeq` with `current`, `403 notOwner`, `410 grantGone` or `413 tooLarge`. |
-| `GET /grants/{id}/snapshot` | grant Viewer only | `200` with `blob` and an ETag. `304` when `If-None-Match` still matches. `204` with no body and no ETag in every empty case: revoked, removed, sharing stopped, owner being deleted, nothing uploaded, or not this caller's grant. |
-| `DELETE /grants/{id}` | owner | `204`. Removes one person. |
+| `PUT /grants/{id}/snapshot` | grant owner only | `204` stored. `409 staleSeq` with `current`, `403 notOwner`, `410 grantGone` or `413 tooLarge`. A grant the service doesn't hold also gets `410 grantGone`, because deleting a Viewer's account deletes the grants made to it. When more than one refusal applies, the first in this order wins: the body (`badRequest`, `tooLarge`), then `notOwner`, then `grantGone`, then `staleSeq`. An id that isn't a UUID gets `410 grantGone` before the body is read. Grant ids are random UUIDs, so telling `notOwner` from `grantGone` gives away nothing useful. |
+| `GET /grants/{id}/snapshot` | grant Viewer only | `200` with the body `{"blob": "<base64url>"}` and an ETag. The body holds nothing else, because the `seq` is inside the sealed blob. `304` with the ETag when `If-None-Match` still matches (see "ETag and polling"). `204` with no body and no ETag in every empty case: revoked, removed, sharing stopped, owner being deleted, nothing uploaded, or not this caller's grant. |
+| `DELETE /grants/{id}` | owner | `204`. Removes one person. Every caller gets `204` for every id, including someone who isn't the grant's owner, an unknown id and an id that isn't a UUID, and then nothing changes. One answer for everyone means the call can't be used to find out whether a grant id exists. |
 | `DELETE /grants` | owner | `204`. Stops all sharing with a generation bump. |
 | `DELETE /account` | anyone | `204`, including a retry after the purge. |
 | `GET /privacy`, `GET /i`, `GET /.well-known/apple-app-site-association`, `GET /health` | public | Plain responses, with no signature needed: the privacy page, the invite landing page, the universal-links file and a health check. |
@@ -743,7 +744,7 @@ Every call except the public routes is signed with the account's Ed25519 identit
 - The signed string is `METHOD\nPATH\nX-Time\nhex(SHA-256(body))`, joined with single line feeds. `PATH` has no query string, because the API uses none, and `SyncClient` puts ids in it in lower case. The service checks the signature against the path exactly as received, before it lower-cases anything. The hex is lower case. A call with no body hashes the empty string.
 - The account id is `base64url(SHA-256(signingPub))`. The service derives it from `X-Key`, so it checks a signature without looking anything up.
 - A time more than 5 minutes from the service's clock gets `clockSkew`, so the app can ask the user to check the phone's date and time.
-- A replay inside the 5-minute window is harmless, because every write is conditional or safe to repeat.
+- A replay inside the 5-minute window does no harm for every call but one, because every other write is conditional or safe to repeat. The exception is stop all sharing: a replayed `DELETE /grants` adds one to the generation again, which ends any grant approved since the original call. That is accepted. A replay needs a copy of the signed request, which TLS protects and nothing logs, and it can only end sharing, never start it or reveal anything. The owner's own retries are covered by a rule on the phone (see "Repeated writes").
 
 #### Bodies, ids and expiry
 
@@ -768,7 +769,7 @@ Every error body is `{"error": "<code>"}`, with the code from this fixed list:
 | `notOwner` | 403 | A snapshot write from an account that is not the grant's owner (Req 8.11). |
 | `staleSeq` | 409 | The service holds a copy whose `seq` is at least as high. The body adds a `current` field with that `seq`. |
 | `duplicateId` | 409 | An invite or grant id the service already holds, unless the request is an exact repeat of a write that succeeded (see "Repeated writes"). |
-| `grantGone` | 410 | The grant is revoked or removed, the owner stopped all sharing, or the owner's account is being deleted. |
+| `grantGone` | 410 | The grant is revoked or removed, the owner stopped all sharing, the owner's account is being deleted, or the service holds no such grant. |
 | `tooLarge` | 413 | A blob over the size limit. |
 | `internal` | 500 | Anything else. |
 
@@ -787,6 +788,7 @@ The link is `https://<api host>/i#<inviteId>.<token>`, with the token in base64u
 #### ETag and polling
 
 - The ETag is the copy's `seq` in quotes, for example `"42"`. The Viewer's app sends it back in `If-None-Match`.
+- `If-None-Match` matches when it is `*`, the ETag, the ETag's weak form (`W/"42"`), or a comma-separated list that holds one of them. A `304` carries the ETag, as HTTP asks.
 - "Shared with me" polls every 15 seconds while it is open.
 - The owner's and the recipient's waiting screens poll `GET /invites/{id}` every 5 seconds while open, and once when the app opens. There is no push.
 
@@ -806,13 +808,14 @@ Expiry is checked inside each write's condition. TTL only cleans up later. The r
   The `bindMac` condition means a grant only ever goes to the bind the owner checked. When the transaction is cancelled, the service reads the invite. If it is `active`, the caller is its owner, and its `grantId` and `bindMac` match the request, the approve is an exact repeat and answers `204`. Otherwise the invite's own conditions win: when any of them fails, the answer is the generic invite error, even if the grant id is also taken, because an approve for a bind the owner didn't check can't succeed with any grant id. A cancelled transaction answers `duplicateId` only when the invite's conditions held and the grant id is taken.
 - `PUT` a copy: one transaction. It updates the grant on condition that the caller is the owner, the grant is not revoked, `seq < :seq` and the generation matches, then puts the copy. A `ConditionCheck` on the owner's account goes in the same transaction. When the transaction is cancelled, its reasons map to `403 notOwner`, `409 staleSeq` or `410 grantGone`.
 - `GET` a copy: a strongly consistent `Query` on `GRANT#<id>`, which returns the grant and its copy together, plus a `GetItem` on the owner's account. Then `canRead` decides between the copy and the empty result.
-- Stop all sharing (`DELETE /grants`): add one to the account's `generation`, which kills every read at once. Then delete the copies found through `byOwner`, retrying until done.
+- Remove one person (`DELETE /grants/{id}`): one transaction sets `revoked` on the grant, on condition that the caller is its owner, with a `ConditionCheck` that the owner's account is `active`. Then the copy is deleted. When the transaction is cancelled (another caller, an unknown grant, or an owner whose account is `deleting`), nothing changes, and the call still answers `204`. A repeat from the owner sets `revoked` again and deletes the copy again, so a retry finishes a removal whose copy delete failed.
+- Stop all sharing (`DELETE /grants`): add one to the account's `generation`, on condition that the account is `active`, which kills every read at once. Then delete the copies of the grants found through `byOwner` that are now dead: revoked, made at an older generation, or whose grant item is gone. A grant's generation never changes after approve, so a grant approved just after the bump is live and keeps its copy. Deleting it would break that grant. Unprocessed deletes are retried with backoff. If some still remain, the call answers `500 internal`, and the phone's retry finishes them. While the account is `deleting`, or when there is no account, nothing changes, and the call still answers `204`. Reads have already stopped, and the account's purge deletes the grants anyway.
 - `DELETE /account`:
   1. Set `status = deleting`, which kills reads at once.
-  2. Delete the invites, grants and copies found through `byOwner` and `byViewer`, retrying unprocessed items.
+  2. Delete the invites, grants and copies found through `byOwner` and `byViewer`, retrying unprocessed items. Then query both indexes again and delete anything new, until both come back empty, for up to 3 more passes (see "Delete everything" for what can still escape).
   3. Delete the account.
 
-  A retry that finds no account checks the signature against the key in the header, and answers `204`.
+  A call that finds no account, including a retry after the purge, still runs step 2, then answers `204`. The signature has already been checked against `X-Key`, so the caller holds that key. Step 2 then deletes anything still tied to it, such as an invite the key created or redeemed before it registered, which neither call requires an account for. Deleting everything tied to the key is what the privacy promise asks.
 
 #### Repeated writes
 
@@ -822,7 +825,7 @@ Expiry is checked inside each write's condition. TTL only cleans up later. The r
 - a repeat redeem from the same recipient with the same `bindMac`, while the invite is `bound` or `active`, within the limits below;
 - a repeat approve while the invite is `active` with the same `grantId` and `bindMac`.
 
-Anything else that finds the id taken still gets `duplicateId` or the generic invite error. After an error or a timeout, the app retries the same call, with no lookup first. Every write stays safe to repeat.
+Anything else that finds the id taken still gets `duplicateId` or the generic invite error. After an error or a timeout, the app retries the same call, with no lookup first. Every write stays safe for the phone to repeat. For stop all sharing, that depends on the first of the phone-side rules below.
 
 A repeat redeem has two limits:
 
@@ -830,6 +833,12 @@ A repeat redeem has two limits:
 - While the invite is `active` with the same recipient and `bindMac`, it answers `204` only within the 30 days after approval. A recipient whose redeem response was lost while the owner approved still gets `204`, keeps its invite secrets and receives the grant key from its next poll.
 
 A repeated reject is not recognised. It finds the invite `pending`, `dead` after a third rejection, or `bound` to a newer redeem with a different `bindMac`, and gets the generic invite error. Because a reject must match the invite's `bindMac`, the repeat never rejects that newer bind. The owner's phone keeps its invite secrets, and the next poll of `GET /invites/{id}` decides (see "Invite secrets").
+
+Three more rules apply on the owner's phone. None of them changes an answer from the service.
+
+- A retried stop all sharing (`DELETE /grants`) adds one to the generation again, which would end any grant approved between the two calls. So the owner's phone sends no approve while a `DELETE /grants` is unconfirmed, that is, sent but not yet answered `204`. It sends any approve it held once `DELETE /grants` answers `204`. Each account is one phone, so nothing else can approve in between. The phone stores an unconfirmed `DELETE /grants` before it sends it, in `settings.stop_all_pending_since`, so the rule survives a relaunch: after a relaunch it sends `DELETE /grants` again before any approve.
+- When the response to an upload that succeeded is lost, the retry gets `409 staleSeq` with `current` equal to the `seq` it sent. `SyncClient` treats that answer as stored. Only the owner's phone writes a grant's copies, and its `seq` only goes up, so the copy the service holds is the one just sent.
+- The outbox sends at most one upload per grant at a time, and sends a retry only after the previous attempt has answered or timed out. When two uploads to the same grant overlap, the one whose transaction is cancelled can get `500 internal`. With this rule, an overlap needs a retry to meet an attempt that timed out on the phone but is still running on the service.
 
 #### Compatibility
 
@@ -847,7 +856,7 @@ Once a build with sharing reaches testers, the service must keep accepting the r
 | `medication_item` / `medication_taken` | item name; `(item_id, day)` |
 | `note` | `id`, `day`, `text`, `shareable` bool (default false) |
 | `pause_span` | `from_day`, `to_day` (null while open) |
-| `settings` | period word, name, pronouns, theme, reminder settings, typical length, `offer_state`, lock settings, `onboarding_completed_at`, `app_mode` |
+| `settings` | period word, name, pronouns, theme, reminder settings, typical length, `offer_state`, lock settings, `onboarding_completed_at`, `app_mode`, `stop_all_pending_since` (set before `DELETE /grants` is sent, cleared once it answers `204`; see "Repeated writes") |
 | `circle_member` | `id`, `label` (local only), `grant_id`, `categories` bitset, `status` (invited, bound, active) |
 | `invite_local` | One row per open invite, on the owner's phone and on the recipient's phone: `invite_id` (PK), `role` (owner, recipient), `member_id` (owner only: the Circle member the invite is for). It holds no secrets and no expiry (see "Invite secrets" below). |
 | `viewer_connection` | `connection_id`, `grant_id`, `owner_display` (last known name and word, kept after the snapshot is cleared), `cache_blob` (encrypted), `last_synced_at`, `last_seq` |

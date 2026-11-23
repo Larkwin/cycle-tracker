@@ -1,11 +1,12 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
 import { authenticate } from './auth';
-import { ApiError, errorResult, inviteUnavailable, normalizeId, parseBody, type Body, type HttpResult } from './http';
-import { registerAccount } from './routes/accounts';
+import { ApiError, errorResult, noContent, normalizeId, parseBody, type Body, type HttpResult } from './http';
+import { deleteAccount, registerAccount } from './routes/accounts';
 import type { SignedRoute } from './routes/context';
+import { getSnapshot, putSnapshot, removeGrant, stopAllSharing } from './routes/grants';
 import { approveInvite, createInvite, declineInvite, readInvite, redeemInvite, rejectInvite } from './routes/invites';
-import { health, privacy } from './routes/public';
+import { appleAppSiteAssociation, health, inviteLanding, privacy } from './routes/public';
 import { Store } from './store';
 
 /**
@@ -18,25 +19,46 @@ interface Route {
   readonly pattern: RegExp;
   /** `json` routes take a JSON object body. `none` routes refuse any body with `badRequest`. */
   readonly body: 'json' | 'none';
-  /** For routes with an invite or grant id in the path. */
-  readonly idInPath?: boolean;
+  /**
+   * For routes with an invite or grant id in the path: the answer when that id
+   * is not a UUID, the same as for an unknown id.
+   */
+  readonly malformedId?: () => HttpResult;
   readonly run: SignedRoute;
 }
 
 const INVITE = /^\/invites\/([^/]+)$/;
+const GRANT = /^\/grants\/([^/]+)$/;
+const SNAPSHOT = /^\/grants\/([^/]+)\/snapshot$/;
+
+/** An unknown invite gets the generic invite error. */
+const UNKNOWN_INVITE = () => errorResult('inviteUnavailable');
+/** An unknown grant is gone for an upload, and the empty result for a read or a remove. */
+const UNKNOWN_GRANT_UPLOAD = () => errorResult('grantGone');
+const UNKNOWN_GRANT = noContent;
 
 const SIGNED_ROUTES: readonly Route[] = [
   { method: 'POST', pattern: /^\/accounts$/, body: 'json', run: registerAccount },
+  { method: 'DELETE', pattern: /^\/account$/, body: 'none', run: deleteAccount },
   { method: 'POST', pattern: /^\/invites$/, body: 'json', run: createInvite },
-  { method: 'GET', pattern: INVITE, body: 'none', idInPath: true, run: (c, id) => readInvite(c, id!) },
-  { method: 'DELETE', pattern: INVITE, body: 'none', idInPath: true, run: (c, id) => declineInvite(c, id!) },
-  { method: 'POST', pattern: /^\/invites\/([^/]+)\/redeem$/, body: 'json', idInPath: true, run: (c, id) => redeemInvite(c, id!) },
-  { method: 'POST', pattern: /^\/invites\/([^/]+)\/reject$/, body: 'json', idInPath: true, run: (c, id) => rejectInvite(c, id!) },
-  { method: 'POST', pattern: /^\/invites\/([^/]+)\/approve$/, body: 'json', idInPath: true, run: (c, id) => approveInvite(c, id!) },
+  { method: 'GET', pattern: INVITE, body: 'none', malformedId: UNKNOWN_INVITE, run: (c, id) => readInvite(c, id!) },
+  { method: 'DELETE', pattern: INVITE, body: 'none', malformedId: UNKNOWN_INVITE, run: (c, id) => declineInvite(c, id!) },
+  { method: 'POST', pattern: /^\/invites\/([^/]+)\/redeem$/, body: 'json', malformedId: UNKNOWN_INVITE, run: (c, id) => redeemInvite(c, id!) },
+  { method: 'POST', pattern: /^\/invites\/([^/]+)\/reject$/, body: 'json', malformedId: UNKNOWN_INVITE, run: (c, id) => rejectInvite(c, id!) },
+  { method: 'POST', pattern: /^\/invites\/([^/]+)\/approve$/, body: 'json', malformedId: UNKNOWN_INVITE, run: (c, id) => approveInvite(c, id!) },
+  { method: 'PUT', pattern: SNAPSHOT, body: 'json', malformedId: UNKNOWN_GRANT_UPLOAD, run: (c, id) => putSnapshot(c, id!) },
+  { method: 'GET', pattern: SNAPSHOT, body: 'none', malformedId: UNKNOWN_GRANT, run: (c, id) => getSnapshot(c, id!) },
+  { method: 'DELETE', pattern: GRANT, body: 'none', malformedId: UNKNOWN_GRANT, run: (c, id) => removeGrant(c, id!) },
+  { method: 'DELETE', pattern: /^\/grants$/, body: 'none', run: stopAllSharing },
 ];
 
 /** Public routes: no signature, `GET` or `HEAD` only. */
-const PUBLIC_PAGES: Readonly<Record<string, () => HttpResult>> = { '/health': health, '/privacy': privacy };
+const PUBLIC_PAGES: Readonly<Record<string, () => HttpResult>> = {
+  '/health': health,
+  '/privacy': privacy,
+  '/i': inviteLanding,
+  '/.well-known/apple-app-site-association': appleAppSiteAssociation,
+};
 
 /** What a `none` route sees as its body. */
 const NO_BODY: Body = Object.freeze({});
@@ -81,14 +103,14 @@ async function respond(event: APIGatewayProxyEventV2, store: Store, now: Clock):
     const caller = authenticate({ method, path, headers, body, now: clock });
 
     let id: string | undefined;
-    if (route.idInPath === true) {
+    if (route.malformedId !== undefined) {
       id = normalizeId(route.pattern.exec(path)?.[1] ?? '');
-      if (id === undefined) throw inviteUnavailable();
+      if (id === undefined) return route.malformedId();
     }
     let parsed = NO_BODY;
     if (route.body === 'json') parsed = parseBody(body);
     else if (body.length > 0) throw new ApiError('badRequest');
-    return await route.run({ caller, body: parsed, now: clock, store }, id);
+    return await route.run({ caller, body: parsed, headers, now: clock, store }, id);
   } catch (error) {
     if (error instanceof ApiError) return errorResult(error.code, error.extra);
     // Log the kind of failure only: no request details, bodies or addresses.

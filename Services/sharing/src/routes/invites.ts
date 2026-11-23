@@ -2,20 +2,18 @@ import {
   ApiError,
   KEY_BYTES,
   MAC_BYTES,
-  MAX_BLOB_BYTES,
   WRAPPED_KEY_BYTES,
-  decodeBase64url,
   encodeBase64url,
   inviteUnavailable,
   isSealedNameLength,
   json,
   noContent,
+  readBlob,
   readBytes,
   readId,
   readSeq,
   sameBytes,
   sha256,
-  type Body,
 } from '../http';
 import type { InviteItem } from '../store';
 import type { RouteContext } from './context';
@@ -233,13 +231,4 @@ function isRepeatApprove(invite: InviteItem, ownerId: string, grantId: string, b
     invite.grantId === grantId &&
     sameBytes(invite.bindMac, bindMac)
   );
-}
-
-/** The first copy: `badRequest` when malformed or empty, `tooLarge` over the size limit. */
-function readBlob(body: Body): Uint8Array {
-  const value = body.blob;
-  const blob = typeof value === 'string' ? decodeBase64url(value) : undefined;
-  if (blob === undefined || blob.length === 0) throw new ApiError('badRequest');
-  if (blob.length > MAX_BLOB_BYTES) throw new ApiError('tooLarge');
-  return blob;
 }

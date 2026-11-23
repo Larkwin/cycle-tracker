@@ -14,7 +14,7 @@ import { accountIdFor, signedString } from '../../src/auth';
 import { createHandler, type Clock } from '../../src/handler';
 import { MAX_BLOB_BYTES } from '../../src/http';
 import { INDEXES, KEY } from '../../src/schema';
-import { Store } from '../../src/store';
+import { Store, type ItemKey } from '../../src/store';
 import { LOCAL_CREDENTIALS } from './dynamodb-local';
 
 /**
@@ -33,6 +33,41 @@ export const headerClock: Clock = (headers) => {
  * Pass `systemClock` to run the handler exactly as deployed.
  */
 export async function newService(now: Clock = headerClock) {
+  const { client, tableName } = await newTable();
+  const store = new Store(client, tableName);
+  return { store, call: createHandler({ store, now }) };
+}
+
+/** Like `newService`, with a store that can be told to fail part-way through a purge. */
+export async function newFaultyService(now: Clock = headerClock) {
+  const { client, tableName } = await newTable();
+  const store = new FaultyStore(client, tableName);
+  return { store, call: createHandler({ store, now }) };
+}
+
+/**
+ * The fault-injecting store: the real store, except that one of its calls
+ * that delete items can be made to fail, as a Lambda that times out part-way
+ * through a purge (`failMidPurge`) would. Only the tests use it; the deployed
+ * handler gets the plain `Store`.
+ */
+export class FaultyStore extends Store {
+  /** How many calls that delete items to let through before the next one fails. Undefined: no fault. */
+  failDeletesAfter: number | undefined = undefined;
+
+  protected override async deleteKeys(itemKeys: readonly ItemKey[]): Promise<void> {
+    if (this.failDeletesAfter !== undefined) {
+      if (this.failDeletesAfter === 0) {
+        this.failDeletesAfter = undefined;
+        throw new Error('injected fault: failMidPurge');
+      }
+      this.failDeletesAfter -= 1;
+    }
+    await super.deleteKeys(itemKeys);
+  }
+}
+
+async function newTable() {
   const client = new DynamoDBClient({ endpoint: inject('dynamoEndpoint'), region: 'us-east-1', credentials: LOCAL_CREDENTIALS });
   const tableName = `sharing-${randomUUID()}`;
   await client.send(
@@ -55,8 +90,7 @@ export async function newService(now: Clock = headerClock) {
       })),
     }),
   );
-  const store = new Store(client, tableName);
-  return { store, call: createHandler({ store, now }) };
+  return { client, tableName };
 }
 
 export type Call = (event: APIGatewayProxyEventV2) => Promise<APIGatewayProxyStructuredResultV2>;
@@ -177,6 +211,34 @@ export function approveBody(bindMac: Uint8Array, grantId: string = randomUUID(),
 }
 
 export { MAX_BLOB_BYTES };
+
+/** Registers a new party's account. */
+export async function registered(call: Call, now: number): Promise<Party> {
+  const party = newParty();
+  const result = await call(signed(party, { path: '/accounts', body: { agreementPub: b64(party.agreementPub) }, now }));
+  if (result.statusCode !== 204) throw new Error(`POST /accounts answered ${result.statusCode}`);
+  return party;
+}
+
+/**
+ * Makes a grant from `owner` to `viewer` through the API: create, redeem and
+ * approve. Returns its ids and the first copy's `blob`, as sent, with `seq` 1.
+ */
+export async function share(call: Call, owner: Party, viewer: Party, now: number) {
+  const { inviteId, redeemKey, redeemHash } = inviteSecrets();
+  const redeem = redeemBody(redeemKey, viewer);
+  const approve = approveBody(redeem.bindMac);
+  const steps = [
+    signed(owner, { path: '/invites', body: { inviteId, redeemHash: b64(redeemHash) }, now }),
+    signed(viewer, { path: `/invites/${inviteId}/redeem`, body: redeem.body, now }),
+    signed(owner, { path: `/invites/${inviteId}/approve`, body: approve.body, now }),
+  ];
+  for (const step of steps) {
+    const result = await call(step);
+    if (result.statusCode !== 204) throw new Error(`${step.rawPath} answered ${result.statusCode} ${result.body}`);
+  }
+  return { inviteId, grantId: approve.grantId, blob: approve.body.blob };
+}
 
 /** The generic invite error, as an unknown invite gets it. Every refused invite call must match it exactly. */
 export async function genericInviteError(call: Call, party: Party, now: number) {

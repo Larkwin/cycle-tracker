@@ -69,8 +69,17 @@ export function noContent(): HttpResult {
   return { statusCode: 204, headers: { ...COMMON_HEADERS } };
 }
 
-export function json(statusCode: number, value: unknown): HttpResult {
-  return { statusCode, headers: { ...COMMON_HEADERS, 'content-type': 'application/json' }, body: JSON.stringify(value) };
+export function json(statusCode: number, value: unknown, headers: Readonly<Record<string, string>> = {}): HttpResult {
+  return {
+    statusCode,
+    headers: { ...COMMON_HEADERS, 'content-type': 'application/json', ...headers },
+    body: JSON.stringify(value),
+  };
+}
+
+/** `304`: the copy still matches the ETag the Viewer sent. No body. */
+export function notModified(etag: string): HttpResult {
+  return { statusCode: 304, headers: { ...COMMON_HEADERS, etag } };
 }
 
 /**
@@ -180,6 +189,19 @@ export function readSeq(body: Body, field: string): number {
   const value = body[field];
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new ApiError('badRequest');
   return value;
+}
+
+/**
+ * A copy's `blob`, sent with approve and with `PUT /grants/{id}/snapshot`:
+ * `badRequest` when malformed or empty, `tooLarge` over the size limit
+ * (design.md, "Size limit").
+ */
+export function readBlob(body: Body): Uint8Array {
+  const value = body.blob;
+  const blob = typeof value === 'string' ? decodeBase64url(value) : undefined;
+  if (blob === undefined || blob.length === 0) throw new ApiError('badRequest');
+  if (blob.length > MAX_BLOB_BYTES) throw new ApiError('tooLarge');
+  return blob;
 }
 
 // MARK: Sizes
