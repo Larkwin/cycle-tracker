@@ -168,7 +168,7 @@ The service is done on dev by 24 November. The Circle and Viewer screens run to 
 | 16 | Operations in CDK: alarms, budget, throttling, log retention, no IP addresses in logs | Claude | 6 | 2 to 3 | 2026-11-24 | Done locally (Kiro, 22 November): the alarms, the budget (in `SharingDev` only), the function's log group kept for 7 days, no API access logs and the narrower table permissions, in `infra/sharing-stack.ts`, with assertions on both stacks' templates. The alarm address is the `AlarmEmail` parameter, passed at deploy time. Deployed to `SharingDev` (Kiro, 22 November). The CDK feature flags are set (Kiro, 22 November): 103 flags at their recommended values in `cdk.json`, deployed with step 18 |
 | 17 | Confirm the alarm email subscription (click the link AWS sends) | Diya | 16 | 0.1 | 2026-11-24 | Done (Ian, 22 November): `SharingDev`'s subscription is confirmed |
 | 18 | Deploy dev and run the smoke test | Claude | 15, 16 | 1 | 2026-11-24 | Done (Kiro, 22 November): `SharingDev` now runs steps 12 to 16 and the service side of step 20, with the 103 CDK feature flags, the two alarms, the budget, the 7-day log group and the narrower table permissions. Its address didn't change. The full smoke test passed all 24 checks against it, with no `AccessDeniedException` in the logs. The log group Lambda created on 19 November is deleted (Claude, 22 November) |
-| 19 | `SyncClient` (task 7.3), in the second Claude session | Claude | 10 | 7 to 9 | 2026-11-23 | Not started |
+| 19 | `SyncClient` (task 7.3), with tasks 7.4 to 7.7, which it calls: part 1 is 7.4, 7.6 and 7.7; part 2 is 7.5 and 7.3 | Claude | 10 | 10 to 13 | 2026-11-23 | Not started |
 | 20 | Invite links: Associated Domains, `.onOpenURL`, the AASA file and the landing page | Claude | 8, 19 | 2 to 3 | 2026-11-24 | Service side done locally (Kiro, 22 November): the landing page at `/i` and the universal-links file, with tests through the handler. Deployed to `SharingDev` (Kiro, 22 November). The phone side (Associated Domains, `.onOpenURL`, reading the fragment) waits for its own task |
 | 21 | Wire sharing into the app (task 10.1, sharing parts) | Claude | 19 | 2 to 3 | 2026-11-25 | Not started |
 | 22 | Circle, Add a person, Preview, Invite and the approval card (task 8.8) | Claude | 21 | 8 to 12 | 2026-11-30 | Not started |
@@ -353,7 +353,7 @@ Phase 3 ends on Tuesday 1 December, with sharing working end to end in the app a
   - approve, reject and decline.
 - **Backoff:** exponential backoff on errors.
 
-The base URL comes from an Info.plist key that each build configuration sets through an xcconfig: Debug points at `SharingDev`, and Release at `SharingProd`. The tests use a `URLProtocol` stub.
+The base URL comes from an Info.plist key that each build configuration sets through an xcconfig: Debug points at `SharingDev`, and Release at `SharingProd`. The tests use a `URLProtocol` stub. **Decided (Claude, 22 November):** the two API hosts may be written in the xcconfigs, and at step 20 in the Associated Domains entitlement. They're public: the AASA file, the app itself and TestFlight's privacy link all carry them. The repo still holds no account id, alarm address or keys.
 
 **Invite links (step 20).**
 
@@ -396,7 +396,7 @@ These are the longest steps on Claude's side, 14 to 22 hours together.
 
 It is skipped unless `SHARING_DEV_URL` is set, so routine `swift test` runs stay offline.
 
-**Production (step 25, Claude).** `npx cdk deploy SharingProd` creates a separate table and API. Release builds point at it from here on.
+**Production (step 25, Claude).** `npx cdk deploy SharingProd` creates a separate table and API. Release builds point at it from here on. **Moved earlier (Claude, 22 November, so Ian can close task 7.1):** `SharingProd`'s first deploy and its smoke test happen now, before step 19, so task 7.1 can close. It holds no real data until the sharing build reaches TestFlight (step 27), so deploying it again later costs nothing. Step 25 keeps the rest: point Release builds at it, deploy it again if steps 19 to 24 changed the service, and run the smoke test against it again.
 
 ## Phase 4: test on two phones, ship and submit (steps 26 to 30)
 
