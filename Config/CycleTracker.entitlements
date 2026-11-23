@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The app's entitlements (CODE_SIGN_ENTITLEMENTS in Config/Debug.xcconfig and
+  Config/Release.xcconfig).
+  - Associated Domains (task 7.9): invite links on the Sharing Service's host
+    open the app. SHARING_SERVICE_HOST is SharingDev's in Debug and
+    SharingProd's in Release. ASSOCIATED_DOMAINS_MODE is "?mode=developer" in
+    Debug only, so a development build fetches the universal-links file from
+    the host itself rather than through Apple's cache.
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>applinks:$(SHARING_SERVICE_HOST)$(ASSOCIATED_DOMAINS_MODE)</string>
+	</array>
+</dict>
+</plist>

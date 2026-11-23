@@ -785,6 +785,10 @@ The client treats network failures, `429` (the API's throttling) and any `5xx` a
 
 The link is `https://<api host>/i#<inviteId>.<token>`, with the token in base64url. The part after `#` never reaches a server, so neither the Sharing Service nor anything that logs URLs sees the token.
 
+- `InviteLink` in `CycleStore` is the one place that makes and reads it. The owner's phone makes it from `SyncClient`'s `CreatedInvite`, with the invite id in lower case.
+- The recipient's phone reads it strictly: `https`, this build's API host with no port or user, exactly `/i` with no query, and a fragment of a UUID and a base64url token of at least 16 bytes, joined by one `.`. It ignores anything else.
+- The Associated Domains entitlement is `applinks:<api host>`, with `?mode=developer` in Debug builds only. `.onOpenURL` in `AppRootView` receives universal links and hands a valid link to the app composition.
+
 #### ETag and polling
 
 - The ETag is the copy's `seq` in quotes, for example `"42"`. The Viewer's app sends it back in `If-None-Match`.

@@ -52,10 +52,10 @@ import Observation
 // `SyncClient` exists (task 7.3, CycleStore), and task 10.1 wires it in. The
 // recipe is in the header of BackgroundShareSync.swift; each place it plugs in
 // here is marked `// 10.1 sharing:`. Until then the app makes no `SyncClient`,
-// `Outbox`,
-// `ShareUploadCoordinator`, `ViewerStore`, `ViewerSyncEngine`, background
-// registration, viewer-only mode or invite link handling, and the app opens no
-// network connection.
+// `Outbox`, `ShareUploadCoordinator`, `ViewerStore`, `ViewerSyncEngine`,
+// background registration or viewer-only mode, and the app opens no network
+// connection. An invite link the app is opened with is read and kept as
+// `pendingInviteLink` (task 7.9), and nothing acts on it yet.
 
 /// What the composition makes and opens. The app uses `live(prepareStore:)`;
 /// tests pass in-memory secrets, temporary folders and fakes.
@@ -75,6 +75,9 @@ public struct AppEnvironment {
     /// Runs once on each newly opened store, before anything reads it. The app
     /// uses it only in DEBUG builds, for the sample history.
     public var prepareStore: @MainActor (any LogStore) async -> Void
+    /// This build's Sharing Service host. Invite links for any other host are
+    /// ignored, and with none every link is.
+    public var serviceHost: String?
 
     public init(makeDeleteExecutor: @escaping @MainActor () throws -> DeleteExecutor,
                 openDatabase: @escaping @MainActor () throws -> AppDatabase,
@@ -84,7 +87,8 @@ public struct AppEnvironment {
                 clock: DayClock = .system,
                 notificationCenter: NotificationCenter = .default,
                 exportWriter: any ExportFileWriting = TemporaryExportFileWriter(),
-                prepareStore: @escaping @MainActor (any LogStore) async -> Void = { _ in }) {
+                prepareStore: @escaping @MainActor (any LogStore) async -> Void = { _ in },
+                serviceHost: String? = nil) {
         self.makeDeleteExecutor = makeDeleteExecutor
         self.openDatabase = openDatabase
         self.makeAppLock = makeAppLock
@@ -94,6 +98,7 @@ public struct AppEnvironment {
         self.notificationCenter = notificationCenter
         self.exportWriter = exportWriter
         self.prepareStore = prepareStore
+        self.serviceHost = serviceHost
     }
 
     /// The app's real locations, the Keychain, `LocalAuthentication` and the
@@ -107,7 +112,8 @@ public struct AppEnvironment {
             openDatabase: { try StoreBootstrap.live().open().database },
             makeAppLock: { AppLock.live() },
             makeNotificationCenter: { SystemUserNotificationCenter() },
-            prepareStore: prepareStore
+            prepareStore: prepareStore,
+            serviceHost: SharingServiceConfiguration.host()
         )
     }
 }
@@ -304,6 +310,15 @@ public enum AppPhase {
 @Observable
 public final class AppComposition {
     public private(set) var phase: AppPhase = .launching
+    /// The last valid invite link the app was opened with, until something
+    /// takes it (task 7.9). In memory only, and never logged: it carries the
+    /// invite token.
+    ///
+    /// 10.1 sharing: take it with `takePendingInviteLink()` once the session
+    /// is open, store it with `InviteSecrets.addRecipientInvite`, and show the
+    /// recipient's screens (task 8.9). On a fresh install it skips onboarding
+    /// and starts viewer-only mode (design.md, "Viewer-only mode").
+    public private(set) var pendingInviteLink: InviteLink?
 
     @ObservationIgnored private let environment: AppEnvironment
     private var executor: DeleteExecutor?
@@ -325,6 +340,24 @@ public final class AppComposition {
     /// "Try again" on the unavailable screen.
     public func retry() {
         startLaunchIfNeeded()
+    }
+
+    // MARK: Invite links
+
+    /// `.onOpenURL`: keeps `url` as `pendingInviteLink` when it is a valid
+    /// invite link for this build's host, and ignores anything else. Returns
+    /// whether it kept it. A newer valid link replaces an older one.
+    @discardableResult
+    public func openInviteLink(_ url: URL) -> Bool {
+        guard let host = environment.serviceHost, let link = InviteLink(url: url, host: host) else { return false }
+        pendingInviteLink = link
+        return true
+    }
+
+    /// Hands the pending invite link over and forgets it.
+    public func takePendingInviteLink() -> InviteLink? {
+        defer { pendingInviteLink = nil }
+        return pendingInviteLink
     }
 
     /// The last onboarding screen stored its answers: show the tabs.

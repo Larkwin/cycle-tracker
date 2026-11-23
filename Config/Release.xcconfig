@@ -8,3 +8,10 @@
 // are public (the app, the AASA file and TestFlight's privacy link carry them),
 // so they may be written here. No account id, alarm address or keys.
 SHARING_SERVICE_HOST = eyivd469d0.execute-api.us-east-1.amazonaws.com
+
+// Invite links (task 7.9): Config/CycleTracker.entitlements adds
+// `applinks:$(SHARING_SERVICE_HOST)$(ASSOCIATED_DOMAINS_MODE)`. No developer
+// mode in Release: devices fetch the universal-links file through Apple's
+// cache.
+CODE_SIGN_ENTITLEMENTS = Config/CycleTracker.entitlements
+ASSOCIATED_DOMAINS_MODE =

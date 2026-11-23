@@ -224,6 +224,13 @@ Scope follows the design's first version:
     - The base URL comes from an Info.plist key that each build configuration sets through an xcconfig: Debug points at `SharingDev`, Release at `SharingProd`. Tests use a `URLProtocol` stub, so they need no network
     - Tests, with the stub, for lower-case ids in paths and bodies, the signed string, a retry of the same call after a timeout, each generic invite error outcome above, an approve held while `DELETE /grants` is unconfirmed and sent once it answers `204`, the same after a relaunch with `DELETE /grants` still unconfirmed, a `409 staleSeq` whose `current` equals the `seq` sent reading as stored, and a second upload to the same grant waiting until the first has answered or timed out
     - _Requirements: 8.4, 8.9, 8.11, 8.17, 8.18, 9.7, 12.2_
+  - [x] 7.9 Open invite links on the phone
+    - The Associated Domains entitlement `applinks:` with each build's `SHARING_SERVICE_HOST`, from `Config/Debug.xcconfig` and `Config/Release.xcconfig`, with `?mode=developer` in Debug only. The universal-links file and the `/i` landing page stay with the service (task 7.1)
+    - One place that makes and reads the link `https://<host>/i#<inviteId>.<token>` (design.md "Invite link"). The owner's phone makes it from `SyncClient`'s `CreatedInvite`, with the id in lower case and the token in base64url. The recipient's phone reads it strictly: `https`, this build's host, exactly `/i`, no query, and a fragment of a UUID and a base64url token of at least 16 bytes, joined by one `.`. Anything else is ignored
+    - `.onOpenURL` in `AppRootView` hands a valid link on to the app composition, where task 10.1 picks it up. Storing the invite and showing the recipient's screens belong to tasks 10.1 and 8.9. Nothing logs or stores the link here
+    - The service is not changed unless the phone side cannot work without it
+    - Unit tests for making and reading links, including malformed ones, and for the composition keeping only a valid link
+    - _Requirements: 8.4, 8.12, 8.17_
   - [x] 7.4 Add the redeem key and the grant key MAC to `ShareCrypto`
     - `deriveInviteKeys` derives a third key, `grantKeyMacKey`, with the HKDF info `CycleCore.ShareCrypto.grantKeyMAC.v1`
     - Add `redeemKey(token:)`, `redeemHash(_:)`, `grantKeyMac(keys:inviteId:grantId:wrappedKey:)` and `verifyGrantKeyMac`, which compares in constant time, exactly as design.md "ShareCrypto" specifies (empty HKDF salt, 16-byte ids, the 80-byte wrapped key)
@@ -316,7 +323,7 @@ Scope follows the design's first version:
 - [ ] 10. Wiring and integration
   - [ ] 10.1 Wire the app together
     - App composition for `.tracker` and `.viewerOnly` modes, store to view models to screens, projection to outbox to `SyncClient`, delete executor to settings, notifications to state changes
-    - Invite wiring: an invite link opens the recipient's screens, each open invite in `invite_local` is polled once at app open, and `SyncClient` invite outcomes reach the owner's approval card, the recipient's waiting screens and the invite secret rules (task 7.7). Removing the only invite on a phone with nothing else on it returns the app to the start screen a new install shows. The stored app mode becomes `.viewerOnly` only when the first connection is added after a passing grant key check, so removing the invite before then leaves the phone exactly as a new install
+    - Invite wiring: an invite link, which task 7.9 hands on to the app composition, opens the recipient's screens, each open invite in `invite_local` is polled once at app open, and `SyncClient` invite outcomes reach the owner's approval card, the recipient's waiting screens and the invite secret rules (task 7.7). Removing the only invite on a phone with nothing else on it returns the app to the start screen a new install shows. The stored app mode becomes `.viewerOnly` only when the first connection is added after a passing grant key check, so removing the invite before then leaves the phone exactly as a new install
     - Confirm the app contacts only the Sharing Service host and links no analytics or advertising SDK
     - _Requirements: 8.4, 8.12, 9.3, 12.1, 12.2_
   - [ ]* 10.2 Write integration tests
@@ -357,12 +364,13 @@ Scope follows the design's first version:
     { "id": 5, "tasks": ["6.4", "6.5", "6.7", "6.8", "7.7", "8.3", "8.4", "8.5", "8.6", "8.7", "8.11", "8.12", "8.13"] },
     { "id": 6, "tasks": ["6.9", "7.5", "7.6", "8.10"] },
     { "id": 7, "tasks": ["7.3"] },
-    { "id": 8, "tasks": ["8.8", "8.9"] },
-    { "id": 9, "tasks": ["8.14"] },
-    { "id": 10, "tasks": ["9"] },
-    { "id": 11, "tasks": ["10.1", "11.1"] },
-    { "id": 12, "tasks": ["10.2", "11.2"] },
-    { "id": 13, "tasks": ["12"] }
+    { "id": 8, "tasks": ["7.9"] },
+    { "id": 9, "tasks": ["8.8", "8.9"] },
+    { "id": 10, "tasks": ["8.14"] },
+    { "id": 11, "tasks": ["9"] },
+    { "id": 12, "tasks": ["10.1", "11.1"] },
+    { "id": 13, "tasks": ["10.2", "11.2"] },
+    { "id": 14, "tasks": ["12"] }
   ]
 }
 ```

@@ -28,6 +28,7 @@
 		0A1C00000000000000000007 /* CycleTrackerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CycleTrackerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		5C0F00000000000000000001 /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
 		5C0F00000000000000000002 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
+		5C0F00000000000000000004 /* CycleTracker.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = CycleTracker.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -89,6 +90,7 @@
 			children = (
 				5C0F00000000000000000001 /* Debug.xcconfig */,
 				5C0F00000000000000000002 /* Release.xcconfig */,
+				5C0F00000000000000000004 /* CycleTracker.entitlements */,
 			);
 			path = Config;
 			sourceTree = "<group>";

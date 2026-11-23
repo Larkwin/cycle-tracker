@@ -35,10 +35,12 @@ struct AppRootView: View {
                 default: break
                 }
             }
-            // 10.1 sharing: `.onOpenURL` for invite links goes here. On a fresh
-            // install it skips onboarding and starts viewer-only mode
-            // (design.md, "Viewer-only mode"); in tracker mode it opens the
-            // invite redemption flow (task 8.9).
+            // Invite links (task 7.9), universal links included: SwiftUI routes
+            // them here. The composition keeps a valid one as
+            // `pendingInviteLink` for task 10.1 and ignores anything else.
+            .onOpenURL { url in
+                composition.openInviteLink(url)
+            }
     }
 
     @ViewBuilder

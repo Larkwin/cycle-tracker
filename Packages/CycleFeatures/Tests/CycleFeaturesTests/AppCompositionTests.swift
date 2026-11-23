@@ -306,6 +306,68 @@ final class AppCompositionTests: XCTestCase {
         _ = try await session.lock.unlock(passcode: "1357")
         XCTAssertNotNil(scope.content)
     }
+
+    // MARK: Invite links (task 7.9)
+
+    func testAValidInviteLinkIsKeptUntilTakenAndAnythingElseIsIgnored() async throws {
+        let device = try Device(self)
+        let composition = device.makeComposition()
+        let host = Device.serviceHost
+        let first = try XCTUnwrap(InviteLink(inviteID: UUID(), token: Data(0..<16)))
+        let second = try XCTUnwrap(InviteLink(inviteID: UUID(), token: Data(16..<32)))
+        XCTAssertNil(composition.pendingInviteLink)
+
+        // A cold start from a link can call `.onOpenURL` before the launch ends.
+        XCTAssertTrue(composition.openInviteLink(try XCTUnwrap(first.url(host: host))))
+        XCTAssertEqual(composition.pendingInviteLink, first)
+
+        let firstURL = try XCTUnwrap(first.url(host: host)).absoluteString
+        let ignored = [
+            firstURL.replacingOccurrences(of: host, with: "other.example"),
+            firstURL.replacingOccurrences(of: "/i#", with: "/i/#"),
+            firstURL.replacingOccurrences(of: "https:", with: "http:"),
+            "https://\(host)/i",
+            "https://\(host)/invites/\(first.inviteID.uuidString.lowercased())",
+            "cycletracker://open",
+        ]
+        for text in ignored {
+            XCTAssertFalse(composition.openInviteLink(try XCTUnwrap(URL(string: text))), text)
+            XCTAssertEqual(composition.pendingInviteLink, first, "an ignored link changes nothing: \(text)")
+        }
+
+        await composition.launch()
+        XCTAssertEqual(composition.phase.kind, .onboarding, "nothing acts on the link yet")
+        XCTAssertEqual(composition.pendingInviteLink, first)
+
+        XCTAssertTrue(composition.openInviteLink(try XCTUnwrap(second.url(host: host))))
+        XCTAssertEqual(composition.pendingInviteLink, second, "a newer link replaces the older one")
+        XCTAssertEqual(composition.takePendingInviteLink(), second)
+        XCTAssertNil(composition.pendingInviteLink)
+        XCTAssertNil(composition.takePendingInviteLink())
+    }
+
+    func testOpeningALinkStoresNothing() async throws {
+        let device = try Device(self)
+        let composition = device.makeComposition()
+        await composition.launch()
+        let session = try XCTUnwrap(composition.phase.session)
+        let before = try device.secrets.allAccounts()
+
+        let link = try XCTUnwrap(InviteLink(inviteID: UUID(), token: Data(0..<16)))
+        XCTAssertTrue(composition.openInviteLink(try XCTUnwrap(link.url(host: Device.serviceHost))))
+
+        XCTAssertEqual(try device.secrets.allAccounts(), before, "no Keychain item")
+        XCTAssertEqual(try InviteSecrets(database: session.database, secrets: device.secrets).openInvites(), [],
+                       "no invite_local row")
+    }
+
+    func testWithNoServiceHostEveryLinkIsIgnored() throws {
+        let device = try Device(self)
+        let composition = device.makeComposition(serviceHost: nil)
+        let link = try XCTUnwrap(InviteLink(inviteID: UUID(), token: Data(0..<16)))
+        XCTAssertFalse(composition.openInviteLink(try XCTUnwrap(link.url(host: Device.serviceHost))))
+        XCTAssertNil(composition.pendingInviteLink)
+    }
 }
 
 // MARK: - Shared LogViewModel ownership
@@ -377,7 +439,10 @@ private final class Device {
                 clock: ManualLockClock(), hasher: PasscodeHasher(iterations: 1_000))
     }
 
-    func makeComposition() -> AppComposition {
+    /// The Sharing Service host the test builds use.
+    static let serviceHost = "sharing.example"
+
+    func makeComposition(serviceHost: String? = Device.serviceHost) -> AppComposition {
         AppComposition(environment: AppEnvironment(
             makeDeleteExecutor: { [unowned self] in
                 DeleteExecutor(databaseURL: databaseURL, intent: DeleteIntentFile(url: intentURL),
@@ -395,7 +460,8 @@ private final class Device {
             makeNotificationCenter: { [unowned self] in center },
             clock: clock.dayClock,
             notificationCenter: notifications,
-            exportWriter: TemporaryExportFileWriter(directory: folder.appendingPathComponent("Export"))
+            exportWriter: TemporaryExportFileWriter(directory: folder.appendingPathComponent("Export")),
+            serviceHost: serviceHost
         ))
     }
 
