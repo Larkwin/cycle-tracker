@@ -17,7 +17,8 @@
     "awaitingServer + serverConfirmed -> erased. With an account this is the only way to reach erased.",
     "erased is absorbing. Every event not listed above leaves the state unchanged.",
     "Outputs are functions of the state; see stateOutputs. The identity signing key is kept until erased because DELETE /account needs it.",
-    "Server side: DELETE /account first sets account.status = deleting in one conditional write (reads stop at once), then purges grants, snapshots, invites and push tokens owned by the account, and answers ok only when the purge is complete. A retry continues the purge. A retry after a completed purge answers ok."
+    "Server side: DELETE /account first sets account.status = deleting in one conditional write (reads stop at once), then purges the grants, copies and invites the account owns, the grants made to it with their copies, and the invites it redeemed, approved or not. It deletes the account last, and answers ok only when the purge is complete. A retry continues the purge. A retry after a completed purge answers ok.",
+    "Server side: while a purge is incomplete, a read of a grant made to the deleting account is not modelled, because the purge may already have deleted that grant's copy."
   ],
   "stateOutputs": [
     {"state": {"phase": "intact", "hasAccount": true}, "outputs": {"dataVisible": true, "dbKeyExists": true, "identityKeyExists": true, "intentExists": false}},
@@ -94,8 +95,7 @@
             "g1": {"owner": "A", "viewer": "B", "revoked": false, "generation": 0},
             "g2": {"owner": "A", "viewer": "C", "revoked": false, "generation": 0}
           },
-          "invites": {"i1": {"owner": "A", "state": {"kind": "pending", "failedBinds": 0}}},
-          "pushTokens": ["A", "B"]
+          "invites": {"i1": {"owner": "A", "state": {"kind": "pending", "failedBinds": 0}}}
         }
       },
       "steps": [
@@ -139,8 +139,7 @@
           "grants": {
             "g1": {"owner": "A", "viewer": "B", "revoked": false, "generation": 0}
           },
-          "invites": {},
-          "pushTokens": ["A"]
+          "invites": {}
         }
       },
       "steps": [
@@ -205,8 +204,7 @@
           "invites": {
             "i1": {"owner": "A", "state": {"kind": "pending", "failedBinds": 0}},
             "i2": {"owner": "A", "state": {"kind": "bound", "failedBinds": 1}}
-          },
-          "pushTokens": ["A", "B", "C"]
+          }
         }
       },
       "steps": [
@@ -268,8 +266,7 @@
           "grants": {
             "g1": {"owner": "A", "viewer": "B", "revoked": false, "generation": 0}
           },
-          "invites": {},
-          "pushTokens": ["A"]
+          "invites": {}
         }
       },
       "steps": [
@@ -356,6 +353,64 @@
         {"event": {"type": "localCleanupFailed"}, "expect": {"state": {"phase": "awaitingServer", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}}},
         {"event": {"type": "serverConfirmed"}, "expect": {"state": {"phase": "erased", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": false, "intentExists": false}}},
         {"event": {"type": "confirm"}, "expect": {"state": {"phase": "erased", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": false, "intentExists": false}}}
+      ]
+    },
+    {
+      "id": "delete-service-purges-grants-to-the-account-and-invites-it-redeemed",
+      "title": "DELETE /account also purges the grants made to the account and an invite it redeemed that was never approved, and a retry after a fault finishes the purge",
+      "tags": ["edgeCase"],
+      "requirements": ["9.7", "9.10"],
+      "appliesTo": ["service"],
+      "context": {"account": "A"},
+      "initial": {
+        "saga": {"phase": "intact", "hasAccount": true},
+        "server": {
+          "accounts": {
+            "A": {"status": "active", "generation": 0},
+            "B": {"status": "active", "generation": 0},
+            "C": {"status": "active", "generation": 0}
+          },
+          "grants": {
+            "g1": {"owner": "A", "viewer": "B", "revoked": false, "generation": 0},
+            "g2": {"owner": "B", "viewer": "A", "revoked": false, "generation": 0},
+            "g3": {"owner": "C", "viewer": "A", "revoked": false, "generation": 0}
+          },
+          "invites": {
+            "i1": {"owner": "B", "recipient": "A", "state": {"kind": "bound", "failedBinds": 0}}
+          }
+        }
+      },
+      "steps": [
+        {
+          "event": {"type": "confirm"},
+          "expect": {"state": {"phase": "localErased", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}}
+        },
+        {
+          "event": {"type": "localCleanupDone"},
+          "expect": {"state": {"phase": "awaitingServer", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}},
+          "server": {
+            "request": null,
+            "expect": {"accountStatus": "active", "purgeComplete": false, "reads": [{"viewer": "B", "grant": "g1", "canRead": true}, {"viewer": "A", "grant": "g2", "canRead": true}, {"viewer": "A", "grant": "g3", "canRead": true}]}
+          }
+        },
+        {
+          "event": {"type": "serverFailed"},
+          "expect": {"state": {"phase": "awaitingServer", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": true, "intentExists": true}},
+          "server": {
+            "request": "DELETE /account",
+            "fault": "failMidPurge",
+            "expect": {"response": "error", "accountStatus": "deleting", "purgeComplete": false, "reads": [{"viewer": "B", "grant": "g1", "canRead": false}]}
+          }
+        },
+        {
+          "event": {"type": "serverConfirmed"},
+          "expect": {"state": {"phase": "erased", "hasAccount": true}, "outputs": {"dataVisible": false, "dbKeyExists": false, "identityKeyExists": false, "intentExists": false}},
+          "server": {
+            "request": "DELETE /account",
+            "fault": "none",
+            "expect": {"response": "ok", "purgeComplete": true, "reads": [{"viewer": "B", "grant": "g1", "canRead": false}, {"viewer": "A", "grant": "g2", "canRead": false}, {"viewer": "A", "grant": "g3", "canRead": false}]}
+          }
+        }
       ]
     }
   ]

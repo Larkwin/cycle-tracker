@@ -21,6 +21,7 @@
   "devDependencies": {
     "@types/aws-lambda": "8.10.164",
     "@types/node": "24.19.2",
+    "ajv": "8.20.0",
     "aws-cdk": "2.1149.0",
     "aws-cdk-lib": "2.277.0",
     "constructs": "10.8.1",

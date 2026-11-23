@@ -15,6 +15,10 @@ Standard library only. It checks that:
   Properties 24 and 33;
 - every scenario step agrees with its table (invite, delete saga) or with a
   small reference model (grant ledger);
+- every invite scenario the service replays also agrees with a small model of
+  the Sharing Service's invite writes (design.md, "The writes that carry the
+  rules" and "Repeated writes"), and the service-only events, fields and
+  stored checks appear only in service-only scenarios;
 - scenario ids are unique across files.
 
 This lints the fixtures themselves. It is not part of the app or the service.
@@ -25,7 +29,8 @@ from __future__ import annotations
 import copy
 import json
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
+from itertools import count
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -105,6 +110,163 @@ INVITE_EVENTS = [
 TIME_CLASSES = ["beforeExpiry", "atOrAfterExpiry"]
 DEAD = {"kind": "dead"}
 APPROVE_VALID = {"type": "ownerApprove", "macValid": True}
+CLIENT_INVITE_EVENTS = {key(e) for e in INVITE_EVENTS}
+OWNER_EVENTS = {"ownerReject", "ownerApprove", "ownerRevokeInvite", "ownerCreate"}
+
+
+def replay_invite_table(where: str, sc: dict, rows: dict) -> list[bool]:
+    """Replays a client scenario through the table. Returns whether each step was applied."""
+    ctx_expires = instant(sc["context"]["expiresAt"])
+    state = sc["initial"]
+    applied: list[bool] = []
+    for n, step in enumerate(sc["steps"]):
+        if state["kind"] == "absent":
+            got, out = state, "refused"
+        else:
+            t = "beforeExpiry" if instant(step["now"]) < ctx_expires else "atOrAfterExpiry"
+            row = rows.get((key(state), key(step["event"]), t))
+            if row is None:
+                fail(where, f"step {n}: no table row for {key(state)} + {key(step['event'])} at {t}")
+                break
+            got, out = row["to"], row["outcome"]
+        exp = step["expect"]
+        if key(got) != key(exp["state"]) or out != exp["outcome"]:
+            fail(where, f"step {n}: table gives {key(got)} {out}, fixture expects {key(exp['state'])} {exp['outcome']}")
+        state = exp["state"]
+        applied.append(out == "applied")
+    return applied
+
+
+def service_invite_view(inv: dict | None, now: datetime, expires: datetime) -> dict:
+    """The stored invite in the fixture's terms. An expired invite is dead in effect."""
+    if inv is None:
+        return {"kind": "absent"}
+    kind = inv["kind"]
+    if kind == "dead" or (kind in ("pending", "bound") and now >= expires) or (kind == "active" and now >= inv["ttl"]):
+        return DEAD
+    if kind == "active":
+        return {"kind": "active"}
+    return {"kind": kind, "failedBinds": inv["failedBinds"]}
+
+
+def replay_invite_service(where: str, sc: dict, constants: dict) -> list[bool]:
+    """Replays a service scenario through a small model of the service's invite
+    writes. It tracks which redeem (bindMac) the invite holds, so it can check
+    the repeats, the bindMac matches and `expect.stored`. Returns whether each
+    step was applied."""
+    ctx = sc["context"]
+    owner, expires = ctx["owner"], instant(ctx["expiresAt"])
+    pick_up = timedelta(seconds=constants["pickUpSeconds"])
+    initial = sc["initial"]
+    if initial["kind"] == "absent":
+        inv = None
+    elif initial["kind"] == "pending":
+        inv = {"kind": "pending", "failedBinds": initial["failedBinds"], "recipient": None, "mac": None, "ttl": expires, "approve": None}
+    else:
+        fail(where, "a service scenario starts pending or absent, which the service replay reaches through the API")
+        return []
+    macs = count(1)
+    grants = count(1)
+    last_redeem: dict[str, int] = {}
+    last_reject: int | None = None
+    last_approve: tuple[int, int] | None = None
+    applied: list[bool] = []
+
+    def held_mac() -> int:
+        return inv["mac"] if inv is not None and inv["mac"] is not None else next(macs)
+
+    for n, step in enumerate(sc["steps"]):
+        now, actor, ev = instant(step["now"]), step["actor"], step["event"]
+        t, repeat, mismatched = ev["type"], ev.get("repeat", False), ev.get("bindMac") == "mismatched"
+        ok = False
+        if t == "redeem":
+            if repeat:
+                if actor not in last_redeem:
+                    fail(where, f"step {n}: a repeat redeem needs an earlier redeem by {actor}")
+                    break
+                mac = last_redeem[actor]
+            else:
+                mac = last_redeem[actor] = next(macs)
+            if inv is not None and inv["kind"] == "pending" and now < expires and actor != owner:
+                inv.update(kind="bound", recipient=actor, mac=mac)
+                ok = True
+            elif inv is not None and inv["recipient"] == actor and inv["mac"] == mac:
+                ok = (inv["kind"] == "bound" and now < expires) or (inv["kind"] == "active" and now < inv["ttl"])
+        elif t == "ownerReject" or (t == "ownerApprove" and not ev["macValid"]):
+            if repeat:
+                if last_reject is None:
+                    fail(where, f"step {n}: a repeat reject needs an earlier reject")
+                    break
+                mac = last_reject
+            else:
+                mac = last_reject = next(macs) if mismatched else held_mac()
+            if inv is not None and inv["kind"] == "bound" and now < expires and inv["mac"] == mac:
+                failed = inv["failedBinds"] + 1
+                inv.update(
+                    kind="dead" if failed >= constants["maxFailedBinds"] else "pending",
+                    failedBinds=failed,
+                    recipient=None,
+                    mac=None,
+                )
+                ok = True
+        elif t == "ownerApprove":
+            if repeat:
+                if last_approve is None:
+                    fail(where, f"step {n}: a repeat approve needs an earlier approve")
+                    break
+                approve = last_approve
+            else:
+                approve = last_approve = (next(grants), next(macs) if mismatched else held_mac())
+            if inv is not None and inv["kind"] == "active" and inv["approve"] == approve:
+                ok = True
+            elif inv is not None and inv["kind"] == "bound" and now < expires and inv["mac"] == approve[1]:
+                inv.update(kind="active", approve=approve, ttl=now + pick_up)
+                ok = True
+        elif t == "ownerRevokeInvite":
+            if inv is not None and inv["kind"] in ("pending", "bound") and now < expires:
+                inv.update(kind="dead", recipient=None, mac=None)
+                ok = True
+        elif t == "ownerCreate":
+            if inv is None:
+                fail(where, f"step {n}: ownerCreate repeats the create, so the invite must exist")
+                break
+            ok = True
+        elif t == "read":
+            usable = inv is not None and (
+                (inv["kind"] in ("pending", "bound") and now < expires) or (inv["kind"] == "active" and now < inv["ttl"])
+            )
+            ok = usable and actor in (owner, inv["recipient"])
+        else:
+            fail(where, f"step {n}: the service model has no event {t}")
+            break
+
+        got, out = service_invite_view(inv, now, expires), "applied" if ok else "refused"
+        exp = step["expect"]
+        if key(got) != key(exp["state"]) or out != exp["outcome"]:
+            fail(where, f"step {n}: the service model gives {key(got)} {out}, fixture expects {key(exp['state'])} {exp['outcome']}")
+            break
+        stored = exp.get("stored")
+        if stored is not None:
+            if inv is None:
+                fail(where, f"step {n}: stored checks need a stored invite")
+            elif "recipient" in stored and stored["recipient"] != inv["recipient"]:
+                fail(where, f"step {n}: stored.recipient should be {inv['recipient']}")
+            elif "ttl" in stored and instant(stored["ttl"]) != inv["ttl"]:
+                fail(where, f"step {n}: stored.ttl should be {inv['ttl'].isoformat()}")
+        applied.append(ok)
+    return applied
+
+
+def check_concurrent(where: str, sc: dict, applied: list[bool]) -> None:
+    conc = sc.get("concurrent")
+    if not conc or len(applied) != len(sc["steps"]):
+        return
+    if any(i >= len(sc["steps"]) for i in conc["steps"]):
+        fail(where, "concurrent.steps refers to a missing step")
+    elif sorted(conc["steps"]) != list(range(min(conc["steps"]), max(conc["steps"]) + 1)):
+        fail(where, "concurrent.steps must be consecutive steps")
+    elif sum(applied[i] for i in conc["steps"]) != conc["expectApplied"]:
+        fail(where, "concurrent.expectApplied does not match the steps' outcomes")
 
 
 def check_invite(name: str, doc: dict) -> None:
@@ -143,8 +305,8 @@ def check_invite(name: str, doc: dict) -> None:
         if t == "beforeExpiry" and out == "refused" and to != frm:
             fail(where, "a refused event before expiry must not change the state")
 
-    owner_events = {"ownerReject", "ownerApprove", "ownerRevokeInvite"}
-    lifetime = doc["constants"]["lifetimeSeconds"]
+    constants = doc["constants"]
+    lifetime = constants["lifetimeSeconds"]
     for sc in doc["scenarios"]:
         where = f"{name} scenario {sc['id']}"
         ctx = sc["context"]
@@ -153,39 +315,24 @@ def check_invite(name: str, doc: dict) -> None:
             fail(where, "expiresAt - createdAt must equal constants.lifetimeSeconds")
         if sc["initial"]["kind"] == "absent" and sc["appliesTo"] != ["service"]:
             fail(where, "an absent initial state is for service-only scenarios")
-        state = sc["initial"]
+        client = "client" in sc["appliesTo"]
         previous = None
-        applied: list[bool] = []
         for n, step in enumerate(sc["steps"]):
             now = instant(step["now"])
             if previous is not None and now < previous:
                 fail(where, f"step {n}: now goes backwards")
             previous = now
             ev_type = step["event"]["type"]
-            if ev_type in owner_events and step["actor"] != ctx["owner"]:
+            if ev_type in OWNER_EVENTS and step["actor"] != ctx["owner"]:
                 fail(where, f"step {n}: owner events must have actor == context.owner")
             if ev_type == "redeem" and step["actor"] == ctx["owner"]:
                 fail(where, f"step {n}: the owner cannot be the redeemer")
-            if state["kind"] == "absent":
-                got, out = state, "refused"
-            else:
-                t = "beforeExpiry" if now < ctx_expires else "atOrAfterExpiry"
-                row = rows.get((key(state), key(step["event"]), t))
-                if row is None:
-                    fail(where, f"step {n}: no table row for {key(state)} + {key(step['event'])} at {t}")
-                    break
-                got, out = row["to"], row["outcome"]
-            exp = step["expect"]
-            if key(got) != key(exp["state"]) or out != exp["outcome"]:
-                fail(where, f"step {n}: table gives {key(got)} {out}, fixture expects {key(exp['state'])} {exp['outcome']}")
-            state = exp["state"]
-            applied.append(out == "applied")
-        conc = sc.get("concurrent")
-        if conc:
-            if any(i >= len(sc["steps"]) for i in conc["steps"]):
-                fail(where, "concurrent.steps refers to a missing step")
-            elif sum(applied[i] for i in conc["steps"]) != conc["expectApplied"]:
-                fail(where, "concurrent.expectApplied does not match the steps' outcomes")
+            if client and (key(step["event"]) not in CLIENT_INVITE_EVENTS or "stored" in step["expect"]):
+                fail(where, f"step {n}: a scenario the client replays uses only client events, and no stored checks")
+        if client:
+            check_concurrent(where, sc, replay_invite_table(where, sc, rows))
+        if "service" in sc["appliesTo"]:
+            check_concurrent(where, sc, replay_invite_service(where, sc, constants))
 
 
 # ---------------------------------------------------------------- grant ledger
@@ -311,6 +458,27 @@ def expected_outputs(state: dict) -> dict:
     }
 
 
+def check_server_seed(where: str, seed: dict) -> None:
+    """The service replay reaches the seed through the API, so it must be consistent."""
+    accounts = seed["accounts"]
+    for gid, grant in seed["grants"].items():
+        if grant["owner"] not in accounts or grant["viewer"] not in accounts:
+            fail(where, f"seed grant {gid} names an unknown account")
+        elif grant["owner"] == grant["viewer"]:
+            fail(where, f"seed grant {gid} has the same owner and viewer")
+        elif grant["generation"] > accounts[grant["owner"]]["generation"]:
+            fail(where, f"seed grant {gid} is newer than its owner's generation")
+    for iid, invite in seed["invites"].items():
+        kind = invite["state"]["kind"]
+        if invite["owner"] not in accounts:
+            fail(where, f"seed invite {iid} names an unknown owner")
+        if kind not in ("pending", "bound", "dead"):
+            fail(where, f"seed invite {iid} is {kind}; an active invite comes with its grant")
+        recipient = invite.get("recipient")
+        if recipient is not None and (kind != "bound" or recipient not in accounts or recipient == invite["owner"]):
+            fail(where, f"seed invite {iid}: a recipient is a known account other than the owner, on a bound invite")
+
+
 def check_delete_saga(name: str, doc: dict) -> None:
     rows: dict[tuple, dict] = {}
     for i, row in enumerate(doc["table"]["rows"]):
@@ -367,6 +535,8 @@ def check_delete_saga(name: str, doc: dict) -> None:
         where = f"{name} scenario {sc['id']}"
         state = sc["initial"]["saga"]
         seed = sc["initial"].get("server")
+        if seed is not None:
+            check_server_seed(where, seed)
         server_status, purged = "active", False
         for n, step in enumerate(sc["steps"]):
             e = step["event"]["type"]
@@ -416,12 +586,16 @@ def check_delete_saga(name: str, doc: dict) -> None:
                     fail(where, f"step {n}: accountStatus is unspecified after the purge completes")
                 elif sexp["accountStatus"] != server_status:
                     fail(where, f"step {n}: accountStatus should be {server_status}")
+            account = sc["context"]["account"]
             for read in sexp["reads"]:
                 grant = seed["grants"].get(read["grant"])
+                linked = grant is not None and account in (grant["owner"], grant["viewer"])
+                if linked and grant["viewer"] == account and server_status == "deleting" and not purged:
+                    fail(where, f"step {n}: read {key(read)} of a grant made to the account while its purge is incomplete is not modelled")
                 ok = False
-                if grant is not None and not (purged and grant["owner"] == sc["context"]["account"]):
+                if grant is not None and not (purged and linked):
                     owner = grant["owner"]
-                    owner_status = server_status if owner == sc["context"]["account"] else seed["accounts"][owner]["status"]
+                    owner_status = server_status if owner == account else seed["accounts"][owner]["status"]
                     ok = (
                         grant["viewer"] == read["viewer"]
                         and not grant["revoked"]

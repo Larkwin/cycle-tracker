@@ -70,11 +70,15 @@
       "properties": {
         "constants": {
           "type": "object",
-          "required": ["lifetimeSeconds", "maxFailedBinds"],
+          "required": ["lifetimeSeconds", "maxFailedBinds", "pickUpSeconds"],
           "additionalProperties": false,
           "properties": {
             "lifetimeSeconds": {"const": 604800},
-            "maxFailedBinds": {"const": 3}
+            "maxFailedBinds": {"const": 3},
+            "pickUpSeconds": {
+              "description": "Service only: how long after approval an active invite can still be read and redeemed again. Approve sets its ttl to the approval time plus this.",
+              "const": 2592000
+            }
           }
         },
         "table": {
@@ -149,6 +153,74 @@
         }
       ]
     },
+    "inviteServiceEvent": {
+      "description": "An invite event in a scenario step: a client event, or one of the service-only events and forms. See the rules in invite.json.",
+      "oneOf": [
+        {"$ref": "#/$defs/inviteEvent"},
+        {
+          "description": "Service only: the actor's last call of this kind again, byte for byte. For ownerCreate, the owner's POST /invites with the same redeemHash.",
+          "type": "object",
+          "required": ["type", "repeat"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {"enum": ["redeem", "ownerReject", "ownerCreate"]},
+            "repeat": {"const": true}
+          }
+        },
+        {
+          "description": "Service only: the last approve again, byte for byte.",
+          "type": "object",
+          "required": ["type", "macValid", "repeat"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {"const": "ownerApprove"},
+            "macValid": {"const": true},
+            "repeat": {"const": true}
+          }
+        },
+        {
+          "description": "Service only: a reject carrying a bindMac the invite does not hold.",
+          "type": "object",
+          "required": ["type", "bindMac"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {"const": "ownerReject"},
+            "bindMac": {"const": "mismatched"}
+          }
+        },
+        {
+          "description": "Service only: an approve carrying a bindMac the invite does not hold.",
+          "type": "object",
+          "required": ["type", "macValid", "bindMac"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {"const": "ownerApprove"},
+            "macValid": {"const": true},
+            "bindMac": {"const": "mismatched"}
+          }
+        },
+        {
+          "description": "Service only: GET /invites/{id} by the actor.",
+          "type": "object",
+          "required": ["type"],
+          "additionalProperties": false,
+          "properties": {"type": {"const": "read"}}
+        }
+      ]
+    },
+    "inviteStored": {
+      "description": "Service only: what the stored invite item holds after the step.",
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "recipient": {
+          "description": "The account whose last redeem the invite holds, as recipientId, recipientPub, bindMac, sealedName and GSI2PK = VIEWER#<recipientId>. null: the invite holds none of the five.",
+          "oneOf": [{"$ref": "#/$defs/accountId"}, {"type": "null"}]
+        },
+        "ttl": {"$ref": "#/$defs/timestamp"}
+      }
+    },
     "inviteOutcome": {"enum": ["applied", "refused"]},
     "inviteRow": {
       "type": "object",
@@ -163,7 +235,30 @@
       }
     },
     "inviteScenario": {
-      "allOf": [{"$ref": "#/$defs/scenarioBase"}],
+      "allOf": [
+        {"$ref": "#/$defs/scenarioBase"},
+        {
+          "description": "An absent initial state is for service-only scenarios.",
+          "if": {"properties": {"initial": {"properties": {"kind": {"const": "absent"}}, "required": ["kind"]}}},
+          "then": {"properties": {"appliesTo": {"const": ["service"]}}}
+        },
+        {
+          "description": "A scenario the client replays uses only client events, and no stored checks.",
+          "if": {"properties": {"appliesTo": {"contains": {"const": "client"}}}},
+          "then": {
+            "properties": {
+              "steps": {
+                "items": {
+                  "properties": {
+                    "event": {"$ref": "#/$defs/inviteEvent"},
+                    "expect": {"not": {"required": ["stored"]}}
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
       "required": ["context"],
       "properties": {
         "context": {
@@ -189,8 +284,6 @@
         },
         "steps": {"items": {"$ref": "#/$defs/inviteStep"}}
       },
-      "if": {"properties": {"initial": {"properties": {"kind": {"const": "absent"}}, "required": ["kind"]}}},
-      "then": {"properties": {"appliesTo": {"const": ["service"]}}},
       "unevaluatedProperties": false
     },
     "inviteStep": {
@@ -200,14 +293,15 @@
       "properties": {
         "now": {"$ref": "#/$defs/timestamp"},
         "actor": {"$ref": "#/$defs/accountId"},
-        "event": {"$ref": "#/$defs/inviteEvent"},
+        "event": {"$ref": "#/$defs/inviteServiceEvent"},
         "expect": {
           "type": "object",
           "required": ["state", "outcome"],
           "additionalProperties": false,
           "properties": {
             "state": {"$ref": "#/$defs/inviteStateOrAbsent"},
-            "outcome": {"$ref": "#/$defs/inviteOutcome"}
+            "outcome": {"$ref": "#/$defs/inviteOutcome"},
+            "stored": {"$ref": "#/$defs/inviteStored"}
           }
         }
       }
@@ -445,16 +539,18 @@
     },
     "serverSeed": {
       "type": "object",
-      "required": ["accounts", "grants", "invites", "pushTokens"],
+      "required": ["accounts", "grants", "invites"],
       "additionalProperties": false,
       "properties": {
         "accounts": {"$ref": "#/$defs/accountMap"},
         "grants": {
+          "description": "Each grant comes with the active invite it was approved from.",
           "type": "object",
           "propertyNames": {"$ref": "#/$defs/grantId"},
           "additionalProperties": {"$ref": "#/$defs/serverGrant"}
         },
         "invites": {
+          "description": "Invites that are not behind a grant: pending, bound or dead.",
           "type": "object",
           "propertyNames": {"$ref": "#/$defs/inviteId"},
           "additionalProperties": {
@@ -463,11 +559,14 @@
             "additionalProperties": false,
             "properties": {
               "owner": {"$ref": "#/$defs/accountId"},
+              "recipient": {
+                "description": "Bound invites only: the account whose redeem the invite holds. Omitted: an account the scenario names nowhere else.",
+                "$ref": "#/$defs/accountId"
+              },
               "state": {"$ref": "#/$defs/inviteState"}
             }
           }
-        },
-        "pushTokens": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/accountId"}}
+        }
       }
     },
     "serverRead": {
@@ -487,7 +586,10 @@
       "properties": {
         "response": {"enum": ["ok", "error", "noResponse"]},
         "accountStatus": {"enum": ["active", "deleting"]},
-        "purgeComplete": {"type": "boolean"},
+        "purgeComplete": {
+          "description": "True when the account is gone, and no grant or copy it owns or that was made to it, and no invite it owns or redeemed, is left.",
+          "type": "boolean"
+        },
         "reads": {"type": "array", "items": {"$ref": "#/$defs/serverRead"}}
       }
     },
@@ -516,7 +618,14 @@
       ]
     },
     "deleteScenario": {
-      "allOf": [{"$ref": "#/$defs/scenarioBase"}],
+      "allOf": [
+        {"$ref": "#/$defs/scenarioBase"},
+        {
+          "description": "A scenario the service replays names the deleting account and seeds the service.",
+          "if": {"properties": {"appliesTo": {"contains": {"const": "service"}}}},
+          "then": {"required": ["context"], "properties": {"initial": {"required": ["server"]}}}
+        }
+      ],
       "properties": {
         "context": {
           "type": "object",
@@ -535,8 +644,6 @@
         },
         "steps": {"items": {"$ref": "#/$defs/deleteStep"}}
       },
-      "if": {"properties": {"appliesTo": {"contains": {"const": "service"}}}},
-      "then": {"required": ["context"], "properties": {"initial": {"required": ["server"]}}},
       "unevaluatedProperties": false
     },
     "deleteStep": {

@@ -2,16 +2,19 @@
   "$schema": "./transition-fixture.schema.json",
   "formatVersion": 1,
   "machine": "invite",
-  "description": "Invite state machine: step(state, event, now, expiresAt) -> state. Single use, 7-day expiry, three rejected binds kill the invite, Decline is ownerRevokeInvite.",
+  "description": "Invite state machine: step(state, event, now, expiresAt) -> state. Single use, 7-day expiry, three rejected binds kill the invite, Decline is ownerRevokeInvite. Service-only scenarios add the Sharing Service's repeated writes, bindMac matching, reads and stored fields.",
   "designRefs": [
     "design.md > Invite flow (Req 8.4, 8.17)",
     "design.md > CycleCore (pure) > InviteState, step",
-    "design.md > Property 24: Invites are single-use, expiring and bounded"
+    "design.md > Property 24: Invites are single-use, expiring and bounded",
+    "design.md > Sharing Service API > The writes that carry the rules",
+    "design.md > Sharing Service API > Repeated writes"
   ],
   "requirements": ["8.4", "8.17", "8.18"],
   "constants": {
     "lifetimeSeconds": 604800,
-    "maxFailedBinds": 3
+    "maxFailedBinds": 3,
+    "pickUpSeconds": 2592000
   },
   "rules": [
     "An invite is usable while now < expiresAt. At now == expiresAt it is expired.",
@@ -23,7 +26,16 @@
     "bound(f) + ownerReject, or + ownerApprove(macValid: false) -> pending(f + 1), or dead when f + 1 == maxFailedBinds.",
     "pending or bound + ownerRevokeInvite -> dead. Decline on the approval card is ownerRevokeInvite.",
     "Owner reject or approve on pending is refused and leaves the state unchanged.",
-    "outcome is 'applied' when the event was valid in the state and the table's transition ran, and 'refused' otherwise."
+    "outcome is 'applied' when the event was valid in the state and the table's transition ran, and 'refused' otherwise.",
+    "Service: applied means the call answered 2xx, and refused means it got the generic invite error. absent means no invite with that id exists, and every event on it is refused.",
+    "Service: an invite never becomes dead by itself. A pending or bound invite at or after expiresAt, and an active invite at or after its ttl, count as dead, because every call refuses them. DynamoDB TTL removes the item later.",
+    "Service: create sets ttl to expiresAt. Approve sets it to the approval time + pickUpSeconds, the 30 days in which the active invite can still be read.",
+    "Service only: every redeem without repeat carries a new bindMac. redeem with repeat: true sends the actor's last redeem again, byte for byte. It is applied and changes nothing while the invite holds that redeem and is bound before expiresAt, or active before its ttl. On a pending invite it binds, as any redeem does.",
+    "Service only: ownerReject and ownerApprove(macValid: false) are both a reject carrying the invite's bindMac. ownerReject with bindMac: mismatched carries a bindMac the invite does not hold, and is refused. ownerReject with repeat: true sends the owner's last reject again, which is refused unless the invite holds that same bind again.",
+    "Service only: ownerApprove(macValid: true) carries the invite's bindMac and a new grant id. With bindMac: mismatched it carries a bindMac the invite does not hold, and is refused. With repeat: true it sends the last approve again, which is applied and changes nothing while the invite is active from that approve.",
+    "Service only: ownerCreate with repeat: true is the owner's POST /invites again with the same redeemHash. It is applied and changes nothing, in every state.",
+    "Service only: read is GET /invites/{id} by the actor. It is applied while the invite is pending or bound before expiresAt, or active before its ttl, and the actor is its owner or the recipient it holds. Otherwise it is refused. It changes nothing.",
+    "Service only: expect.stored checks the stored item. recipient names the account whose last redeem the invite holds, as recipientId, recipientPub, bindMac, sealedName and GSI2PK = VIEWER#<recipientId>, or is null when the invite holds none of the five. ttl is the item's ttl."
   ],
   "table": {
     "expiresAt": "2026-11-20T12:00:00Z",
@@ -284,6 +296,135 @@
       "initial": {"kind": "absent"},
       "steps": [
         {"now": "2026-11-14T09:00:00Z", "actor": "B", "event": {"type": "redeem"}, "expect": {"state": {"kind": "absent"}, "outcome": "refused"}}
+      ]
+    },
+    {
+      "id": "invite-service-exact-repeats",
+      "title": "Exact repeats of create, redeem and approve each answer 204 and change nothing",
+      "tags": ["edgeCase"],
+      "requirements": ["8.4", "8.18"],
+      "appliesTo": ["service"],
+      "context": {"owner": "A", "createdAt": "2026-11-13T12:00:00Z", "expiresAt": "2026-11-20T12:00:00Z"},
+      "initial": {"kind": "pending", "failedBinds": 0},
+      "steps": [
+        {"now": "2026-11-13T12:00:30Z", "actor": "A", "event": {"type": "ownerCreate", "repeat": true}, "expect": {"state": {"kind": "pending", "failedBinds": 0}, "outcome": "applied", "stored": {"recipient": null, "ttl": "2026-11-20T12:00:00Z"}}},
+        {"now": "2026-11-14T09:00:00Z", "actor": "B", "event": {"type": "redeem"}, "expect": {"state": {"kind": "bound", "failedBinds": 0}, "outcome": "applied", "stored": {"recipient": "B"}}},
+        {"now": "2026-11-14T09:01:00Z", "actor": "B", "event": {"type": "redeem", "repeat": true}, "expect": {"state": {"kind": "bound", "failedBinds": 0}, "outcome": "applied", "stored": {"recipient": "B", "ttl": "2026-11-20T12:00:00Z"}}},
+        {"now": "2026-11-14T09:05:00Z", "actor": "A", "event": {"type": "ownerApprove", "macValid": true}, "expect": {"state": {"kind": "active"}, "outcome": "applied", "stored": {"recipient": "B", "ttl": "2026-12-14T09:05:00Z"}}},
+        {"now": "2026-11-14T09:06:00Z", "actor": "A", "event": {"type": "ownerApprove", "macValid": true, "repeat": true}, "expect": {"state": {"kind": "active"}, "outcome": "applied", "stored": {"recipient": "B", "ttl": "2026-12-14T09:05:00Z"}}},
+        {"now": "2026-11-14T09:07:00Z", "actor": "B", "event": {"type": "redeem", "repeat": true}, "expect": {"state": {"kind": "active"}, "outcome": "applied", "stored": {"recipient": "B", "ttl": "2026-12-14T09:05:00Z"}}},
+        {"now": "2026-11-14T09:08:00Z", "actor": "A", "event": {"type": "ownerCreate", "repeat": true}, "expect": {"state": {"kind": "active"}, "outcome": "applied", "stored": {"recipient": "B", "ttl": "2026-12-14T09:05:00Z"}}}
+      ]
+    },
+    {
+      "id": "invite-service-repeat-redeem-bound-after-expiry",
+      "title": "A repeat redeem answers 204 while the invite is bound, and the generic invite error from expiresAt on",
+      "tags": ["boundary"],
+      "requirements": ["8.4"],
+      "appliesTo": ["service"],
+      "context": {"owner": "A", "createdAt": "2026-11-13T12:00:00Z", "expiresAt": "2026-11-20T12:00:00Z"},
+      "initial": {"kind": "pending", "failedBinds": 0},
+      "steps": [
+        {"now": "2026-11-20T11:00:00Z", "actor": "B", "event": {"type": "redeem"}, "expect": {"state": {"kind": "bound", "failedBinds": 0}, "outcome": "applied"}},
+        {"now": "2026-11-20T11:59:59Z", "actor": "B", "event": {"type": "redeem", "repeat": true}, "expect": {"state": {"kind": "bound", "failedBinds": 0}, "outcome": "applied"}},
+        {"now": "2026-11-20T12:00:00Z", "actor": "B", "event": {"type": "redeem", "repeat": true}, "expect": {"state": {"kind": "dead"}, "outcome": "refused"}}
+      ]
+    },
+    {
+      "id": "invite-service-repeat-redeem-active-after-30-days",
+      "title": "A repeat redeem on an active invite answers 204 for 30 days after approval, and the generic invite error after them",
+      "tags": ["boundary"],
+      "requirements": ["8.4"],
+      "appliesTo": ["service"],
+      "context": {"owner": "A", "createdAt": "2026-11-13T12:00:00Z", "expiresAt": "2026-11-20T12:00:00Z"},
+      "initial": {"kind": "pending", "failedBinds": 0},
+      "steps": [
+        {"now": "2026-11-14T09:00:00Z", "actor": "B", "event": {"type": "redeem"}, "expect": {"state": {"kind": "bound", "failedBinds": 0}, "outcome": "applied"}},
+        {"now": "2026-11-14T09:05:00Z", "actor": "A", "event": {"type": "ownerApprove", "macValid": true}, "expect": {"state": {"kind": "active"}, "outcome": "applied", "stored": {"ttl": "2026-12-14T09:05:00Z"}}},
+        {"now": "2026-12-14T09:04:59Z", "actor": "B", "event": {"type": "redeem", "repeat": true}, "expect": {"state": {"kind": "active"}, "outcome": "applied"}},
+        {"now": "2026-12-14T09:05:00Z", "actor": "B", "event": {"type": "redeem", "repeat": true}, "expect": {"state": {"kind": "dead"}, "outcome": "refused"}}
+      ]
+    },
+    {
+      "id": "invite-service-mismatched-bind-mac",
+      "title": "Reject and approve with a bindMac the invite does not hold get the generic invite error and leave the invite unchanged",
+      "tags": ["edgeCase"],
+      "requirements": ["8.17", "8.18"],
+      "appliesTo": ["service"],
+      "context": {"owner": "A", "createdAt": "2026-11-13T12:00:00Z", "expiresAt": "2026-11-20T12:00:00Z"},
+      "initial": {"kind": "pending", "failedBinds": 0},
+      "steps": [
+        {"now": "2026-11-14T09:00:00Z", "actor": "B", "event": {"type": "redeem"}, "expect": {"state": {"kind": "bound", "failedBinds": 0}, "outcome": "applied", "stored": {"recipient": "B"}}},
+        {"now": "2026-11-14T09:01:00Z", "actor": "A", "event": {"type": "ownerApprove", "macValid": true, "bindMac": "mismatched"}, "expect": {"state": {"kind": "bound", "failedBinds": 0}, "outcome": "refused", "stored": {"recipient": "B", "ttl": "2026-11-20T12:00:00Z"}}},
+        {"now": "2026-11-14T09:02:00Z", "actor": "A", "event": {"type": "ownerReject", "bindMac": "mismatched"}, "expect": {"state": {"kind": "bound", "failedBinds": 0}, "outcome": "refused", "stored": {"recipient": "B", "ttl": "2026-11-20T12:00:00Z"}}},
+        {"now": "2026-11-14T09:03:00Z", "actor": "A", "event": {"type": "ownerApprove", "macValid": true}, "expect": {"state": {"kind": "active"}, "outcome": "applied", "stored": {"recipient": "B"}}}
+      ]
+    },
+    {
+      "id": "invite-service-reject-retried-after-new-bind",
+      "title": "A reject retried after a lost response, once a new bind has arrived, gets the generic invite error and leaves the new bind in place",
+      "tags": ["race", "edgeCase"],
+      "requirements": ["8.17"],
+      "appliesTo": ["service"],
+      "context": {"owner": "A", "createdAt": "2026-11-13T12:00:00Z", "expiresAt": "2026-11-20T12:00:00Z"},
+      "initial": {"kind": "pending", "failedBinds": 0},
+      "steps": [
+        {"now": "2026-11-14T08:00:00Z", "actor": "C", "event": {"type": "redeem"}, "expect": {"state": {"kind": "bound", "failedBinds": 0}, "outcome": "applied", "stored": {"recipient": "C"}}},
+        {"now": "2026-11-14T08:01:00Z", "actor": "A", "event": {"type": "ownerReject"}, "expect": {"state": {"kind": "pending", "failedBinds": 1}, "outcome": "applied", "stored": {"recipient": null}}},
+        {"now": "2026-11-14T08:10:00Z", "actor": "B", "event": {"type": "redeem"}, "expect": {"state": {"kind": "bound", "failedBinds": 1}, "outcome": "applied", "stored": {"recipient": "B"}}},
+        {"now": "2026-11-14T08:11:00Z", "actor": "A", "event": {"type": "ownerReject", "repeat": true}, "expect": {"state": {"kind": "bound", "failedBinds": 1}, "outcome": "refused", "stored": {"recipient": "B"}}},
+        {"now": "2026-11-14T08:12:00Z", "actor": "A", "event": {"type": "ownerApprove", "macValid": true}, "expect": {"state": {"kind": "active"}, "outcome": "applied", "stored": {"recipient": "B"}}}
+      ]
+    },
+    {
+      "id": "invite-service-recipient-fields",
+      "title": "A redeem stores the recipient and its byViewer key, and a reject or a decline of a bound invite removes them",
+      "tags": ["edgeCase"],
+      "requirements": ["8.17", "8.18", "9.7"],
+      "appliesTo": ["service"],
+      "context": {"owner": "A", "createdAt": "2026-11-13T12:00:00Z", "expiresAt": "2026-11-20T12:00:00Z"},
+      "initial": {"kind": "pending", "failedBinds": 0},
+      "steps": [
+        {"now": "2026-11-14T08:00:00Z", "actor": "C", "event": {"type": "redeem"}, "expect": {"state": {"kind": "bound", "failedBinds": 0}, "outcome": "applied", "stored": {"recipient": "C"}}},
+        {"now": "2026-11-14T08:01:00Z", "actor": "A", "event": {"type": "ownerApprove", "macValid": false}, "expect": {"state": {"kind": "pending", "failedBinds": 1}, "outcome": "applied", "stored": {"recipient": null}}},
+        {"now": "2026-11-14T08:10:00Z", "actor": "B", "event": {"type": "redeem"}, "expect": {"state": {"kind": "bound", "failedBinds": 1}, "outcome": "applied", "stored": {"recipient": "B"}}},
+        {"now": "2026-11-14T08:11:00Z", "actor": "A", "event": {"type": "ownerRevokeInvite"}, "expect": {"state": {"kind": "dead"}, "outcome": "applied", "stored": {"recipient": null}}}
+      ]
+    },
+    {
+      "id": "invite-service-ttl",
+      "title": "Create sets ttl to expiresAt, and approve moves it to 30 days after approval, so the owner still reads the active invite after expiresAt",
+      "tags": ["happyPath"],
+      "requirements": ["8.4"],
+      "appliesTo": ["service"],
+      "context": {"owner": "A", "createdAt": "2026-11-13T12:00:00Z", "expiresAt": "2026-11-20T12:00:00Z"},
+      "initial": {"kind": "pending", "failedBinds": 0},
+      "steps": [
+        {"now": "2026-11-13T12:01:00Z", "actor": "A", "event": {"type": "read"}, "expect": {"state": {"kind": "pending", "failedBinds": 0}, "outcome": "applied", "stored": {"recipient": null, "ttl": "2026-11-20T12:00:00Z"}}},
+        {"now": "2026-11-19T10:00:00Z", "actor": "B", "event": {"type": "redeem"}, "expect": {"state": {"kind": "bound", "failedBinds": 0}, "outcome": "applied", "stored": {"recipient": "B", "ttl": "2026-11-20T12:00:00Z"}}},
+        {"now": "2026-11-19T10:05:00Z", "actor": "A", "event": {"type": "ownerApprove", "macValid": true}, "expect": {"state": {"kind": "active"}, "outcome": "applied", "stored": {"recipient": "B", "ttl": "2026-12-19T10:05:00Z"}}},
+        {"now": "2026-11-20T12:00:00Z", "actor": "A", "event": {"type": "read"}, "expect": {"state": {"kind": "active"}, "outcome": "applied", "stored": {"ttl": "2026-12-19T10:05:00Z"}}}
+      ]
+    },
+    {
+      "id": "invite-service-recipient-reads-active-invite",
+      "title": "The recipient reads an active invite's grant key for 30 days after approval, past the 7-day expiry, then gets the generic invite error, as the owner does",
+      "tags": ["boundary"],
+      "requirements": ["8.4", "8.18"],
+      "appliesTo": ["service"],
+      "context": {"owner": "A", "createdAt": "2026-11-13T12:00:00Z", "expiresAt": "2026-11-20T12:00:00Z"},
+      "initial": {"kind": "pending", "failedBinds": 0},
+      "steps": [
+        {"now": "2026-11-14T09:00:00Z", "actor": "B", "event": {"type": "redeem"}, "expect": {"state": {"kind": "bound", "failedBinds": 0}, "outcome": "applied"}},
+        {"now": "2026-11-14T09:01:00Z", "actor": "B", "event": {"type": "read"}, "expect": {"state": {"kind": "bound", "failedBinds": 0}, "outcome": "applied"}},
+        {"now": "2026-11-14T09:02:00Z", "actor": "A", "event": {"type": "read"}, "expect": {"state": {"kind": "bound", "failedBinds": 0}, "outcome": "applied"}},
+        {"now": "2026-11-14T09:05:00Z", "actor": "A", "event": {"type": "ownerApprove", "macValid": true}, "expect": {"state": {"kind": "active"}, "outcome": "applied", "stored": {"ttl": "2026-12-14T09:05:00Z"}}},
+        {"now": "2026-11-14T09:06:00Z", "actor": "B", "event": {"type": "read"}, "expect": {"state": {"kind": "active"}, "outcome": "applied"}},
+        {"now": "2026-11-14T09:07:00Z", "actor": "C", "event": {"type": "read"}, "expect": {"state": {"kind": "active"}, "outcome": "refused"}},
+        {"now": "2026-11-20T12:00:00Z", "actor": "B", "event": {"type": "read"}, "expect": {"state": {"kind": "active"}, "outcome": "applied"}},
+        {"now": "2026-12-14T09:04:59Z", "actor": "B", "event": {"type": "read"}, "expect": {"state": {"kind": "active"}, "outcome": "applied"}},
+        {"now": "2026-12-14T09:05:00Z", "actor": "B", "event": {"type": "read"}, "expect": {"state": {"kind": "dead"}, "outcome": "refused"}},
+        {"now": "2026-12-14T09:05:00Z", "actor": "A", "event": {"type": "read"}, "expect": {"state": {"kind": "dead"}, "outcome": "refused"}}
       ]
     }
   ]

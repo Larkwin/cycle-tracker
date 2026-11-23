@@ -19,8 +19,9 @@ export async function registerAccount({ caller, body, store }: RouteContext) {
  * 1. set `status = deleting`, which kills every read of the account's grants;
  * 2. delete the invites, grants and copies found through `byOwner` and
  *    `byViewer`, including grants made to the account and invites it redeemed
- *    that were never approved;
- * 3. delete the account.
+ *    that were never approved, then query both indexes again and delete
+ *    anything new, until both come back empty, for up to 3 more passes;
+ * 3. delete the account, after the last pass regardless.
  *
  * It answers `204` only once the purge is complete. A retry after a fault
  * part-way through continues the purge. A call that finds no account has
