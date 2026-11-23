@@ -115,12 +115,19 @@ export interface FixtureRead {
   readonly categories?: readonly string[];
 }
 
+/** Whether `account` may upload the grant's copy. Only asserted on live grants. */
+export interface LedgerWrite {
+  readonly account: string;
+  readonly grant: string;
+  readonly allowed: boolean;
+}
+
 export interface LedgerStep {
   readonly event: LedgerEvent;
   readonly expect: {
     readonly state: LedgerState;
     readonly reads?: readonly FixtureRead[];
-    readonly writes?: readonly { readonly account: string; readonly grant: string; readonly allowed: boolean }[];
+    readonly writes?: readonly LedgerWrite[];
   };
 }
 

@@ -216,7 +216,7 @@ export const SEAL_OVERHEAD_BYTES = 28;
 /** The size limit: 96 buckets of 4 KiB plus the seal overhead (design.md, "Size limit"). */
 export const MAX_BLOB_BYTES = 96 * 4096 + SEAL_OVERHEAD_BYTES;
 /** `ShareCrypto.sealName` pads to 256-byte buckets. Names longer than four buckets are refused. */
-const NAME_BUCKET_BYTES = 256;
+export const NAME_BUCKET_BYTES = 256;
 const MAX_NAME_BUCKETS = 4;
 
 export const isSealedNameLength = (length: number): boolean => {

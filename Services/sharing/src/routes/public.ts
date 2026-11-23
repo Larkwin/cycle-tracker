@@ -55,7 +55,7 @@ export const APPLE_APP_SITE_ASSOCIATION = {
     details: [
       {
         appIDs: ['5T9HH2XGH7.co.larkwin.cycletracker'],
-        components: [{ '/': '/i*', comment: 'Invite links' }],
+        components: [{ '/': '/i', comment: 'Invite links' }],
       },
     ],
   },

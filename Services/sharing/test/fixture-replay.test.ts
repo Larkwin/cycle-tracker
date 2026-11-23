@@ -35,6 +35,8 @@ import {
   type LedgerEvent,
   type LedgerFixture,
   type LedgerScenario,
+  type LedgerState,
+  type LedgerWrite,
   type SagaFixture,
   type SagaScenario,
   type SeedGrant,
@@ -53,10 +55,10 @@ import {
  *   byte. The state compared is the stored invite at the step's time: a
  *   pending or bound invite past `expiresAt`, or an active one past its `ttl`,
  *   counts as dead, because the service never writes the expiry.
- * - Grant ledger: each op is a series of calls, and only the state and the
- *   reads are compared, not each call's answer. Categories live inside the
- *   sealed copy, which the service never reads, so a copy's blob here is the
- *   category list's JSON.
+ * - Grant ledger: each op is a series of calls, and only the state, the writes
+ *   and the reads are compared, not each op call's answer. Categories live
+ *   inside the sealed copy, which the service never reads, so a copy's blob
+ *   here is the category list's JSON.
  * - Delete saga: only each step's `server` part, with the faults injected
  *   through the fault store.
  *
@@ -527,18 +529,62 @@ async function checkRead(run: LedgerRun, read: FixtureRead, label: string): Prom
   }
 }
 
+/**
+ * Whether the grant is live in the ledger state: it exists, isn't revoked, and
+ * its owner is `active` at the grant's generation. `expect.writes` is only
+ * asserted on live grants.
+ */
+function liveIn(state: LedgerState, alias: string): boolean {
+  const grant = state.grants[alias];
+  const owner = grant === undefined ? undefined : state.accounts[grant.owner];
+  return grant !== undefined && !grant.revoked && owner?.status === 'active' && owner.generation === grant.generation;
+}
+
+/**
+ * `expect.writes`: `PUT /grants/{id}/snapshot` as the write's account, with the
+ * grant's current category list and a `seq` above every one sent so far.
+ *
+ * - `allowed: true`: `204`, the grant stores that `seq`, and its Viewer's read
+ *   still decodes to the same categories.
+ * - `allowed: false`: `403 notOwner`, and the stored `seq` and copy don't
+ *   change.
+ *
+ * Writes are only asserted on live grants, so `grantGone` never comes up.
+ */
+async function checkWrite(run: LedgerRun, write: LedgerWrite, state: LedgerState, label: string): Promise<void> {
+  const what = `${label}: ${write.account} writes ${write.grant}`;
+  const grant = state.grants[write.grant];
+  if (grant?.categories === undefined || !liveIn(state, write.grant)) throw new Error(`${what}: writes are replayed on live ledger grants only`);
+  const grantId = grantIdOf(run, write.grant);
+  const stored = async () => ({ seq: (await run.store.getGrant(grantId))?.seq, copy: await run.store.getCopy(grantId) });
+  const before = await stored();
+  const seq = run.seq + 1;
+  const body = { blob: categoryBlob(grant.categories), seq };
+  const result = await run.call(signed(run.cast.party(write.account), { method: 'PUT', path: `/grants/${grantId}/snapshot`, body, now: tick(run) }));
+
+  if (!write.allowed) {
+    expect({ statusCode: result.statusCode, body: result.body }, what).toEqual({ statusCode: 403, body: '{"error":"notOwner"}' });
+    expect(await stored(), `${what}: the stored seq and copy`).toEqual(before);
+    return;
+  }
+  expect({ statusCode: result.statusCode, body: result.body }, what).toEqual({ statusCode: 204, body: '' });
+  run.seq = seq;
+  expect((await stored()).seq, `${what}: the stored seq`).toBe(seq);
+  await checkRead(run, { viewer: grant.viewer, grant: write.grant, canRead: true, categories: grant.categories }, `${what}, then`);
+}
+
 async function replayLedger(scenario: LedgerScenario): Promise<void> {
   const run = await startLedger(Object.keys(scenario.initial.accounts));
   await seedLedger(run, scenario.initial.accounts, scenario.initial.grants);
   await checkLedgerState(run, scenario.initial, `${scenario.id}, initial state`);
   for (const [index, step] of scenario.steps.entries()) {
     const label = `${scenario.id}, step ${index} (${step.event.type})`;
-    // Only the state and the reads are compared, not each call's answer: an op
-    // the ledger ignores is still a series of calls, and some of them succeed.
-    // `expect.writes` checks `Authorizer.canWriteSnapshot` on the phone, and is
-    // not replayed here; grants.test.ts tests who may upload.
+    // The op's own calls aren't compared, only what follows: an op the ledger
+    // ignores is still a series of calls, and some of them succeed. Then each
+    // listed write, then the reads, which see the state the writes left.
     await applyLedgerOp(run, step.event);
     await checkLedgerState(run, step.expect.state, label);
+    for (const write of step.expect.writes ?? []) await checkWrite(run, write, step.expect.state, label);
     for (const read of step.expect.reads ?? []) await checkRead(run, read, label);
   }
 }
@@ -667,7 +713,7 @@ describe('delete-saga.json, the server side of each step', () => {
 // MARK: The guard
 
 describe('the fixture replay', () => {
-  it('replays every service scenario in every fixture file, with only events, faults and states it supports', () => {
+  it('replays every service scenario in every fixture file, with only events, faults, states and checks it supports', () => {
     expect(fixtureFilesOnDisk()).toEqual([...FIXTURE_FILES].sort());
     const serviceScenarios = FIXTURE_FILES.flatMap((file) => forService(readFixture<{ scenarios: SagaScenario[] }>(file).scenarios).map(({ id }) => id));
     expect([...replayed].sort()).toEqual(serviceScenarios.sort());
@@ -678,8 +724,19 @@ describe('the fixture replay', () => {
       if (initial.kind !== 'pending' && initial.kind !== 'absent') unsupported.push(`${id}: initial ${initial.kind}`);
       for (const { event } of steps) if (!INVITE_EVENTS.has(event.type)) unsupported.push(`${id}: event ${event.type}`);
     }
+    const ledgerChecks = new Set(['state', 'reads', 'writes']);
     for (const { id, steps } of forService(ledger.scenarios)) {
-      for (const { event } of steps) if (!ledgerOps.has(event.type)) unsupported.push(`${id}: op ${event.type}`);
+      for (const [index, { event, expect: expected }] of steps.entries()) {
+        if (!ledgerOps.has(event.type)) unsupported.push(`${id}: op ${event.type}`);
+        // Every check a step lists is one the replay runs.
+        for (const check of Object.keys(expected)) if (!ledgerChecks.has(check)) unsupported.push(`${id}, step ${index}: expect.${check}`);
+        for (const write of expected.writes ?? []) {
+          const grant = expected.state.grants[write.grant];
+          if (grant?.categories === undefined || !liveIn(expected.state, write.grant)) {
+            unsupported.push(`${id}, step ${index}: write by ${write.account} on ${write.grant}, which isn't a live grant of the state`);
+          }
+        }
+      }
     }
     for (const { id, context, initial, steps } of forService(saga.scenarios)) {
       if (context === undefined || initial.server === undefined) unsupported.push(`${id}: no context or server seed`);
