@@ -1,4 +1,5 @@
 import { CreateTableCommand, DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb';
 import {
   createHash,
   generateKeyPairSync,
@@ -13,8 +14,8 @@ import { inject } from 'vitest';
 import { accountIdFor, signedString } from '../../src/auth';
 import { createHandler, type Clock } from '../../src/handler';
 import { MAX_BLOB_BYTES } from '../../src/http';
-import { INDEXES, KEY } from '../../src/schema';
-import { Store, type ItemKey } from '../../src/store';
+import { INDEXES, KEY, keys } from '../../src/schema';
+import { Store, type CopyItem, type GrantItem, type ItemKey } from '../../src/store';
 import { LOCAL_CREDENTIALS } from './dynamodb-local';
 
 /**
@@ -46,14 +47,107 @@ export async function newFaultyService(now: Clock = headerClock) {
 }
 
 /**
- * The fault-injecting store: the real store, except that one of its calls
- * that delete items can be made to fail, as a Lambda that times out part-way
- * through a purge (`failMidPurge`) would. Only the tests use it; the deployed
- * handler gets the plain `Store`.
+ * The fault-injecting store: the real store, with hooks on its protected
+ * purge seams. Only the tests use it; the deployed handler gets the plain
+ * `Store`. With nothing armed it behaves exactly as the deployed store, except
+ * that it records what it did in `seen`.
+ *
+ * - `failBeforeAnyWrite` makes the next `DELETE /account` fail before it sets
+ *   `status = deleting`, so nothing changes (`failBeforeAnyWrite`).
+ * - `failDeletesAfter` makes one of its calls that delete items fail, as a
+ *   Lambda that times out part-way through a purge (`failMidPurge`) would.
+ * - `pageLimit` gives every index query page a small `Limit`, so a purge
+ *   crosses pages with a few dozen items.
+ * - `unprocessedBatches` makes `BatchWriteItem` hand back half of its keys,
+ *   at least one, in `UnprocessedItems` without deleting them, as DynamoDB
+ *   does when throttled.
+ * - `afterPurgePass` runs after each pass of an account purge, for example to
+ *   write a grant there, as another owner's late approve would.
+ *
+ * Retries of unprocessed deletes don't wait: `pause` records the backoff in
+ * `seen.waits` and returns at once.
  */
 export class FaultyStore extends Store {
+  /** Whether the next `markAccountDeleting` fails before it writes anything. One-shot. */
+  failBeforeAnyWrite = false;
   /** How many calls that delete items to let through before the next one fails. Undefined: no fault. */
   failDeletesAfter: number | undefined = undefined;
+  /** The `Limit` on each index query page. Undefined: none, as deployed. */
+  pageLimit: number | undefined = undefined;
+  /** How many more `BatchWriteItem` calls hand keys back unprocessed. 0: none; `Infinity`: every one. */
+  unprocessedBatches = 0;
+  /** Runs after each pass of an account purge, with whether that pass found anything. */
+  afterPurgePass: ((found: boolean) => Promise<void>) | undefined = undefined;
+
+  /** What the store did since the last `reset`: index query pages read, the size of each `BatchWriteItem`, and each backoff in ms. */
+  readonly seen = { indexPages: 0, batchSizes: [] as number[], waits: [] as number[] };
+
+  private readonly raw: DynamoDBDocumentClient;
+
+  constructor(
+    client: DynamoDBClient,
+    private readonly table: string,
+  ) {
+    super(client, table);
+    this.raw = DynamoDBDocumentClient.from(client);
+  }
+
+  /** Disarms every fault and clears `seen`. */
+  reset(): void {
+    this.failBeforeAnyWrite = false;
+    this.failDeletesAfter = undefined;
+    this.pageLimit = undefined;
+    this.unprocessedBatches = 0;
+    this.afterPurgePass = undefined;
+    this.seen.indexPages = 0;
+    this.seen.batchSizes.length = 0;
+    this.seen.waits.length = 0;
+  }
+
+  /**
+   * Writes a grant from `ownerId` to `viewerId`, and its first copy, straight
+   * to the table, as a late approve would: the grant at `GRANT#<id>` with
+   * `GSI1PK = OWNER#<ownerId>` and `GSI2PK = VIEWER#<viewerId>`, and the copy
+   * beside it. Returns the grant id.
+   */
+  async writeGrant(ownerId: string, viewerId: string, generation = 0): Promise<string> {
+    const grantId = randomUUID();
+    const grant: GrantItem = {
+      ownerId,
+      viewerId,
+      wrappedKey: bytes(80),
+      grantKeyMac: bytes(32),
+      revoked: false,
+      generation,
+      seq: 1,
+      etag: '"1"',
+    };
+    const copy: CopyItem = { blob: bytes(12 + 4096 + 16), seq: 1, updatedAt: 0 };
+    await this.raw.send(
+      new PutCommand({ TableName: this.table, Item: { ...keys.grant(grantId), ...grant, GSI1PK: keys.owner(ownerId), GSI2PK: keys.viewer(viewerId) } }),
+    );
+    await this.raw.send(new PutCommand({ TableName: this.table, Item: { ...keys.copy(grantId), ...copy } }));
+    return grantId;
+  }
+
+  override async markAccountDeleting(accountId: string): Promise<boolean> {
+    if (this.failBeforeAnyWrite) {
+      this.failBeforeAnyWrite = false;
+      throw new Error('injected fault: failBeforeAnyWrite');
+    }
+    return super.markAccountDeleting(accountId);
+  }
+
+  protected override async purgePass(accountId: string): Promise<boolean> {
+    const found = await super.purgePass(accountId);
+    await this.afterPurgePass?.(found);
+    return found;
+  }
+
+  protected override indexPageLimit(): number | undefined {
+    this.seen.indexPages += 1;
+    return this.pageLimit;
+  }
 
   protected override async deleteKeys(itemKeys: readonly ItemKey[]): Promise<void> {
     if (this.failDeletesAfter !== undefined) {
@@ -64,6 +158,20 @@ export class FaultyStore extends Store {
       this.failDeletesAfter -= 1;
     }
     await super.deleteKeys(itemKeys);
+  }
+
+  protected override async writeDeleteBatch(batch: readonly ItemKey[]): Promise<ItemKey[]> {
+    this.seen.batchSizes.push(batch.length);
+    if (this.unprocessedBatches === 0) return super.writeDeleteBatch(batch);
+    this.unprocessedBatches -= 1;
+    const processed = batch.slice(0, Math.floor(batch.length / 2));
+    const handedBack = batch.slice(processed.length);
+    const left = processed.length > 0 ? await super.writeDeleteBatch(processed) : [];
+    return [...left, ...handedBack];
+  }
+
+  protected override async pause(ms: number): Promise<void> {
+    this.seen.waits.push(ms);
   }
 }
 

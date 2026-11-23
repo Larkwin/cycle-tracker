@@ -105,6 +105,11 @@ const [BY_OWNER, BY_VIEWER] = INDEXES;
 /** `GRANT#`, read from the schema so the purge cannot drift from it. */
 const GRANT_PREFIX = keys.grant('').PK;
 
+/**
+ * After its main pass, an account purge queries both indexes again, and deletes
+ * anything new, up to this many more times (design.md, "Delete everything").
+ */
+const EXTRA_PURGE_PASSES = 3;
 /** BatchWriteItem takes at most 25 requests. */
 const BATCH_SIZE = 25;
 /** Unprocessed deletes are retried with exponential backoff from 50 ms, then the call fails and the phone retries. */
@@ -191,17 +196,37 @@ export class Store {
   /**
    * `DELETE /account`, step 2: deletes every invite, grant and copy linked to
    * the account through `byOwner` and `byViewer`. That is what it owns, the
-   * grants made to it, and the invites it redeemed, approved or not. Copies go
-   * first: a copy has no index keys, so deleting it before its grant means a
-   * fault part-way through still leaves every grant for the retry to find.
+   * grants made to it, and the invites it redeemed, approved or not.
+   *
+   * Index reads are only eventually consistent, so after the main pass it
+   * queries both indexes again and deletes anything new, until both come back
+   * empty, for up to 3 more passes. After the last pass the caller deletes the
+   * account regardless (design.md, "Delete everything", says what can still
+   * escape).
    */
   async purgeAccount(accountId: string): Promise<void> {
+    await this.purgePass(accountId);
+    for (let pass = 1; pass <= EXTRA_PURGE_PASSES; pass += 1) {
+      if (!(await this.purgePass(accountId))) return;
+    }
+  }
+
+  /**
+   * One pass of an account purge: queries `byOwner` and `byViewer`, then
+   * deletes what they found. Copies go first: a copy has no index keys, so
+   * deleting it before its grant means a fault part-way through still leaves
+   * every grant for the retry to find. Returns false when both indexes came
+   * back empty. The test harness overrides this to write items between passes.
+   */
+  protected async purgePass(accountId: string): Promise<boolean> {
     const linked = uniqueKeys([
       ...(await this.linkedKeys(BY_OWNER.name, BY_OWNER.key, keys.owner(accountId))),
       ...(await this.linkedKeys(BY_VIEWER.name, BY_VIEWER.key, keys.viewer(accountId))),
     ]);
+    if (linked.length === 0) return false;
     await this.deleteKeys(grantIdsIn(linked).map((grantId) => keys.copy(grantId)));
     await this.deleteKeys(linked);
+    return true;
   }
 
   /** `DELETE /account`, step 3: deletes the account item. Deleting an account that is already gone changes nothing. */
@@ -584,12 +609,22 @@ export class Store {
           ExpressionAttributeNames: { '#key': indexKey },
           ExpressionAttributeValues: { ':partition': partition },
           ExclusiveStartKey: start,
+          Limit: this.indexPageLimit(),
         }),
       );
       for (const item of page.Items ?? []) found.push({ PK: String(item.PK), SK: String(item.SK) });
       start = page.LastEvaluatedKey;
     } while (start !== undefined);
     return found;
+  }
+
+  /**
+   * The `Limit` on each page of an index query. The deployed store sets none,
+   * so DynamoDB's 1 MB page decides. The test harness sets a small one, so a
+   * purge crosses pages without the tests writing megabytes of items.
+   */
+  protected indexPageLimit(): number | undefined {
+    return undefined;
   }
 
   /**
@@ -604,19 +639,34 @@ export class Store {
       for (let attempt = 1; pending.length > 0; attempt += 1) {
         if (attempt > 1) {
           if (attempt > DELETE_ATTEMPTS) throw new Error('unprocessed deletes remain');
-          await new Promise((resolve) => setTimeout(resolve, FIRST_BACKOFF_MS * 2 ** (attempt - 2)));
+          await this.pause(FIRST_BACKOFF_MS * 2 ** (attempt - 2));
         }
-        const result = await this.db.send(
-          new BatchWriteCommand({
-            RequestItems: { [this.tableName]: pending.map((key) => ({ DeleteRequest: { Key: { PK: key.PK, SK: key.SK } } })) },
-          }),
-        );
-        pending = (result.UnprocessedItems?.[this.tableName] ?? []).flatMap((request) => {
-          const key = request.DeleteRequest?.Key;
-          return key === undefined ? [] : [{ PK: String(key.PK), SK: String(key.SK) }];
-        });
+        pending = await this.writeDeleteBatch(pending);
       }
     }
+  }
+
+  /**
+   * One `BatchWriteItem` of at most 25 deletes. Returns the keys DynamoDB left
+   * in `UnprocessedItems`, which `deleteKeys` retries. The test harness
+   * overrides this to hand some keys back unprocessed, as DynamoDB does when
+   * it is throttled; DynamoDB Local never does.
+   */
+  protected async writeDeleteBatch(batch: readonly ItemKey[]): Promise<ItemKey[]> {
+    const result = await this.db.send(
+      new BatchWriteCommand({
+        RequestItems: { [this.tableName]: batch.map((key) => ({ DeleteRequest: { Key: { PK: key.PK, SK: key.SK } } })) },
+      }),
+    );
+    return (result.UnprocessedItems?.[this.tableName] ?? []).flatMap((request) => {
+      const key = request.DeleteRequest?.Key;
+      return key === undefined ? [] : [{ PK: String(key.PK), SK: String(key.SK) }];
+    });
+  }
+
+  /** Waits before `deleteKeys` retries unprocessed deletes. The test harness overrides this so retries don't slow the tests. */
+  protected async pause(ms: number): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   // MARK: Helpers

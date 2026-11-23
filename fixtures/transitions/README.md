@@ -3,7 +3,7 @@
 These JSON files are the single source of truth for three state machines in the design: the invite, the grant ledger and the delete-everything saga. Two test suites replay them:
 
 - the `CycleCore` reducer tests in Swift (tasks 4.7, 4.10 and 4.16, and their property tests), and
-- the Sharing Service tests (task 7.2). The service language is chosen in [`docs/sharing-service-decision.md`](../../docs/sharing-service-decision.md).
+- the Sharing Service tests (task 7.2), in `Services/sharing/test/fixture-replay.test.ts`. The service's language and hosting are chosen in [`docs/sharing-service/sharing-service-decision.md`](../../docs/sharing-service/sharing-service-decision.md).
 
 If both suites pass on the same files, the client reducers and the service agree on every listed transition.
 
@@ -11,11 +11,11 @@ If both suites pass on the same files, the client reducers and the service agree
 
 | File | What it covers | Design section |
 |---|---|---|
-| `invite.json` | `InviteState`, `step(state, event, now, expiresAt)`. Full table plus scenarios. | Invite flow; Property 24 |
+| `invite.json` | `InviteState`, `step(state, event, now, expiresAt)`. Full table plus scenarios, and service-only scenarios for the service's repeated writes, `bindMac` matching, reads and stored fields. | Invite flow; Property 24; Sharing Service API |
 | `grant-ledger.json` | `GrantLedger.apply`, `canRead`, `Authorizer.canWriteSnapshot`. Scenarios only, because the state is not finite. | Revocation and offline Viewers; Properties 26 and 29 |
 | `delete-saga.json` | `DeleteSaga.apply`, `phase`, `dataVisible`, plus the service side of `DELETE /account`. Full table plus scenarios. | Delete everything; Property 33 |
 | `transition-fixture.schema.json` | JSON Schema (draft 2020-12) for all three files. | |
-| `check_fixtures.py` | Lint for the fixtures: parses, validates against the schema when `jsonschema` is installed, checks the tables are complete and keep the design invariants, and replays every scenario. | |
+| `check_fixtures.py` | Lint for the fixtures: parses, validates against the schema when `jsonschema` is installed, checks the tables are complete and keep the design invariants, replays every client scenario through the tables and every service invite scenario through a small model of the service's invite writes. | |
 
 Run the lint after any change:
 
@@ -32,7 +32,7 @@ python3 fixtures/transitions/check_fixtures.py
 | `formatVersion` | `1`. Bump it on any change that breaks existing readers. |
 | `machine` | `invite`, `grantLedger` or `deleteSaga`. |
 | `description`, `designRefs`, `requirements` | Where the rules come from. |
-| `constants` | Machine constants, such as the invite lifetime (604,800 s) and the bind limit (3). |
+| `constants` | Machine constants, such as the invite lifetime (604,800 s), the bind limit (3) and, for the service, how long an active invite can still be read after approval (2,592,000 s, 30 days). |
 | `rules` | The transition rules in plain sentences. The table and scenarios must agree with them. |
 | `table` | Invite and delete saga only. One row per (state, event) pair, and per time class for invites. |
 | `stateOutputs` | Delete saga only. The outputs (`dataVisible` and the key flags) for each state. |
@@ -51,6 +51,8 @@ python3 fixtures/transitions/check_fixtures.py
 
 After each step, compare the machine's state with `expect.state`, then the extra outputs the step lists. Then continue from that state.
 
+A scenario shared by both suites stays as the client sees it. When the service models something the client doesn't, such as the `bindMac` match, repeated writes or the stored fields, that goes in a new scenario with `appliesTo: ["service"]`. The schema refuses service-only events and `expect.stored` in a scenario the client replays.
+
 ### Conventions
 
 - Times are UTC ISO 8601 with whole seconds and a `Z` suffix, for example `2026-11-20T12:00:00Z`. Swift reads them with `JSONDecoder.DateDecodingStrategy.iso8601`.
@@ -68,8 +70,24 @@ After each step, compare the machine's state with `expect.state`, then the extra
 - `expect.outcome` is `applied` when the event was valid in that state, and `refused` otherwise. An event on `pending` or `bound` at or after expiry moves the invite to `dead` and is `refused`.
 - Table: 80 rows, which are 8 states × 5 events × 2 time classes. To replay a row, call `step(row.from, row.event, now: table.probeTimes[row.time], expiresAt: table.expiresAt)`. The probe times are one second before expiry and the expiry instant itself.
 - `actor` says who sends the event. The owner sends the owner events. A different account sends `redeem`. Client reducers ignore it.
-- `concurrent` (service only): the listed steps may also be sent at the same time. Exactly `expectApplied` of them must succeed, and the final state must match.
+- `concurrent` (service only): the listed steps, which are consecutive, may also be sent at the same time. Exactly `expectApplied` of them must succeed, and the final state must match the last listed step's.
 - `{"kind": "absent"}` appears only in service-only scenarios. It means no invite with that id exists.
+
+Service-only events and fields, used only in scenarios with `appliesTo: ["service"]` (the `rules` in `invite.json` give each one exactly):
+
+| Event or field | Meaning |
+|---|---|
+| `redeem` with `"repeat": true` | The actor's last redeem again, byte for byte. Every other redeem carries a new `bindMac`. |
+| `ownerReject` with `"repeat": true` | The owner's last reject again, byte for byte, for example after a lost response. |
+| `ownerReject` with `"bindMac": "mismatched"` | A reject carrying a `bindMac` the invite doesn't hold. |
+| `ownerApprove` (`macValid: true`) with `"repeat": true` | The last approve again, byte for byte. |
+| `ownerApprove` (`macValid: true`) with `"bindMac": "mismatched"` | An approve carrying a `bindMac` the invite doesn't hold. |
+| `{"type": "ownerCreate", "repeat": true}` | The owner's `POST /invites` again with the same `redeemHash`. |
+| `{"type": "read"}` | `GET /invites/{id}` by the actor. |
+| `expect.stored.recipient` | The account whose last redeem the stored invite holds, as `recipientId`, `recipientPub`, `bindMac`, `sealedName` and `GSI2PK = VIEWER#<recipientId>`. `null` means the invite holds none of the five. |
+| `expect.stored.ttl` | The stored invite's `ttl`. Create sets it to `expiresAt`; approve sets it to the approval time plus `constants.pickUpSeconds`. |
+
+On the service, `expect.state` is the stored invite as of the step's `now`. The service never writes an expiry, so a `pending` or `bound` invite at or after `expiresAt`, and an `active` invite at or after its `ttl`, count as `dead`: every call refuses them, and DynamoDB TTL removes the item later.
 
 ### Grant ledger (`grant-ledger.json`)
 
@@ -85,6 +103,7 @@ After each step, compare the machine's state with `expect.state`, then the extra
 - Events: `confirm`, `localCleanupFailed`, `localCleanupDone`, `serverFailed` (offline or any server error), `serverConfirmed` and `relaunch` (the app was killed and started again).
 - `expect.outputs`: `dataVisible`, `dbKeyExists`, `identityKeyExists` and `intentExists`. These are functions of the state, listed once in `stateOutputs`. The reducer can expose them as computed properties.
 - Table: 42 rows, which are the 7 possible states × 6 events.
+- `initial.server` (service only) seeds the service: `accounts`, `grants` (each with the active invite it was approved from), and `invites` that aren't behind a grant, each `pending`, `bound` or `dead`. A bound invite may name its `recipient`; without one, the recipient is an account the scenario names nowhere else.
 - `server` on a step (service only) says what the service must do to produce the client event:
   - `request: null` means nothing reaches the service, for example because the phone is offline. The harness only checks `expect`.
   - `request: "DELETE /account"` with a `fault`:
@@ -92,12 +111,12 @@ After each step, compare the machine's state with `expect.state`, then the extra
     - `failBeforeAnyWrite`: the call fails before changing anything.
     - `failMidPurge`: the status flip to deleting succeeds, then the purge fails part-way.
     - `dropResponse`: the purge completes but the client never gets the response.
-  - `expect.response` is `ok`, `error` or `noResponse`. `accountStatus` is `active` or `deleting`, and is given only while the purge is incomplete. `purgeComplete` means no grant, snapshot, invite or push token owned by the account remains. `reads` checks `GET /grants/{id}/snapshot` as each viewer.
+  - `expect.response` is `ok`, `error` or `noResponse`. `accountStatus` is `active` or `deleting`, and is given only while the purge is incomplete. `purgeComplete` means the account is gone, and no grant or copy it owns or that was made to it, and no invite it owns or redeemed, approved or not, is left. `reads` checks `GET /grants/{id}/snapshot` as each viewer. While a purge is incomplete, a read of a grant made to the deleting account isn't modelled, because the purge may already have deleted that grant's copy.
 
 ## Replaying in CycleCore (Swift)
 
 1. Find the files from the test source with `#filePath`, for example `URL(fileURLWithPath: #filePath)` and then up to the repo root and into `fixtures/transitions/`. Do not copy them into the package. SwiftPM resources must sit inside the target folder, and a copy would drift.
-2. Decode into small `Decodable` fixture types that live only in the test target, then map them to the domain types. The domain enums do not need to match this JSON shape.
+2. Decode into small `Decodable` fixture types that live only in the test target, then map them to the domain types. The domain enums do not need to match this JSON shape. Service-only events and fields decode as plain strings and extra keys, and are never mapped, because only `client` scenarios are replayed.
 3. For `invite.json` and `delete-saga.json`, replay every table row as a single step, then every scenario with `client` in `appliesTo`.
 4. `step` returns only the next state, so client tests compare `state` and may skip `outcome`.
 5. For `relaunch`, if the saga has a persisted form, encode and decode the saga through it before applying the event. That checks the state survives a restart.
@@ -105,30 +124,36 @@ After each step, compare the machine's state with `expect.state`, then the extra
 
 ## Replaying against the Sharing Service
 
+`Services/sharing/test/fixture-replay.test.ts` does this against the real handler and DynamoDB Local, with one table per scenario. A guard test there fails if a service scenario has no replay, or uses an event, fault or state the replay doesn't support.
+
 1. Skip scenarios without `service` in `appliesTo`.
-2. Inject the clock. Set it to `step.now` before each invite call. The service must read time only from that clock.
-3. Seed `initial` straight into the store, or reach it through API calls. Map the aliases (`A`, `g1`) to real ids.
+2. Inject the clock. Set it to `step.now` before each invite call. The service must read time only from that clock. Ledger and saga calls take one second each from a fixed start.
+3. Reach `initial` through the API, and map the aliases (`A`, `g1`) to real ids. Nothing needs seeding straight into the store:
+   - an invite is created by its owner; each failed bind is a redeem by an account the scenario names nowhere else, then a reject; a bound invite is then redeemed by its recipient, and a dead one declined;
+   - an account's generation is that many `stopAll`s, and each grant is an `add` (below) made once its owner's count reaches the grant's generation, then a `setCategories` for its categories; a revoked grant is then a `remove`, and a deleting account a `deleteAccount`.
 4. Map events to calls:
 
    | Fixture event | Service call |
    |---|---|
-   | invite `redeem` (actor X) | `POST /invites/{id}/redeem` as X |
-   | invite `ownerApprove`, `macValid: true` | `POST /invites/{id}/approve` as the owner, with a wrapped key and the first empty snapshot |
-   | invite `ownerApprove`, `macValid: false` | `POST /invites/{id}/reject` as the owner. The owner app turns an invalid MAC into a reject. |
-   | invite `ownerReject` | `POST /invites/{id}/reject` |
-   | invite `ownerRevokeInvite` | `DELETE /invites/{id}` (not yet in the design's API table) |
-   | grant `add` | the invite flow ending in approve, or a direct seed |
-   | grant `setCategories` | `PUT /grants/{id}/snapshot` as the owner with `seq + 1` and a test blob |
-   | grant `remove` | `DELETE /grants/{id}` |
+   | invite `redeem` (actor X) | `POST /invites/{id}/redeem` as X, with a new `bindMac`, or the same body as X's last redeem for `repeat` |
+   | invite `ownerApprove`, `macValid: true` | `POST /invites/{id}/approve` as the owner, with the invite's `bindMac` (a random one for `mismatched`), a new grant id, a wrapped key, `grantKeyMac` and the first copy; or the same body as the last approve for `repeat` |
+   | invite `ownerApprove`, `macValid: false` | `POST /invites/{id}/reject` as the owner, with the invite's `bindMac`. The owner app turns an invalid MAC into a reject. |
+   | invite `ownerReject` | `POST /invites/{id}/reject` as the owner, with the invite's `bindMac` (a random one for `mismatched`), or the same body as the last reject for `repeat` |
+   | invite `ownerRevokeInvite` | `DELETE /invites/{id}` as the owner ("Decline") |
+   | invite `ownerCreate` with `repeat` | `POST /invites` as the owner, with the same `inviteId` and `redeemHash` |
+   | invite `read` (actor X) | `GET /invites/{id}` as X |
+   | grant `add` | an invite from the owner, redeemed by the Viewer, then approved by the owner with that grant id. Its first copy stands for the empty category list. |
+   | grant `setCategories` | `PUT /grants/{id}/snapshot` as the owner with the next `seq`. The blob stands for a sealed snapshot holding the list: the list's JSON. |
+   | grant `remove` | `DELETE /grants/{id}` as the owner |
    | grant `stopAll` | `DELETE /grants` |
-   | grant `deleteAccount` | `DELETE /account` |
+   | grant `deleteAccount` | `DELETE /account`, with the purge's first delete failing, so the account stays `deleting` with its grants, as the ledger models it. The call answers `500`. |
    | delete saga step with `server.request` | `DELETE /account`, with the fault injected |
 
-5. Map outcomes. An `applied` invite event returns 2xx. Every `refused` invite call returns the generic invite error, with the same status and body as a redeem of an unknown id. That keeps the service from being an oracle. Ledger ops the model ignores must fail or change nothing; only `reads` and `writes` are compared.
-6. Read state through the API. `canRead: true` means `GET /grants/{id}/snapshot` as that viewer returns a blob. `false` means it returns the empty result. The test blob is opaque to the service and simply encodes the category list, so the harness can compare `categories`. For `writes`, re-upload the current blob with `seq + 1`. Allowed means 2xx, and not allowed means 403.
-7. An invite in `dead` may show as an absent item or as stored state `DEAD`. Other invite states map to the stored `state` (`PENDING`, `BOUND`, `ACTIVE`) and `failedBinds`.
-8. Fault injection for `DELETE /account` needs a test seam in the service, such as a store wrapper that throws after the status flip, or drops the response after the purge.
+5. Map outcomes. An `applied` invite event returns 2xx: `204`, or `200` with the caller's view for `read`. Every `refused` invite call returns the generic invite error, with the same status, headers and body as a redeem of an unknown id. That keeps the service from being an oracle. A refused approve leaves no grant behind.
+6. For the grant ledger, compare only the state and the reads, not each call's answer: an op the ledger ignores is still a series of calls, and some of them succeed. The state is each account's `status` and `generation`, and each grant's owner, Viewer, `revoked` and `generation`, read from the store; a grant the ledger doesn't hold must not exist. `canRead: true` means `GET /grants/{id}/snapshot` as that viewer answers `200` with a blob, which for a ledger read decodes to the expected categories. `false` means `204` with no body and no ETag. `expect.writes` is a client check (`Authorizer.canWriteSnapshot`) and is not replayed; the service's own write rule (`403 notOwner` for anyone but the owner) has its own tests.
+7. Stored invite states are design.md's lower-case `pending`, `bound`, `active` and `dead`, with `failedBinds`. An absent item is `absent`. A `pending` or `bound` invite past `expiresAt`, and an `active` invite past its `ttl`, count as `dead` (see "Invite" above).
+8. Fault injection for `DELETE /account` uses the fault store in `test/support/harness.ts`: `failBeforeAnyWrite` makes the status flip throw, `failMidPurge` lets the copies' delete through and fails the next delete, and for `dropResponse` the call completes and the replay throws the answer away.
 
 ## Changing the fixtures
 
-Change the JSON, run `check_fixtures.py`, and run both suites. Validate against the schema too: run the script in an environment where `jsonschema` is installed, or use Ajv on the service side. Add a scenario for each new edge case rather than editing an existing one, so earlier coverage stays.
+Change the JSON, run `check_fixtures.py`, and run both suites. `check_fixtures.py` validates against the schema only where the `jsonschema` package is installed. The service suite always does, with Ajv's draft 2020-12 build, in `Services/sharing/test/fixture-schema.test.ts`, which also checks that the schema refuses a few broken copies. Add a scenario for each new edge case rather than editing an existing one, so earlier coverage stays.

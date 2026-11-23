@@ -32,7 +32,7 @@
     "setCategories(grant, categories): applied only when live(grant). Otherwise ignored.",
     "remove(grant): sets revoked = true when the grant exists. Removing a removed grant changes nothing.",
     "stopAll(owner): increments owner.generation by one, which ends every grant of that owner in one write.",
-    "deleteAccount(account): sets status = deleting. Generation and grants are untouched in the ledger; the service purges them (see delete-saga.json).",
+    "deleteAccount(account): sets status = deleting. Generation and grants are untouched in the ledger; the service purges the account's grants and the grants made to it (see delete-saga.json).",
     "Ignored ops leave the state unchanged. Ops on a grant owned by one account never change grants owned by another."
   ],
   "scenarios": [

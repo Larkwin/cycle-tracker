@@ -981,6 +981,18 @@
         "chatSessionId": "sess_ce570285-f5ba-4679-aa3c-6771f36c0625",
         "timestamp": 1795391228115
       }
+    ],
+    "7.2 Update the transition fixtures and replay them against the service": [
+      {
+        "executionId": "3f07d1d2-5ab7-434b-a419-a65a5a1c575b",
+        "chatSessionId": "sess_ce570285-f5ba-4679-aa3c-6771f36c0625",
+        "timestamp": 1795395629713
+      },
+      {
+        "executionId": "3f07d1d2-5ab7-434b-a419-a65a5a1c575b",
+        "chatSessionId": "sess_ce570285-f5ba-4679-aa3c-6771f36c0625",
+        "timestamp": 1795398971914
+      }
     ]
   }
 }
