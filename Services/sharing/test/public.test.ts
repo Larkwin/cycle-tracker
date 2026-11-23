@@ -126,14 +126,14 @@ describe('GET /.well-known/apple-app-site-association', () => {
     expect(result.headers?.location).toBeUndefined();
   });
 
-  it('lets only invite links under /i open the app, and holds nothing else', async () => {
+  it('lets only invite links, whose path is exactly /i, open the app, and holds nothing else', async () => {
     const body = (await call(unsigned({ method: 'GET', path: PATH, now: NOW }))).body ?? '';
     expect(JSON.parse(body)).toEqual({
       applinks: {
         details: [
           {
             appIDs: ['5T9HH2XGH7.co.larkwin.cycletracker'],
-            components: [{ '/': '/i*', comment: 'Invite links' }],
+            components: [{ '/': '/i', comment: 'Invite links' }],
           },
         ],
       },

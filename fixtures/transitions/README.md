@@ -94,7 +94,7 @@ On the service, `expect.state` is the stored invite as of the step's `now`. The 
 - State: `accounts` maps an account to `{status: active | deleting, generation}`. `grants` maps a grant to `{owner, viewer, revoked, generation, categories}`.
 - Events: `add {grant, owner, viewer}`, `setCategories {grant, categories}`, `remove {grant}`, `stopAll {owner}` and `deleteAccount {account}`. A new grant starts with no categories (Req 8.6).
 - `expect.reads`: `{viewer, grant, canRead, categories}`. `categories` is the grant's list when `canRead` is true, and empty when it is false.
-- `expect.writes`: `{account, grant, allowed}`, which checks `Authorizer.canWriteSnapshot`. Writes are only asserted on live grants.
+- `expect.writes`: `{account, grant, allowed}`, whether that account may upload the grant's copy. On the phone it checks `Authorizer.canWriteSnapshot`; on the service, the rule that only the grant's owner may upload, and anyone else gets `403 notOwner`. Writes are only asserted on live grants.
 - Categories are client-side state. The service never sees them (see "Replaying against the Sharing Service").
 
 ### Delete saga (`delete-saga.json`)
@@ -124,7 +124,7 @@ On the service, `expect.state` is the stored invite as of the step's `now`. The 
 
 ## Replaying against the Sharing Service
 
-`Services/sharing/test/fixture-replay.test.ts` does this against the real handler and DynamoDB Local, with one table per scenario. A guard test there fails if a service scenario has no replay, or uses an event, fault or state the replay doesn't support.
+`Services/sharing/test/fixture-replay.test.ts` does this against the real handler and DynamoDB Local, with one table per scenario. A guard test there fails if a service scenario has no replay, or uses an event, fault, state or check the replay doesn't support, including a write on a grant that isn't live.
 
 1. Skip scenarios without `service` in `appliesTo`.
 2. Inject the clock. Set it to `step.now` before each invite call. The service must read time only from that clock. Ledger and saga calls take one second each from a fixed start.
@@ -150,7 +150,10 @@ On the service, `expect.state` is the stored invite as of the step's `now`. The 
    | delete saga step with `server.request` | `DELETE /account`, with the fault injected |
 
 5. Map outcomes. An `applied` invite event returns 2xx: `204`, or `200` with the caller's view for `read`. Every `refused` invite call returns the generic invite error, with the same status, headers and body as a redeem of an unknown id. That keeps the service from being an oracle. A refused approve leaves no grant behind.
-6. For the grant ledger, compare only the state and the reads, not each call's answer: an op the ledger ignores is still a series of calls, and some of them succeed. The state is each account's `status` and `generation`, and each grant's owner, Viewer, `revoked` and `generation`, read from the store; a grant the ledger doesn't hold must not exist. `canRead: true` means `GET /grants/{id}/snapshot` as that viewer answers `200` with a blob, which for a ledger read decodes to the expected categories. `false` means `204` with no body and no ETag. `expect.writes` is a client check (`Authorizer.canWriteSnapshot`) and is not replayed; the service's own write rule (`403 notOwner` for anyone but the owner) has its own tests.
+6. For the grant ledger, compare the state, then the writes, then the reads, but not the answers to the op's own calls: an op the ledger ignores is still a series of calls, and some of them succeed.
+   - The state is each account's `status` and `generation`, and each grant's owner, Viewer, `revoked` and `generation`, read from the store; a grant the ledger doesn't hold must not exist.
+   - Each of `expect.writes` is a `PUT /grants/{id}/snapshot` as the write's account, with the grant's current category list as the blob and a `seq` above every one sent so far. `allowed: true` answers `204`, the grant stores that `seq`, and the grant's Viewer still reads the same categories. `allowed: false` answers `403 notOwner`, and the stored `seq` and copy don't change.
+   - `canRead: true` means `GET /grants/{id}/snapshot` as that viewer answers `200` with a blob, which for a ledger read decodes to the expected categories. `false` means `204` with no body and no ETag. The reads come after the writes, so they also show that an allowed write kept the categories.
 7. Stored invite states are design.md's lower-case `pending`, `bound`, `active` and `dead`, with `failedBinds`. An absent item is `absent`. A `pending` or `bound` invite past `expiresAt`, and an `active` invite past its `ttl`, count as `dead` (see "Invite" above).
 8. Fault injection for `DELETE /account` uses the fault store in `test/support/harness.ts`: `failBeforeAnyWrite` makes the status flip throw, `failMidPurge` lets the copies' delete through and fails the next delete, and for `dropResponse` the call completes and the replay throws the answer away.
 

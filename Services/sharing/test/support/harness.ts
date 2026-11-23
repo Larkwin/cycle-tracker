@@ -30,13 +30,14 @@ export const headerClock: Clock = (headers) => {
 };
 
 /**
- * A fresh table in DynamoDB Local, the store over it, and the real handler.
+ * A fresh table in DynamoDB Local, the store over it, and the real handler,
+ * with the client and table name for tests that look at the table itself.
  * Pass `systemClock` to run the handler exactly as deployed.
  */
 export async function newService(now: Clock = headerClock) {
   const { client, tableName } = await newTable();
   const store = new Store(client, tableName);
-  return { store, call: createHandler({ store, now }) };
+  return { store, call: createHandler({ store, now }), client, tableName };
 }
 
 /** Like `newService`, with a store that can be told to fail part-way through a purge. */
