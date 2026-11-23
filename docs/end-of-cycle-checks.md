@@ -48,7 +48,7 @@ Every open item gets a **Due:** step: the step that touches that code anyway, or
   - Writes are only asserted on live grants, so `grantGone` never comes up.
 
   **Done (Kiro, 22 November):** `test/fixture-replay.test.ts` replays every `expect.writes` entry with that mapping (`checkWrite`), after each step's state and before its reads, so the reads also show that an allowed write kept the categories. The guard test now fails if a ledger step lists a check the replay doesn't run, or a write on a grant that isn't live in the step's state. `fixtures/transitions/README.md`'s "Grant ledger" and "Replaying against the Sharing Service" sections describe the service side of the writes. The full suite passed twice in a row.
-- [ ] **`test/stack.test.ts` doesn't use `cdk.json`'s feature flags.** It builds its app with `new App()`, which doesn't read `cdk.json`'s `context`, so its assertions check templates synthesized without the 103 flags the deploy uses. A one-off run with `CDK_CONTEXT_JSON` set to that context passed all 24 (Kiro, 22 November). **Due:** step 25.
+- [ ] **`test/stack.test.ts` doesn't use `cdk.json`'s feature flags.** It builds its app with `new App()`, which doesn't read `cdk.json`'s `context`, so its assertions check templates synthesized without the 103 flags the deploy uses. A one-off run with `CDK_CONTEXT_JSON` set to that context passed all 24 (Kiro, 22 November). **Due:** before `SharingProd`'s first deploy, which now comes before step 19 so task 7.1 can close (Claude, 22 November).
 
 ## Spec and docs
 
