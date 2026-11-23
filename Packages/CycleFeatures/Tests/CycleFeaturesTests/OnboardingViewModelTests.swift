@@ -577,5 +577,16 @@ private final class FailingSettingsStore: LogStore, @unchecked Sendable {
     func deleteNote(_ id: UUID) async throws { try await base.deleteNote(id) }
     func startPause(on day: LocalDay) async throws { try await base.startPause(on: day) }
     func endPause(on day: LocalDay) async throws { try await base.endPause(on: day) }
+    func addCircleMember(label: String, categories: Set<ShareCategory>) async throws -> CircleMember {
+        try await base.addCircleMember(label: label, categories: categories)
+    }
+    func setCircleCategories(_ categories: Set<ShareCategory>, for member: UUID) async throws {
+        try await base.setCircleCategories(categories, for: member)
+    }
+    func setCircleMemberState(_ status: CircleMember.Status, grantID: GrantID?, grantBindMac: Data?,
+                              for member: UUID) async throws {
+        try await base.setCircleMemberState(status, grantID: grantID, grantBindMac: grantBindMac, for: member)
+    }
+    func removeCircleMember(_ member: UUID) async throws { try await base.removeCircleMember(member) }
     func snapshot() async throws -> RawLog { try await base.snapshot() }
 }

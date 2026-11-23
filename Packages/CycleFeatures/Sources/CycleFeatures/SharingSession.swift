@@ -25,7 +25,9 @@ import Observation
 // `inviteStatuses` for what the poll at app open found, and `viewerSync` with
 // `pathMonitor` for `SharedWithMeViewModel`. Polls go through this session,
 // not straight to `client`, so that a first connection reaches the app
-// composition, which then saves the app mode.
+// composition, which then saves the app mode. The Circle reaches all of it
+// through `CircleSharing` (CircleViewModel.swift), which this session
+// implements at the end of this file.
 
 /// What the app needs to reach the Sharing Service. `AppEnvironment.sharing`;
 /// nil turns sharing off.
@@ -113,6 +115,8 @@ public final class SharingSession {
     public let uploads: ShareUploadCoordinator?
     /// For `SharedWithMeViewModel`.
     public let pathMonitor: any NetworkPathMonitoring
+    /// This build's Sharing Service host, which invite links point at.
+    public let serviceHost: String?
 
     /// The latest poll result for each invite, from the poll at app open,
     /// `poll(_:)` and `watch(_:)`.
@@ -124,11 +128,12 @@ public final class SharingSession {
     /// passing grant key check. The app composition saves the app mode here.
     @ObservationIgnored var onConnectionAdded: (@MainActor (UUID) -> Void)?
     @ObservationIgnored private let backgroundSync: BackgroundShareSync?
+    @ObservationIgnored private let secrets: any SecretStore
     @ObservationIgnored private var services: Task<Void, Never>?
 
     init(client: SyncClient, invites: InviteSecrets, viewerStore: ViewerStore, outbox: Outbox?,
          uploads: ShareUploadCoordinator?, pathMonitor: any NetworkPathMonitoring,
-         backgroundSync: BackgroundShareSync?) {
+         backgroundSync: BackgroundShareSync?, secrets: any SecretStore, serviceHost: String?) {
         self.client = client
         self.invites = invites
         self.viewerStore = viewerStore
@@ -137,6 +142,8 @@ public final class SharingSession {
         self.uploads = uploads
         self.pathMonitor = pathMonitor
         self.backgroundSync = backgroundSync
+        self.secrets = secrets
+        self.serviceHost = serviceHost
     }
 
     /// The services for `database`: with the uploads side when `store` is
@@ -160,7 +167,8 @@ public final class SharingSession {
         }
         return SharingSession(client: client, invites: InviteSecrets(database: database, secrets: environment.secrets),
                               viewerStore: viewerStore, outbox: outbox, uploads: uploads, pathMonitor: pathMonitor,
-                              backgroundSync: environment.backgroundSync)
+                              backgroundSync: environment.backgroundSync, secrets: environment.secrets,
+                              serviceHost: environment.host)
     }
 
     // MARK: Running
@@ -236,5 +244,70 @@ public final class SharingSession {
         if case .recipient(.connected) = result {
             onConnectionAdded?(inviteID)
         }
+    }
+}
+
+// MARK: - The Circle's calls
+
+extension SharingSession: CircleSharing {
+    public func createInvite(for memberID: UUID) async throws -> CreatedInvite {
+        try await client.createInvite(for: memberID)
+    }
+
+    public func resendInvite(_ inviteID: UUID) async throws {
+        try await client.sendCreate(inviteID)
+    }
+
+    public func ownerInvites() throws -> [OpenInvite] {
+        try invites.openInvites().filter { $0.role == .owner }
+    }
+
+    public func inviteSecret(_ inviteID: UUID) throws -> InviteSecret? {
+        try invites.secret(for: inviteID)
+    }
+
+    public func approve(_ bind: BindForApproval, grantID: GrantID, owner: OwnerDisplay) async throws
+        -> OwnerInviteCallOutcome {
+        try await client.approve(bind, grantID: grantID, owner: owner)
+    }
+
+    public func reject(_ inviteID: UUID, bindMac: Data) async throws -> OwnerInviteCallOutcome {
+        try await client.reject(inviteID, bindMac: bindMac)
+    }
+
+    public func decline(_ inviteID: UUID) async throws -> OwnerInviteCallOutcome {
+        try await client.decline(inviteID)
+    }
+
+    public func removeGrant(_ grant: GrantID) async throws {
+        try await client.removeGrant(grant)
+    }
+
+    public func stopAllSharing() async throws {
+        try await client.stopAllSharing()
+    }
+
+    public func sendPendingStopAll() async throws {
+        try await client.sendPendingStopAll()
+    }
+
+    public func stopAllPendingSince() async throws -> Date? {
+        try await client.stopAllPendingSince()
+    }
+
+    public func forgetInvite(_ inviteID: UUID) throws {
+        try invites.apply(.removedByOwner, to: inviteID)
+    }
+
+    public func approvedElsewhere(_ inviteID: UUID) throws {
+        try invites.apply(.approveSucceeded, to: inviteID)
+    }
+
+    public func discardGrant(_ grant: GrantID) {
+        try? GrantKeys.remove(for: grant, from: secrets)
+    }
+
+    public func flushUploads() {
+        uploads?.flushNow()
     }
 }

@@ -189,6 +189,27 @@ final class RecordingLogStore: LogStore, @unchecked Sendable {
         try await base.updateSettings(change)
     }
 
+    func addCircleMember(label: String, categories: Set<ShareCategory>) async throws -> CircleMember {
+        record("addCircleMember")
+        return try await base.addCircleMember(label: label, categories: categories)
+    }
+
+    func setCircleCategories(_ categories: Set<ShareCategory>, for member: UUID) async throws {
+        record("setCircleCategories")
+        try await base.setCircleCategories(categories, for: member)
+    }
+
+    func setCircleMemberState(_ status: CircleMember.Status, grantID: GrantID?, grantBindMac: Data?,
+                              for member: UUID) async throws {
+        record("setCircleMemberState")
+        try await base.setCircleMemberState(status, grantID: grantID, grantBindMac: grantBindMac, for: member)
+    }
+
+    func removeCircleMember(_ member: UUID) async throws {
+        record("removeCircleMember")
+        try await base.removeCircleMember(member)
+    }
+
     func snapshot() async throws -> RawLog { try await base.snapshot() }
 }
 

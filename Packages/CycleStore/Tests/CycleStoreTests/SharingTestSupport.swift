@@ -13,7 +13,7 @@ func makeGrantID() -> GrantID {
 }
 
 extension TestStore {
-    /// Adds a Circle member holding `grant`, the way task 8.8 will store one.
+    /// Adds a Circle member already holding `grant`, in one step.
     func addMember(grant: GrantID, categories: Set<ShareCategory>, status: CircleMember.Status = .active,
                    label: String = "Sam") async throws {
         try await writer.write { db in

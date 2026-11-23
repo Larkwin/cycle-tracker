@@ -273,6 +273,10 @@ public final class TrackerModels {
     public let today: TodayViewModel
     public let calendar: CalendarViewModel
     public let insights: InsightsViewModel
+    /// Circle, Add a person, Preview, Invite and person detail (task 8.8).
+    /// Drive it with `run()` while the tab exists, and `watchInvites()` while
+    /// the Circle tab is on screen.
+    public let circle: CircleViewModel
 
     private let session: AppSession
     private let deleter: any DeleteEverythingPerforming
@@ -288,15 +292,15 @@ public final class TrackerModels {
         today = TodayViewModel(store: session.store, log: log, runsLog: false)
         calendar = CalendarViewModel(log: log, runsLog: false)
         insights = InsightsViewModel(log: log)
+        circle = CircleViewModel(store: session.store, sharing: session.sharing, clock: session.clock)
     }
 
     deinit {
         following?.cancel()
     }
 
-    /// Sharing, for the Circle screens (task 8.8): `client` for invites and
-    /// approval, `uploads.flushNow()` after approving, `poll` and `watch` for
-    /// the approval card. Nil when the build has no Sharing Service.
+    /// Sharing: `circle` uses it through `CircleSharing`. Nil when the build
+    /// has no Sharing Service.
     public var sharing: SharingSession? { session.sharing }
 
     /// The daily entry for `day`, or for today when nil. Each call makes a new

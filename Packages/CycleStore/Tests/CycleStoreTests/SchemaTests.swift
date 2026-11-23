@@ -9,7 +9,7 @@ final class SchemaTests: XCTestCase {
     func testMigratesAnEmptyDatabaseToTheDesignSchema() throws {
         let test = try TestStore(self)
         try test.writer.read { db in
-            XCTAssertEqual(try Schema.migrator.appliedMigrations(db), ["v1", "v2", "v3", "v4", "v5", "v6"])
+            XCTAssertEqual(try Schema.migrator.appliedMigrations(db), ["v1", "v2", "v3", "v4", "v5", "v6", "v7"])
             XCTAssertTrue(try Schema.migrator.hasCompletedMigrations(db))
             for table in Schema.tables {
                 XCTAssertTrue(try db.tableExists(table), "missing table \(table)")
@@ -49,7 +49,7 @@ final class SchemaTests: XCTestCase {
         let log = try await GRDBLogStore(database: second.database).snapshot()
         XCTAssertEqual(log.days[day0]?.bleed, Bleed(flow: .light, origin: .user))
         let migrations = try await second.database.writer.read { db in try Schema.migrator.appliedMigrations(db) }
-        XCTAssertEqual(migrations, ["v1", "v2", "v3", "v4", "v5", "v6"])
+        XCTAssertEqual(migrations, ["v1", "v2", "v3", "v4", "v5", "v6", "v7"])
     }
 
     /// v4 replaces the v1 `invite_local`, which held the token, a code hash
@@ -118,6 +118,33 @@ final class SchemaTests: XCTestCase {
             XCTAssertTrue(try db.columns(in: "settings").map(\.name).contains("stop_all_pending_since"))
             let row = try XCTUnwrap(Row.fetchOne(db, sql: "SELECT stop_all_pending_since FROM settings"))
             XCTAssertTrue(row.hasNull(atIndex: 0))
+        }
+    }
+
+    /// v7 adds `circle_member.grant_bind_mac`: NULL on existing rows, and
+    /// only ever a 32-byte `bindMac` next to a grant id.
+    func testV7AddsTheGrantsBindMacOnlyWithAGrant() throws {
+        let queue = try DatabaseQueue()
+        try Schema.migrator.migrate(queue, upTo: "v6")
+        let withGrant = UUID().uuidString, invited = UUID().uuidString
+        try queue.write { db in
+            try db.execute(sql: """
+                INSERT INTO circle_member (id, label, grant_id, categories, status, position)
+                VALUES (?, 'Sam', 'g1', 0, 'active', 1), (?, 'Alex', NULL, 0, 'invited', 2)
+                """, arguments: [withGrant, invited])
+        }
+        try Schema.migrator.migrate(queue)
+        try queue.write { db in
+            XCTAssertTrue(try db.columns(in: "circle_member").map(\.name).contains("grant_bind_mac"))
+            XCTAssertEqual(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM circle_member WHERE grant_bind_mac IS NULL"), 2)
+            let mac = Data(repeating: 7, count: 32)
+            try db.execute(sql: "UPDATE circle_member SET grant_bind_mac = ? WHERE id = ?", arguments: [mac, withGrant])
+            XCTAssertThrowsError(try db.execute(sql: "UPDATE circle_member SET grant_bind_mac = ? WHERE id = ?",
+                                                arguments: [mac, invited]), "no bindMac without a grant id")
+            XCTAssertThrowsError(try db.execute(sql: "UPDATE circle_member SET grant_bind_mac = ? WHERE id = ?",
+                                                arguments: [Data(repeating: 7, count: 31), withGrant]))
+            XCTAssertThrowsError(try db.execute(sql: "UPDATE circle_member SET grant_id = NULL WHERE id = ?",
+                                                arguments: [withGrant]), "the grant id stays while its bindMac does")
         }
     }
 

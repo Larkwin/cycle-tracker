@@ -329,7 +329,10 @@ final class SyncClientTests: XCTestCase {
 
     // MARK: Polls
 
-    func testTheOwnersPollChecksTheBindAndRejectsOneThatDoesNotVerify() async throws {
+    /// A bind that does not verify is reported, not rejected: the owner is
+    /// asked to reject it ("Couldn't confirm this person"), and the reject
+    /// sends that bind's `bindMac`.
+    func testTheOwnersPollChecksTheBindAndReportsOneThatDoesNotVerify() async throws {
         let f = try SyncClientFixture(self)
         let invite = try await ownerInvite(f)
         let good = try recipient.bind(invite, name: "Alex")
@@ -349,8 +352,14 @@ final class SyncClientTests: XCTestCase {
         XCTAssertEqual(status, .awaitingApproval(try bind(invite)))
 
         current.value = wrong
-        let rejected = try await f.client.pollOwnerInvite(invite.id)
-        XCTAssertEqual(rejected, .rejectedBind)
+        let failed = try await f.client.pollOwnerInvite(invite.id)
+        XCTAssertEqual(failed, .bindFailedCheck(bindMac: wrong.bindMac))
+        XCTAssertTrue(InvitePollResult.owner(failed).isFinal, "it waits for the owner's reject")
+        XCTAssertEqual(f.service.requests.last?.method, "GET", "nothing is sent until the owner rejects")
+        XCTAssertNotNil(try f.invites.secret(for: invite.id))
+
+        let outcome = try await f.client.reject(invite.id, bindMac: wrong.bindMac)
+        XCTAssertEqual(outcome, .done)
         let reject = try XCTUnwrap(f.service.requests.last)
         XCTAssertEqual(reject.line, "POST /invites/\(invite.id.uuidString.lowercased())/reject")
         XCTAssertEqual(fromBase64url(reject.json["bindMac"]), wrong.bindMac, "the bind that did not verify")
@@ -500,6 +509,26 @@ final class SyncClientTests: XCTestCase {
                        ["DELETE /grants", "POST /invites/\(invite.id.uuidString.lowercased())/approve"])
         let cleared = try await pendingSince(f)
         XCTAssertNil(cleared)
+    }
+
+    /// With no identity keys there is no account and no grant, so stop all
+    /// sharing stores nothing and sends nothing, and so holds back no approve.
+    /// A mark stored with no keys behind it is cleared, also with nothing sent.
+    func testStopAllSharingWithoutAnAccountDoesNothing() async throws {
+        let f = try SyncClientFixture(self)
+        try await f.client.stopAllSharing()
+        let pending = try await pendingSince(f)
+        XCTAssertNil(pending)
+        XCTAssertTrue(f.service.requests.isEmpty)
+
+        try await f.test.writer.write { db in
+            try db.execute(sql: "UPDATE settings SET stop_all_pending_since = ? WHERE id = 1",
+                           arguments: [SyncClientFixture.now])
+        }
+        try await f.relaunched().sendPendingStopAll()
+        let cleared = try await pendingSince(f)
+        XCTAssertNil(cleared)
+        XCTAssertTrue(f.service.requests.isEmpty)
     }
 
     // MARK: Snapshots

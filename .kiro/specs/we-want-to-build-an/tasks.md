@@ -287,7 +287,7 @@ Scope follows the design's first version:
   - [x] 8.7 Build the Insights screen
     - Statistics when three valid full cycles exist, otherwise "N more cycles needed", observational wording only
     - _Requirements: 6.1, 6.3, 6.4, 6.5_
-  - [ ] 8.8 Build Circle, Add a person, Preview, Invite and person detail
+  - [x] 8.8 Build Circle, Add a person, Preview, Invite and person detail
     - Circle list, category switches all off by default, preview before and after invite, remove person, "Stop all sharing" with confirmation
     - The approval card with the chosen name and the four-digit check code, shown once the owner's phone has checked the bind's `bindMac`, with Approve and Decline. Approve and reject send the `bindMac` of the bind the owner's phone checked, so they act only on that bind. Decline sends `DELETE /invites/{id}` and ends the invite at once. A bind that fails the check shows "Couldn't confirm this person" with a reject button
     - A reject that gets the generic invite error keeps the invite and its secrets, and the next poll of `GET /invites/{id}` decides what the card shows. After the third rejected bind, the owner is told to make a new invite
@@ -349,7 +349,21 @@ Scope follows the design's first version:
 - Property 13 is deferred with Req 6.2 and has no task
 - Property 32 depends on CSV decoding, so it sits in the deferrable task 11
 - Manual checks remain outside this plan: a WCAG 2.2 AA audit with assistive technology, the 15-second daily entry timing test, and home screen fit at larger text sizes
-- Open design items still needing design work before their screens are final: Insights and Settings layouts, dark appearance, error states, and the Kiroween costume artwork
+- Open design items still needing design work before their screens are final, as listed in design.md "Not designed yet":
+  - Insights, in both states: averages, and "N more cycles needed" (Req 6)
+  - Settings: word, themes, trackers, reminders, app lock, pause predictions, export, privacy summary, delete everything (Req 3.2, 7.2, 9, 10)
+  - Lock screen shield and the task-switcher snapshot (Req 9.4, 9.5)
+  - Privacy summary screen (Req 9.9)
+  - Delete everything: the confirmation and the offline "sharing has not ended yet" message (Req 9.7, 9.8, 9.10)
+  - Person detail: switches, preview after the invite, and remove person (Req 8.8, 8.9, 8.16)
+  - "Stop all sharing" confirmation (Req 8.15)
+  - The Viewer's first run: open the link, enter the code, choose a display name, see the check code, wait for approval, and the "Couldn't connect yet" screen that lets the recipient enter the code again after a rejected bind. Both waiting screens have a "Remove this invite" button (Req 8.4, 8.12, 8.17)
+  - Sex drive and sexual activity tracker cards (Req 3.5, 3.8), and adding a medication item
+  - The log button on Today once today is logged: its label and what it does (Req 11.1)
+  - Dark appearance for all six themes (Req 11.6)
+  - The Kiroween costume theme, with and without blood imagery (Req 7.9)
+  - Error states from the "Error Handling" table
+  - Layout at the largest Dynamic Type sizes
 
 ## Task Dependency Graph
 

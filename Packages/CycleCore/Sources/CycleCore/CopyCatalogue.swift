@@ -129,7 +129,6 @@ public enum Copy: String, CaseIterable, Sendable {
 
     // MARK: Circle
     case circleIntro
-    case circleNotInThisBuild
     case circleApprovalTitle, circleApprovalBody, circleApprove, circleDecline
     case circleCouldNotConfirmTitle, circleCouldNotConfirmBody, circleReject, circleInviteDead
     case circleStatusActive, circleStatusInvited, circleAddPerson
@@ -145,11 +144,13 @@ public enum Copy: String, CaseIterable, Sendable {
     case inviteTitle, inviteBody, inviteStepLinkTitle, inviteStepLinkBody, inviteShareLink
     case inviteStepCodeTitle, inviteStepCodeBody, inviteApprovePanel
     case personRemove, personRemoveConfirmTitle, personRemoveConfirmBody
+    case circleStatusAwaitingApproval, circleInviteNotSent, circleTryAgain, circleNewInvite, circleShowInvite
+    case circleActionFailed, circleStopAllPending
 
     // MARK: Viewer
     case viewerTitle, viewerIntro, viewerNameWithPronouns, viewerUpdatedJustNow
     case viewerLastUpdated, viewerOffline, viewerChecking, viewerNothingToShow
-    case viewerNextBleed, viewerTrackPrompt, viewerStartTracking
+    case viewerNextBleed, viewerMoreEntries, viewerTrackPrompt, viewerStartTracking
     case viewerInviteUnusable, viewerInviteUnusableBody
     case viewerEnterCodeTitle, viewerEnterCodeBody, viewerNameTitle, viewerNameHelp
     case viewerCheckCodeTitle, viewerCheckCodeBody, viewerWaiting
@@ -492,9 +493,6 @@ public enum Copy: String, CaseIterable, Sendable {
 
         // Circle (Req 8.1, 8.2, 8.14, 8.15, 8.16, 8.18)
         case .circleIntro: (.circle, "Nothing is shared until you switch it on, one person and one category at a time.")
-        // TEMPORARY (task 10.1): the Circle tab's placeholder until task 8.8
-        // builds Circle. Remove it with the placeholder view.
-        case .circleNotInThisBuild: (.circle, "Adding people isn’t available in this build yet, so nothing is shared.")
         case .circleApprovalTitle: (.circle, "{label} accepted your invite")
         case .circleApprovalBody: (.circle, "They chose the name {name}. Check their screen shows the same code before you approve.")
         case .circleApprove: (.circle, "Approve")
@@ -555,6 +553,18 @@ public enum Copy: String, CaseIterable, Sendable {
         case .personRemove: (.circle, "Remove {label}")
         case .personRemoveConfirmTitle: (.circle, "Remove {label} from your Circle?")
         case .personRemoveConfirmBody: (.circle, "They lose access the next time their app checks in. They aren’t told.")
+        // Added in task 8.8 where the design has no wording (person detail,
+        // the invite states and the "Stop all sharing" confirmation are not
+        // designed yet). Draft: listed in docs/end-of-cycle-checks.md, "Draft
+        // copy needs a review".
+        case .circleStatusAwaitingApproval: (.circle, "Accepted · waiting for you to approve")
+        case .circleInviteNotSent: (.circle, "The invite wasn’t sent. Check your connection, then try again.")
+        case .circleTryAgain: (.circle, "Try again")
+        case .circleNewInvite: (.circle, "Make a new invite")
+        case .circleShowInvite: (.circle, "Show the link and code")
+        case .circleActionFailed: (.circle, "Couldn’t do that right now. Check your connection and try again.")
+        case .circleStopAllPending:
+            (.circle, "Sharing hasn’t stopped yet because the app couldn’t reach our server. It stops for everyone the next time the app is open and online.")
 
         // Viewer (Req 8.10, 8.11, 8.12, 8.16, 12.3, 12.4). `{bleed}` is the owner's word.
         case .viewerTitle: (.viewer, "Shared with me")
@@ -566,6 +576,9 @@ public enum Copy: String, CaseIterable, Sendable {
         case .viewerChecking: (.viewer, "Checking for changes…")
         case .viewerNothingToShow: (.viewer, "Nothing to show right now.")
         case .viewerNextBleed: (.viewer, "Next {bleed} in {range} days")
+        // Added in task 8.8 for the Viewer card in Circle's preview, under a
+        // category's latest days. Draft, like the Circle lines above.
+        case .viewerMoreEntries: (.viewer, "{count} more in the last 90 days")
         case .viewerTrackPrompt: (.viewer, "Want to track your own cycle?")
         case .viewerStartTracking: (.viewer, "Start tracking")
 

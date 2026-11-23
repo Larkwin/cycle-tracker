@@ -45,11 +45,34 @@ final class InviteSecretsTests: XCTestCase {
             (.redeemGotGenericError, .delete),
             (.removedByRecipient, .delete),
             (.pollGotGenericError, .dropCode),
+            (.removedByOwner, .delete),
         ]
         for (event, action) in expected {
             XCTAssertEqual(InviteSecretRules.action(for: event), action, "\(event)")
         }
-        XCTAssertEqual(expected.count, 6 + OwnerInviteCall.allCases.count, "every event is listed")
+        XCTAssertEqual(expected.count, 7 + OwnerInviteCall.allCases.count, "every event is listed")
+        XCTAssertEqual(InviteSecretEvent.removedByOwner.role, .owner)
+    }
+
+    /// Removing a person, or stopping all sharing, forgets their open invite
+    /// on the owner's phone: the Keychain item first, then the row.
+    func testTheOwnerForgetsTheInviteOfAPersonTheyRemoved() throws {
+        let test = try TestStore(self)
+        let invites = makeInvites(test)
+        let id = UUID()
+        try invites.addOwnerInvite(id, memberID: UUID(), token: token, code: code)
+
+        XCTAssertEqual(try invites.apply(.removedByOwner, to: id), .delete)
+        XCTAssertNil(try invites.invite(id))
+        XCTAssertTrue(inviteItems(test).isEmpty)
+        // A repeat, or the event on a recipient's invite, changes nothing more.
+        XCTAssertEqual(try invites.apply(.removedByOwner, to: id), .delete)
+        let recipient = UUID()
+        try invites.addRecipientInvite(recipient, token: token)
+        XCTAssertThrowsError(try invites.apply(.removedByOwner, to: recipient)) {
+            XCTAssertEqual($0 as? InviteSecretsError, .wrongRole(recipient, stored: .recipient))
+        }
+        XCTAssertNotNil(try invites.invite(recipient))
     }
 
     // MARK: Storing

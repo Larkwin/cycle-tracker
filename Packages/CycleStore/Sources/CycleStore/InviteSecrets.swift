@@ -27,6 +27,8 @@ import GRDB
 // - the owner's poll, approve or decline got the generic invite error → delete
 // - reject got the generic invite error → keep. It may be the retry of a
 //   reject that succeeded, so the next poll of `GET /invites/{id}` decides.
+// - the owner removed the person or stopped all sharing → delete. The Circle
+//   (task 8.8) sends a decline first when it can, whatever that answers.
 //
 // Recipient's phone
 // - the `grantKeyMac` check has run, pass or fail → delete. After a passing
@@ -114,6 +116,10 @@ public enum InviteSecretEvent: Hashable, Sendable {
     case declineSucceeded
     /// An owner's call on the invite got the generic invite error.
     case ownerGotGenericError(OwnerInviteCall)
+    /// The owner removed the person the invite is for, or stopped all
+    /// sharing. The Circle sends a decline first when it can, but forgets the
+    /// invite whatever that got, because no approve can follow.
+    case removedByOwner
 
     // Recipient's phone
 
@@ -130,7 +136,7 @@ public enum InviteSecretEvent: Hashable, Sendable {
     /// The phone this event can happen on.
     public var role: InviteRole {
         switch self {
-        case .approveSucceeded, .declineSucceeded, .ownerGotGenericError: .owner
+        case .approveSucceeded, .declineSucceeded, .ownerGotGenericError, .removedByOwner: .owner
         case .grantKeyCheckRan, .redeemGotGenericError, .pollGotGenericError, .removedByRecipient: .recipient
         }
     }
@@ -151,7 +157,7 @@ public enum InviteSecretAction: Hashable, Sendable {
 public enum InviteSecretRules {
     public static func action(for event: InviteSecretEvent) -> InviteSecretAction {
         switch event {
-        case .approveSucceeded, .declineSucceeded:
+        case .approveSucceeded, .declineSucceeded, .removedByOwner:
             .delete
         case .ownerGotGenericError(let call):
             call == .reject ? .keep : .delete

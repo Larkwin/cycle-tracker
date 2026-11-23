@@ -34,6 +34,7 @@ enum Schema {
         migrator.registerMigration("v4", migrate: v4)
         migrator.registerMigration("v5", migrate: v5)
         migrator.registerMigration("v6", migrate: v6)
+        migrator.registerMigration("v7", migrate: v7)
         return migrator
     }
 
@@ -280,6 +281,19 @@ enum Schema {
         try db.execute(sql: """
             ALTER TABLE invite_local ADD COLUMN redeem_accepted INTEGER NOT NULL DEFAULT 0
                 CHECK (redeem_accepted IN (0, 1) AND (redeem_accepted = 0 OR role = 'recipient'))
+            """)
+    }
+
+    /// `circle_member.grant_bind_mac`: the `bindMac` of the bind the member's
+    /// `grant_id` was made for. The approval card makes a grant id once per
+    /// bind and stores it here before the first approve is sent, so a retry
+    /// after a lost response sends the same grant id and is an exact repeat
+    /// (docs/end-of-cycle-checks.md, "A retried approve must reuse its grant
+    /// id"). Set only with a grant id. Existing rows get NULL.
+    private static func v7(_ db: Database) throws {
+        try db.execute(sql: """
+            ALTER TABLE circle_member ADD COLUMN grant_bind_mac BLOB
+                CHECK (grant_bind_mac IS NULL OR (grant_id IS NOT NULL AND length(grant_bind_mac) = 32))
             """)
     }
 }

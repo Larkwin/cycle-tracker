@@ -705,5 +705,26 @@ private final class EntryGatedLogStore: LogStore, @unchecked Sendable {
         try await base.updateSettings(change)
     }
 
+    func addCircleMember(label: String, categories: Set<ShareCategory>) async throws -> CircleMember {
+        try await pass("addCircleMember")
+        return try await base.addCircleMember(label: label, categories: categories)
+    }
+
+    func setCircleCategories(_ categories: Set<ShareCategory>, for member: UUID) async throws {
+        try await pass("setCircleCategories")
+        try await base.setCircleCategories(categories, for: member)
+    }
+
+    func setCircleMemberState(_ status: CircleMember.Status, grantID: GrantID?, grantBindMac: Data?,
+                              for member: UUID) async throws {
+        try await pass("setCircleMemberState")
+        try await base.setCircleMemberState(status, grantID: grantID, grantBindMac: grantBindMac, for: member)
+    }
+
+    func removeCircleMember(_ member: UUID) async throws {
+        try await pass("removeCircleMember")
+        try await base.removeCircleMember(member)
+    }
+
     func snapshot() async throws -> RawLog { try await base.snapshot() }
 }

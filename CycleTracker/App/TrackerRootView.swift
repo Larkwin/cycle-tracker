@@ -23,7 +23,11 @@ import SwiftUI
 ///   why): from Today's Settings button with no page, and from the daily
 ///   entry's "Manage trackers" on the trackers page. Its view model is made
 ///   when the sheet opens and dropped when it closes.
-/// - Circle is a placeholder until task 8.8.
+/// - Circle's screens (task 8.8) are pushed onto the same stack: Add a person,
+///   Preview, Invite and person detail. They all share `models.circle`. "Done"
+///   on an invite made from "Add a person" returns to Circle; from person
+///   detail it returns there. The Circle tab polls the open invites only
+///   while it is selected and the app is active.
 ///
 /// Everything here is under the lock gate, so locking drops this view, its
 /// navigation state and every view model it holds.
@@ -36,8 +40,9 @@ struct TrackerRootView: View {
     let lock: AppLock
 
     @State private var selection: AppTab
-    @State private var path: [DailyEntryRoute] = []
+    @State private var path: [TrackerRoute] = []
     @State private var settings: SettingsRequest?
+    @Environment(\.scenePhase) private var scenePhase
 
     init(models: TrackerModels, lock: AppLock, startTab: AppTab = .today) {
         self.models = models
@@ -60,13 +65,12 @@ struct TrackerRootView: View {
             tabs
                 .floatingTabBar(selection: $selection)
                 .toolbar(.hidden, for: .navigationBar)
-                .navigationDestination(for: DailyEntryRoute.self) { route in
-                    DailyEntryScreen(model: route.model, backTitle: route.backTitle,
-                                     onBack: { close(route) },
-                                     onManageTrackers: { openSettings(.trackers) })
+                .navigationDestination(for: TrackerRoute.self) { route in
+                    destination(route)
                         .toolbar(.hidden, for: .navigationBar)
                 }
         }
+        .environment(\.sheetShielded, lock.isShielded)
         .sheet(item: $settings) { request in
             SettingsScreen(model: request.model, initialPage: request.page) {
                 settings = nil
@@ -100,8 +104,38 @@ struct TrackerRootView: View {
                 InsightsScreen(model: models.insights)
             }
             tab(.circle) {
-                CirclePlaceholderView()
+                CircleScreen(model: models.circle,
+                             isWatching: selection == .circle && scenePhase == .active,
+                             onAddPerson: openAddPerson,
+                             onOpenPerson: { path.append(.person($0)) },
+                             onInvite: { path.append(.invite($0, returnsToCircle: false)) })
             }
+        }
+    }
+
+    @ViewBuilder
+    private func destination(_ route: TrackerRoute) -> some View {
+        let circle = models.circle
+        switch route {
+        case .dailyEntry(let entry):
+            DailyEntryScreen(model: entry.model, backTitle: entry.backTitle,
+                             onBack: { close(route) },
+                             onManageTrackers: { openSettings(.trackers) })
+        case .addPerson:
+            AddPersonScreen(model: circle, onBack: { close(route) },
+                            onPreview: { path.append(.preview(.draft)) },
+                            onCreated: { path.append(.invite($0, returnsToCircle: true)) })
+        case .preview(let source):
+            CirclePreviewScreen(model: circle, source: source, onBack: { close(route) },
+                                onCreated: { path.append(.invite($0, returnsToCircle: true)) })
+        case .invite(let invite, let returnsToCircle):
+            CircleInviteView(invite: invite, lexicon: circle.content?.lexicon ?? Lexicon(),
+                             onDone: { returnsToCircle ? path.removeAll() : close(route) })
+        case .person(let id):
+            PersonDetailScreen(model: circle, memberID: id, onBack: { close(route) },
+                               onPreview: { path.append(.preview(.person(id))) },
+                               onInvite: { path.append(.invite($0, returnsToCircle: false)) },
+                               onRemoved: { close(route) })
         }
     }
 
@@ -117,11 +151,18 @@ struct TrackerRootView: View {
     // MARK: Navigation
 
     private func openDailyEntry(for day: LocalDay?, from backTitle: Copy) {
-        path.append(DailyEntryRoute(model: models.makeDailyEntry(for: day), backTitle: backTitle))
+        path.append(.dailyEntry(DailyEntryRoute(model: models.makeDailyEntry(for: day), backTitle: backTitle)))
     }
 
-    private func close(_ route: DailyEntryRoute) {
-        path.removeAll { $0 == route }
+    private func openAddPerson() {
+        models.circle.startDraft()
+        path.append(.addPerson)
+    }
+
+    /// Takes `route` and everything above it off the stack.
+    private func close(_ route: TrackerRoute) {
+        guard let index = path.lastIndex(of: route) else { return }
+        path.removeSubrange(index...)
     }
 
     private func openSettings(_ page: SettingsPage?) {
@@ -154,6 +195,17 @@ struct TrackerRootView: View {
         }
     }
     #endif
+}
+
+/// A screen pushed over the tabs.
+private enum TrackerRoute: Hashable {
+    case dailyEntry(DailyEntryRoute)
+    case addPerson
+    case preview(CirclePreviewSource)
+    /// `returnsToCircle`: "Done" goes back to the Circle tab, as after "Add a
+    /// person"; otherwise to the screen below.
+    case invite(CircleInvite, returnsToCircle: Bool)
+    case person(UUID)
 }
 
 /// A daily entry on the navigation stack. The view model is made once, when

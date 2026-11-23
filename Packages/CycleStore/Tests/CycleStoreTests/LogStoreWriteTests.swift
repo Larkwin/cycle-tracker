@@ -42,6 +42,95 @@ final class LogStoreWriteTests: XCTestCase {
         try await expectOneCommit("endPause") { try await store.endPause(on: day0 + 3) }
         try await expectOneCommit("updateSettings") { try await store.updateSettings { $0.name = "Sam" } }
         try await expectOneCommit("clearBleed") { try await store.clearBleed(day0) }
+        let member = try await expectOneCommit("addCircleMember") {
+            try await store.addCircleMember(label: "Sam", categories: [])
+        }
+        try await expectOneCommit("setCircleCategories") { try await store.setCircleCategories([.notes], for: member.id) }
+        try await expectOneCommit("setCircleMemberState") {
+            try await store.setCircleMemberState(.bound, grantID: "g1", grantBindMac: Data(count: 32), for: member.id)
+        }
+        try await expectOneCommit("removeCircleMember") { try await store.removeCircleMember(member.id) }
+    }
+
+    /// The Circle writes (task 8.8): a person starts invited with no grant and
+    /// the switches they were added with, at the end of the list; the grant
+    /// and its `bindMac` go in with the status, together.
+    func testCircleWrites() async throws {
+        let store = try TestStore(self).store
+        let sam = try await store.addCircleMember(label: "Sam", categories: [])
+        let alex = try await store.addCircleMember(label: " Alex ✨", categories: [.bleedDays, .notes])
+        XCTAssertEqual(sam, CircleMember(id: sam.id, label: "Sam", status: .invited))
+        var circle = try await store.snapshot().circle
+        XCTAssertEqual(circle, [sam, alex], "in the order added, the label as typed")
+        XCTAssertEqual(circle[1].categories, [.bleedDays, .notes])
+
+        try await store.setCircleCategories(Set(ShareCategory.allCases), for: sam.id)
+        let mac = Data(repeating: 9, count: 32)
+        try await store.setCircleMemberState(.bound, grantID: "G-1", grantBindMac: mac, for: sam.id)
+        circle = try await store.snapshot().circle
+        XCTAssertEqual(circle[0], CircleMember(id: sam.id, label: "Sam", grantID: "G-1", grantBindMac: mac,
+                                               categories: Set(ShareCategory.allCases), status: .bound))
+        try await store.setCircleMemberState(.active, grantID: "G-1", grantBindMac: mac, for: sam.id)
+        circle = try await store.snapshot().circle
+        XCTAssertEqual(circle[0].status, .active)
+
+        // Back to invited clears the grant.
+        try await store.setCircleMemberState(.invited, grantID: nil, grantBindMac: nil, for: sam.id)
+        circle = try await store.snapshot().circle
+        XCTAssertNil(circle[0].grantID)
+        XCTAssertNil(circle[0].grantBindMac)
+
+        try await store.removeCircleMember(sam.id)
+        try await store.removeCircleMember(sam.id)
+        circle = try await store.snapshot().circle
+        XCTAssertEqual(circle.map(\.id), [alex.id], "removing twice is not an error")
+    }
+
+    func testCircleWritesRefuseBlankLabelsMissingPeopleAndGrantsThatDoNotFitTheStatus() async throws {
+        let test = try TestStore(self)
+        let store = test.store
+        await assertThrows(LogStoreError.blankLabel) { _ = try await store.addCircleMember(label: " \n", categories: []) }
+        let missing = UUID()
+        await assertThrows(LogStoreError.circleMemberNotFound(missing)) {
+            try await store.setCircleCategories([.notes], for: missing)
+        }
+        await assertThrows(LogStoreError.circleMemberNotFound(missing)) {
+            try await store.setCircleMemberState(.invited, grantID: nil, grantBindMac: nil, for: missing)
+        }
+        let sam = try await store.addCircleMember(label: "Sam", categories: [])
+        let before = try await store.snapshot()
+        let counter = CommitCounter(test.writer)
+        let mac = Data(repeating: 1, count: 32)
+        for (status, grant, bindMac) in [
+            (.bound, nil, nil), (.active, nil, nil), (.invited, "g", nil), (.invited, nil, mac),
+        ] as [(CircleMember.Status, GrantID?, Data?)] {
+            await assertThrows(LogStoreError.invalidGrantState(status)) {
+                try await store.setCircleMemberState(status, grantID: grant, grantBindMac: bindMac, for: sam.id)
+            }
+        }
+        // A bindMac of the wrong length is refused by the schema.
+        do {
+            try await store.setCircleMemberState(.bound, grantID: "g", grantBindMac: Data(count: 8), for: sam.id)
+            XCTFail("expected the schema to refuse it")
+        } catch is DatabaseError {}
+        let after = try await store.snapshot()
+        XCTAssertEqual(after, before)
+        XCTAssertEqual(counter.commits, 0)
+    }
+
+    /// A Circle change reaches `observe()` like any other write, which is how
+    /// the outbox learns of it.
+    func testCircleChangesArePublished() async throws {
+        let store = try TestStore(self).store
+        var values = store.observe().makeAsyncIterator()
+        let first = await values.next()
+        XCTAssertEqual(first?.circle, [])
+        let sam = try await store.addCircleMember(label: "Sam", categories: [])
+        var latest = await values.next()
+        XCTAssertEqual(latest?.circle.map(\.id), [sam.id])
+        try await store.setCircleCategories([.moodAndEnergy], for: sam.id)
+        latest = await values.next()
+        XCTAssertEqual(latest?.circle.first?.categories, [.moodAndEnergy])
     }
 
     /// A write that fails part-way rolls back whole, so no partial state is

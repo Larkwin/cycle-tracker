@@ -9,7 +9,13 @@ import Foundation
 struct SharingStubRequest: Sendable {
     let method: String
     let path: String
+    var body = Data()
     var line: String { "\(method) \(path)" }
+
+    /// The JSON body's top-level fields, or none.
+    var json: [String: Any] {
+        (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
+    }
 }
 
 /// What the fake service answers.
@@ -40,6 +46,7 @@ final class SharingStubService: @unchecked Sendable {
     }
 
     var lines: [String] { lock.withLock { recorded.map(\.line) } }
+    var requests: [SharingStubRequest] { lock.withLock { recorded } }
 
     func setHandler(_ handler: @escaping Handler) {
         lock.withLock { self.handler = handler }
@@ -74,7 +81,8 @@ final class SharingStubProtocol: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didFailWithError: URLError(.cannotFindHost))
             return
         }
-        let reply = service.handle(SharingStubRequest(method: request.httpMethod ?? "GET", path: url.path))
+        let reply = service.handle(SharingStubRequest(method: request.httpMethod ?? "GET", path: url.path,
+                                                      body: Self.body(of: request)))
         switch reply {
         case .failure(let code):
             client?.urlProtocol(self, didFailWithError: URLError(code))
@@ -88,6 +96,22 @@ final class SharingStubProtocol: URLProtocol, @unchecked Sendable {
     }
 
     override func stopLoading() {}
+
+    /// URLSession hands a protocol the body as a stream.
+    private static func body(of request: URLRequest) -> Data {
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return Data() }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            if count <= 0 { break }
+            data.append(buffer, count: count)
+        }
+        return data
+    }
 }
 
 /// Returns at once, so a retry with backoff costs no time.

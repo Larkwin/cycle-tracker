@@ -477,8 +477,9 @@ final class TodayViewModelTests: XCTestCase {
 }
 
 /// Passes every call to a real store. A test can hold back calls to a named
-/// write until `release()`, or make the next call to one fail.
-private final class GatedLogStore: LogStore, @unchecked Sendable {
+/// write until `release()`, or make the next call to one fail. The Circle
+/// tests use it too.
+final class GatedLogStore: LogStore, @unchecked Sendable {
     struct InjectedFailure: Error {}
 
     let base: any LogStore
@@ -610,6 +611,27 @@ private final class GatedLogStore: LogStore, @unchecked Sendable {
     func updateSettings(_ change: @escaping @Sendable (inout StoredSettings) throws -> Void) async throws {
         try await pass("updateSettings")
         try await base.updateSettings(change)
+    }
+
+    func addCircleMember(label: String, categories: Set<ShareCategory>) async throws -> CircleMember {
+        try await pass("addCircleMember")
+        return try await base.addCircleMember(label: label, categories: categories)
+    }
+
+    func setCircleCategories(_ categories: Set<ShareCategory>, for member: UUID) async throws {
+        try await pass("setCircleCategories")
+        try await base.setCircleCategories(categories, for: member)
+    }
+
+    func setCircleMemberState(_ status: CircleMember.Status, grantID: GrantID?, grantBindMac: Data?,
+                              for member: UUID) async throws {
+        try await pass("setCircleMemberState")
+        try await base.setCircleMemberState(status, grantID: grantID, grantBindMac: grantBindMac, for: member)
+    }
+
+    func removeCircleMember(_ member: UUID) async throws {
+        try await pass("removeCircleMember")
+        try await base.removeCircleMember(member)
     }
 
     func snapshot() async throws -> RawLog { try await base.snapshot() }

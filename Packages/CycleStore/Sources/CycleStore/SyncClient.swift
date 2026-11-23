@@ -26,6 +26,10 @@ import GRDB
 //   sent again, with no lookup first, up to `retryAttempts` times with
 //   backoff. An exact repeat of a write that succeeded answers `204`, which
 //   reads as success.
+// - An approve is an exact repeat only with the same grant id, so the caller
+//   makes one grant id per bind and passes it to every approve of that bind.
+//   The Circle stores it with the member before the first approve is sent
+//   (`CircleMember.grantBindMac`), so it survives a relaunch too.
 // - Stop all sharing (`DELETE /grants`) is stored in
 //   `settings.stop_all_pending_since` before it is sent, and cleared once it
 //   answers `204`. No approve goes out while one is pending: approve first
@@ -127,6 +131,12 @@ public struct CreatedInvite: Hashable, Sendable {
     public let id: UUID
     public let token: Data
     public let code: String
+
+    public init(id: UUID, token: Data, code: String) {
+        self.id = id
+        self.token = token
+        self.code = code
+    }
 }
 
 /// A bound invite whose `bindMac` the owner's phone checked: what the approval
@@ -156,9 +166,11 @@ public enum OwnerInviteStatus: Hashable, Sendable {
     case waitingForRedeem
     /// `bound`, and the `bindMac` verified: show the approval card.
     case awaitingApproval(BindForApproval)
-    /// `bound`, but the `bindMac` or the sealed name did not verify, so the
-    /// phone rejected the bind. The invite goes back to `pending`.
-    case rejectedBind
+    /// `bound`, but the `bindMac` or the sealed name did not verify: "Couldn't
+    /// confirm this person". Nothing was sent. The owner rejects the bind with
+    /// `reject(_:bindMac:)` and this `bindMac`, and the invite goes back to
+    /// `pending`.
+    case bindFailedCheck(bindMac: Data)
     /// `active`: approved.
     case approved
     /// The generic invite error: expired, declined, dead or unknown. The
@@ -192,7 +204,8 @@ public enum InvitePollResult: Hashable, Sendable {
     public var isFinal: Bool {
         switch self {
         // `.awaitingCode` is final: nothing changes until the code is entered.
-        case .owner(.waitingForRedeem), .owner(.rejectedBind), .recipient(.waitingForApproval): false
+        // `.bindFailedCheck` is final: it waits for the owner's reject.
+        case .owner(.waitingForRedeem), .recipient(.waitingForApproval): false
         default: true
         }
     }
@@ -369,7 +382,10 @@ public actor SyncClient: SnapshotUploading, SnapshotFetching, AccountDeleting {
 
     /// Stop all sharing. Stored as pending before `DELETE /grants` is sent,
     /// and cleared once it answers `204`. Until then no approve goes out.
+    /// Without identity keys there is no account and so no grant: nothing is
+    /// stored or sent.
     public func stopAllSharing() async throws {
+        guard try SharingIdentity.load(from: secrets) != nil else { return }
         try setStopAllPending(clock())
         try await sendPendingStopAll()
     }
@@ -426,7 +442,9 @@ public actor SyncClient: SnapshotUploading, SnapshotFetching, AccountDeleting {
     }
 
     /// The owner's poll of `GET /invites/{id}`. A bound invite whose
-    /// `bindMac` or sealed name does not verify is rejected at once.
+    /// `bindMac` or sealed name does not verify is `.bindFailedCheck`: the
+    /// owner is asked to reject it (design.md, Error Handling), and nothing is
+    /// sent until they do.
     public func pollOwnerInvite(_ inviteID: UUID) async throws -> OwnerInviteStatus {
         let identity = try requireIdentity()
         let secret = try requireSecret(inviteID, role: .owner)
@@ -460,8 +478,7 @@ public actor SyncClient: SnapshotUploading, SnapshotFetching, AccountDeleting {
             }
             // Only someone with the code and the token can make a valid
             // bindMac, so this bind is not the invited person's.
-            _ = try await reject(inviteID, bindMac: bindMac)
-            return .rejectedBind
+            return .bindFailedCheck(bindMac: bindMac)
         default:
             throw Self.unexpected(response)
         }
@@ -762,9 +779,14 @@ public actor SyncClient: SnapshotUploading, SnapshotFetching, AccountDeleting {
         }
     }
 
+    /// `DELETE /grants`, then clears the pending mark. A mark with no identity
+    /// keys behind it has no grants to end, so it is cleared with nothing sent;
+    /// otherwise it would hold back every approve.
     private func deleteAllGrants() async throws {
-        let response = try await sendRetrying("DELETE", "/grants", body: nil, identity: try requireIdentity())
-        guard response.status == 204 else { throw Self.unexpected(response) }
+        if let identity = try SharingIdentity.load(from: secrets) {
+            let response = try await sendRetrying("DELETE", "/grants", body: nil, identity: identity)
+            guard response.status == 204 else { throw Self.unexpected(response) }
+        }
         try await database.writer.write { db in
             try db.execute(sql: "UPDATE settings SET stop_all_pending_since = NULL WHERE id = 1")
         }

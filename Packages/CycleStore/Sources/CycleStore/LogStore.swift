@@ -127,16 +127,23 @@ public struct CircleMember: Hashable, Sendable {
     public var id: UUID
     /// The user's own label for the person (Req 8.3).
     public var label: String
-    /// nil until the Sharing Service has issued a grant.
+    /// The grant the owner's phone made for this person: set from just before
+    /// the first approve is sent (`bound`), and kept once it answered (`active`).
+    /// nil while `invited`.
     public var grantID: GrantID?
+    /// The `bindMac` of the bind `grantID` was made for. The approval card
+    /// makes one grant id per bind and sends it with every retry of that
+    /// approve. nil without a grant id.
+    public var grantBindMac: Data?
     public var categories: Set<ShareCategory>
     public var status: Status
 
-    public init(id: UUID, label: String, grantID: GrantID? = nil,
+    public init(id: UUID, label: String, grantID: GrantID? = nil, grantBindMac: Data? = nil,
                 categories: Set<ShareCategory> = [], status: Status) {
         self.id = id
         self.label = label
         self.grantID = grantID
+        self.grantBindMac = grantBindMac
         self.categories = categories
         self.status = status
     }
@@ -191,6 +198,13 @@ public enum LogStoreError: Error, Equatable, Sendable {
     case blankMedicationName
     case pauseAlreadyOpen
     case noOpenPause
+    /// A Circle label with no visible characters.
+    case blankLabel
+    case circleMemberNotFound(UUID)
+    /// `setCircleMemberState` was given a grant that does not fit the status:
+    /// `bound` and `active` need a grant id, `invited` has none, and a
+    /// `bindMac` needs a grant id.
+    case invalidGrantState(CircleMember.Status)
     /// A stored value this version cannot read. The schema's constraints
     /// should make this impossible.
     case unreadableValue(String)
@@ -277,6 +291,30 @@ public protocol LogStore: Sendable {
     /// Reads the settings, applies `change` and writes the result, in one
     /// transaction. If `change` throws, nothing is written.
     func updateSettings(_ change: @escaping @Sendable (inout StoredSettings) throws -> Void) async throws
+
+    // MARK: Circle (Req 8.2, 8.3, 8.5, 8.6, 8.9, 8.15)
+    //
+    // These are ordinary log writes: `observe()` publishes them like any other
+    // change, so the outbox sees a category switched or a person removed
+    // without being told.
+
+    /// Adds a person at the end of the Circle, `invited` and with no grant.
+    /// `categories` are the switches set on "Add a person", where every one
+    /// starts off (Req 8.6). The label is stored as given; one with no visible
+    /// characters throws `blankLabel`.
+    func addCircleMember(label: String, categories: Set<ShareCategory>) async throws -> CircleMember
+
+    /// Replaces what a person can see (Req 8.5). Throws `circleMemberNotFound`.
+    func setCircleCategories(_ categories: Set<ShareCategory>, for member: UUID) async throws
+
+    /// Sets a person's status and grant together. `bound` and `active` need a
+    /// grant id and `invited` has none; `grantBindMac` needs a grant id.
+    /// Anything else throws `invalidGrantState`. Throws `circleMemberNotFound`.
+    func setCircleMemberState(_ status: CircleMember.Status, grantID: GrantID?, grantBindMac: Data?,
+                              for member: UUID) async throws
+
+    /// Removes a person. Removing one that is not there is not an error.
+    func removeCircleMember(_ member: UUID) async throws
 
     // MARK: Reading
 

@@ -197,6 +197,46 @@ public final class GRDBLogStore: LogStore {
         }
     }
 
+    // MARK: Circle
+
+    public func addCircleMember(label: String, categories: Set<ShareCategory>) async throws -> CircleMember {
+        guard label.contains(where: { !$0.isWhitespace }) else { throw LogStoreError.blankLabel }
+        let member = CircleMember(id: UUID(), label: label, categories: categories, status: .invited)
+        try await writer.write { db in
+            try db.execute(sql: """
+                INSERT INTO circle_member (id, label, categories, status, position)
+                VALUES (?, ?, ?, 'invited', (SELECT COALESCE(MAX(position), 0) + 1 FROM circle_member))
+                """, arguments: [member.id.uuidString, member.label, CategoryBits.encode(categories)])
+        }
+        return member
+    }
+
+    public func setCircleCategories(_ categories: Set<ShareCategory>, for member: UUID) async throws {
+        try await writer.write { db in
+            try db.execute(sql: "UPDATE circle_member SET categories = ? WHERE id = ?",
+                           arguments: [CategoryBits.encode(categories), member.uuidString])
+            if db.changesCount == 0 { throw LogStoreError.circleMemberNotFound(member) }
+        }
+    }
+
+    public func setCircleMemberState(_ status: CircleMember.Status, grantID: GrantID?, grantBindMac: Data?,
+                                     for member: UUID) async throws {
+        guard (status == .invited) == (grantID == nil), grantBindMac == nil || grantID != nil else {
+            throw LogStoreError.invalidGrantState(status)
+        }
+        try await writer.write { db in
+            try db.execute(sql: "UPDATE circle_member SET status = ?, grant_id = ?, grant_bind_mac = ? WHERE id = ?",
+                           arguments: [status.rawValue, grantID?.rawValue, grantBindMac, member.uuidString])
+            if db.changesCount == 0 { throw LogStoreError.circleMemberNotFound(member) }
+        }
+    }
+
+    public func removeCircleMember(_ member: UUID) async throws {
+        try await writer.write { db in
+            try db.execute(sql: "DELETE FROM circle_member WHERE id = ?", arguments: [member.uuidString])
+        }
+    }
+
     // MARK: Reading
 
     public func snapshot() async throws -> RawLog {

@@ -142,12 +142,15 @@ enum LogReader {
     }
 
     static func fetchCircle(_ db: Database) throws -> [CircleMember] {
-        try Row.fetchAll(db, sql: "SELECT id, label, grant_id, categories, status FROM circle_member ORDER BY position, id")
+        try Row.fetchAll(db, sql: """
+            SELECT id, label, grant_id, grant_bind_mac, categories, status FROM circle_member ORDER BY position, id
+            """)
             .map { row in
                 CircleMember(
                     id: try uuid(try row.decode(String.self, forColumn: "id"), "circle_member.id"),
                     label: try row.decode(String.self, forColumn: "label"),
                     grantID: try row.decode(String?.self, forColumn: "grant_id").map(GrantID.init(rawValue:)),
+                    grantBindMac: try row.decode(Data?.self, forColumn: "grant_bind_mac"),
                     categories: try CategoryBits.decode(try row.decode(Int64.self, forColumn: "categories")),
                     status: try raw(CircleMember.Status.self, try row.decode(String.self, forColumn: "status"),
                                     "circle_member.status")

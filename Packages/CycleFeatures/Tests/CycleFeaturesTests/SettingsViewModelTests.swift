@@ -634,8 +634,9 @@ final class SettingsHarness {
     }
 }
 
-/// Passes every call to a real store. It can add Circle members to what the
-/// store returns (the store has no Circle writes yet) and make writes fail.
+/// Passes every call to a real store. It can lay a Circle over what the store
+/// returns, in states the store's writes would not make in one step, and make
+/// writes fail.
 final class ForwardingLogStore: LogStore, @unchecked Sendable {
     struct WriteFailed: Error {}
 
@@ -763,6 +764,27 @@ final class ForwardingLogStore: LogStore, @unchecked Sendable {
     func updateSettings(_ change: @escaping @Sendable (inout StoredSettings) throws -> Void) async throws {
         try check()
         try await base.updateSettings(change)
+    }
+
+    func addCircleMember(label: String, categories: Set<ShareCategory>) async throws -> CircleMember {
+        try check()
+        return try await base.addCircleMember(label: label, categories: categories)
+    }
+
+    func setCircleCategories(_ categories: Set<ShareCategory>, for member: UUID) async throws {
+        try check()
+        try await base.setCircleCategories(categories, for: member)
+    }
+
+    func setCircleMemberState(_ status: CircleMember.Status, grantID: GrantID?, grantBindMac: Data?,
+                              for member: UUID) async throws {
+        try check()
+        try await base.setCircleMemberState(status, grantID: grantID, grantBindMac: grantBindMac, for: member)
+    }
+
+    func removeCircleMember(_ member: UUID) async throws {
+        try check()
+        try await base.removeCircleMember(member)
     }
 }
 

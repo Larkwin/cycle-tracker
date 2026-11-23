@@ -115,6 +115,13 @@ final class FakeLogStore: LogStore, @unchecked Sendable {
     func updateSettings(_ change: @escaping @Sendable (inout StoredSettings) throws -> Void) async throws {
         throw Unsupported()
     }
+    func addCircleMember(label: String, categories: Set<ShareCategory>) async throws -> CircleMember {
+        throw Unsupported()
+    }
+    func setCircleCategories(_ categories: Set<ShareCategory>, for member: UUID) async throws { throw Unsupported() }
+    func setCircleMemberState(_ status: CircleMember.Status, grantID: GrantID?, grantBindMac: Data?,
+                              for member: UUID) async throws { throw Unsupported() }
+    func removeCircleMember(_ member: UUID) async throws { throw Unsupported() }
 }
 
 /// Records uploads. The next `failNext(n)` uploads throw, the next ones after
