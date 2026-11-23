@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { PRIVACY_PARAGRAPHS } from '../src/routes/public';
+import { INVITE_PARAGRAPHS, INVITE_TITLE, PRIVACY_PARAGRAPHS } from '../src/routes/public';
 import { newService, unsigned, type Call } from './support/harness';
 
 // The public routes (design.md, "Sharing Service API"): no signature needed.
@@ -67,5 +67,89 @@ describe('GET /privacy', () => {
     const result = await call(unsigned({ method: 'POST', path: '/privacy', now: NOW }));
     expect(result.statusCode).toBe(404);
     expect(result.body).toBe('{"error":"notFound"}');
+  });
+});
+
+describe('GET /i', () => {
+  it('answers 200 without a signature, as a page that loads and runs nothing', async () => {
+    const result = await call(unsigned({ method: 'GET', path: '/i', now: NOW }));
+    expect(result.statusCode).toBe(200);
+    expect(result.headers).toMatchObject({
+      'content-type': 'text/html; charset=utf-8',
+      'content-security-policy': "default-src 'none'",
+      'x-content-type-options': 'nosniff',
+    });
+    const body = result.body ?? '';
+    expect(body).toMatch(/^<!doctype html>/);
+    // No script can read the invite in the part after `#`, and nothing loads from anywhere.
+    expect(body).not.toMatch(/<script|<link|<img|<iframe|<form|https?:\/\//i);
+  });
+
+  it('tells someone without the app to install it from TestFlight and tap the link again', async () => {
+    const body = (await call(unsigned({ method: 'GET', path: '/i', now: NOW }))).body ?? '';
+    expect(body).toContain(`<title>${INVITE_TITLE}</title>`);
+    for (const paragraph of INVITE_PARAGRAPHS) expect(body).toContain(`<p>${paragraph}</p>`);
+    expect(body).toContain('TestFlight');
+    expect(body).toContain('tap the link again');
+    expect(body).toContain('<meta name="robots" content="noindex">');
+  });
+
+  it('answers HEAD like GET, without the body', async () => {
+    const result = await call(unsigned({ method: 'HEAD', path: '/i', now: NOW }));
+    expect(result.statusCode).toBe(200);
+    expect(result.headers?.['content-type']).toBe('text/html; charset=utf-8');
+    expect(result.body).toBe('');
+  });
+});
+
+describe('GET /.well-known/apple-app-site-association', () => {
+  const PATH = '/.well-known/apple-app-site-association';
+
+  /** `<team>.<bundle id>` for the app target, read from the Xcode project. */
+  function appIdInXcodeProject(): string {
+    const project = readFileSync(
+      fileURLToPath(new URL('../../../CycleTracker.xcodeproj/project.pbxproj', import.meta.url)),
+      'utf8',
+    );
+    const teams = [...new Set([...project.matchAll(/DEVELOPMENT_TEAM = (\w+);/g)].map((match) => match[1]!))];
+    const bundleIds = [...new Set([...project.matchAll(/PRODUCT_BUNDLE_IDENTIFIER = ([\w.-]+);/g)].map((match) => match[1]!))];
+    const app = bundleIds.filter((id) => !id.endsWith('.tests'));
+    expect(teams).toHaveLength(1);
+    expect(app).toHaveLength(1);
+    return `${teams[0]}.${app[0]}`;
+  }
+
+  it('answers 200 with application/json and no redirect, without a signature', async () => {
+    const result = await call(unsigned({ method: 'GET', path: PATH, now: NOW }));
+    expect(result.statusCode).toBe(200);
+    expect(result.headers?.['content-type']).toBe('application/json');
+    expect(result.headers?.location).toBeUndefined();
+  });
+
+  it('lets only invite links under /i open the app, and holds nothing else', async () => {
+    const body = (await call(unsigned({ method: 'GET', path: PATH, now: NOW }))).body ?? '';
+    expect(JSON.parse(body)).toEqual({
+      applinks: {
+        details: [
+          {
+            appIDs: ['5T9HH2XGH7.co.larkwin.cycletracker'],
+            components: [{ '/': '/i*', comment: 'Invite links' }],
+          },
+        ],
+      },
+    });
+  });
+
+  it("names the app's team id and bundle id from the Xcode project", async () => {
+    const body = (await call(unsigned({ method: 'GET', path: PATH, now: NOW }))).body ?? '';
+    const appIds: unknown = JSON.parse(body).applinks.details[0].appIDs;
+    expect(appIds).toEqual([appIdInXcodeProject()]);
+  });
+
+  it('answers HEAD like GET, without the body', async () => {
+    const result = await call(unsigned({ method: 'HEAD', path: PATH, now: NOW }));
+    expect(result.statusCode).toBe(200);
+    expect(result.headers?.['content-type']).toBe('application/json');
+    expect(result.body).toBe('');
   });
 });

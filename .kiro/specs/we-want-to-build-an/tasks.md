@@ -187,7 +187,7 @@ Scope follows the design's first version:
     - _Requirements: 9.7, 9.8, 9.10_
 
 - [ ] 7. Sharing Service and client sync
-  - [ ] 7.1 Implement the Sharing Service
+  - [-] 7.1 Implement the Sharing Service
     - TypeScript in `Services/sharing/` on Lambda (Node.js 24, arm64) behind an API Gateway HTTP API, with one DynamoDB table and the infrastructure in CDK as two stacks, `SharingDev` and `SharingProd`, in `us-east-1`. Exact versions in `package.json` with a lockfile, and Node 24 in `.nvmrc`
     - Every call and answer in design.md "Sharing Service API", with JSON bodies using the field names listed in "Bodies, ids and expiry", and the fixed error list in "Errors"
     - Request signing as design.md "Request signing" describes: `X-Key`, `X-Time` and `X-Sig`, the body hash in the signed string as lower-case hex, and `clockSkew` for a time more than 5 minutes off. The signature is checked against the path exactly as received, before any id in it is lower-cased
@@ -217,12 +217,12 @@ Scope follows the design's first version:
   - [ ] 7.3 Implement `SyncClient`
     - In `Packages/CycleStore`, next to `SharingTransport.swift`. Identity keys (`Curve25519.Signing` and `Curve25519.KeyAgreement`) are created on first share and stored under the existing `SecretAccount.identitySigningKey` and `identityAgreementKey`. Sends `POST /accounts`, and a request signer adds `X-Key`, `X-Time` and `X-Sig` as design.md "Request signing" describes, signing the path exactly as sent and the body hash as lower-case hex. No sessions and no push tokens
     - Ids are lower case in paths and bodies: `SyncClient` lower-cases `UUID.uuidString` before sending. Bodies are JSON with the camelCase field names and base64url binary values in design.md "Bodies, ids and expiry"
-    - Implements `SnapshotUploading`, `SnapshotFetching` (with the ETag) and `AccountDeleting`, with the status mapping from design.md "Sharing Service API": `409 staleSeq` with `current`, `403 notOwner`, `410 grantGone`, `413 tooLarge`, and `204` with no body as the empty result. Network failures, `429` and `5xx` throw so callers retry with backoff. `clockSkew` is reported so the app can ask the user to check the phone's date and time
-    - Invite calls: create (with `inviteId` and `redeemHash`, and UUIDs made on the owner's phone); the owner's poll of `GET /invites/{id}` for a bound invite; redeem (with `redeemKey`, `agreementPub`, `bindMac` and `sealedName`); approve (with the `bindMac` the owner checked, `grantId`, `wrappedKey`, `grantKeyMac`, and the first all-empty copy as `blob` with its `seq` from `Outbox.nextSeq(for:)`); reject (with the `bindMac` the owner checked); decline (`DELETE /invites/{id}`); and the recipient's poll, which hands an active invite to the Viewer's grant key check (task 7.5)
-    - Polls every 5 seconds while a waiting screen is open, and once at app open. After an error or timeout on create, redeem or approve, retries the same call, with no lookup first. An exact repeat of a write that succeeded answers `204`, which reads as success (design.md "Repeated writes")
+    - Implements `SnapshotUploading`, `SnapshotFetching` (with the ETag) and `AccountDeleting`, with the status mapping from design.md "Sharing Service API": `409 staleSeq` with `current`, `403 notOwner`, `410 grantGone`, `413 tooLarge`, and `204` with no body as the empty result. Network failures, `429` and `5xx` throw so callers retry with backoff. `clockSkew` is reported so the app can ask the user to check the phone's date and time. A `409 staleSeq` whose `current` equals the `seq` it sent reads as stored, because only the owner's phone writes a grant's copies and its `seq` only goes up (design.md "Repeated writes")
+    - Invite calls: create (with `inviteId` and `redeemHash`, and UUIDs made on the owner's phone); the owner's poll of `GET /invites/{id}` for a bound invite; redeem (with `redeemKey`, `agreementPub`, `bindMac` and `sealedName`); approve (with the `bindMac` the owner checked, `grantId`, `wrappedKey`, `grantKeyMac`, and the first all-empty copy as `blob` with its `seq` from `Outbox.nextSeq(for:)`); reject (with the `bindMac` the owner checked); decline (`DELETE /invites/{id}`); and the recipient's poll, which hands an active invite to the Viewer's grant key check (task 7.5). No approve goes out while a stop all sharing (`DELETE /grants`) is unconfirmed, that is, sent but not yet answered `204`. `SyncClient` holds any approve until then, and sends it once `DELETE /grants` answers `204`. Each account is one phone, so nothing else can approve in between. An unconfirmed `DELETE /grants` is stored before it is sent, in a new `settings.stop_all_pending_since` column added with a database migration, so after a relaunch the phone sends it again before any approve (design.md "Repeated writes")
+    - Polls every 5 seconds while a waiting screen is open, and once at app open. After an error or timeout on create, redeem or approve, retries the same call, with no lookup first. An exact repeat of a write that succeeded answers `204`, which reads as success (design.md "Repeated writes"). The outbox sends at most one upload per grant at a time, and sends a retry only after the previous attempt has answered or timed out
     - Invite outcomes go to the invite secret rules from task 7.7. For the generic invite error: a redeem that gets it reports that the invite can't be used, and the invite secrets are deleted; the recipient's poll that gets it after an accepted redeem reports "couldn't connect yet", and the phone keeps the token and drops the entered code; the owner's reject that gets it keeps the invite secrets, and the next poll of `GET /invites/{id}` decides
     - The base URL comes from an Info.plist key that each build configuration sets through an xcconfig: Debug points at `SharingDev`, Release at `SharingProd`. Tests use a `URLProtocol` stub, so they need no network
-    - Tests, with the stub, for lower-case ids in paths and bodies, the signed string, a retry of the same call after a timeout, and each generic invite error outcome above
+    - Tests, with the stub, for lower-case ids in paths and bodies, the signed string, a retry of the same call after a timeout, each generic invite error outcome above, an approve held while `DELETE /grants` is unconfirmed and sent once it answers `204`, the same after a relaunch with `DELETE /grants` still unconfirmed, a `409 staleSeq` whose `current` equals the `seq` sent reading as stored, and a second upload to the same grant waiting until the first has answered or timed out
     - _Requirements: 8.4, 8.9, 8.11, 8.17, 8.18, 9.7, 12.2_
   - [ ] 7.4 Add the redeem key and the grant key MAC to `ShareCrypto`
     - `deriveInviteKeys` derives a third key, `grantKeyMacKey`, with the HKDF info `CycleCore.ShareCrypto.grantKeyMAC.v1`
@@ -249,6 +249,14 @@ Scope follows the design's first version:
     - These rules live in one place that `SyncClient` (task 7.3), the grant key check (task 7.5) and the recipient's screens (task 8.9) call, so each case can be tested without a network
     - Tests for the migration, for dropping the code while the token stays, and for each deletion case above, including the owner's reject that keeps the item and the recipient's poll that keeps the token
     - _Requirements: 8.4, 8.17, 9.7_
+  - [x] 7.8 Make the Sharing Service build and test on any development machine
+    - When `DYNAMODB_ENDPOINT` is set, the Vitest global setup uses the DynamoDB Local at that address, for example `amazon/dynamodb-local` in Docker, and starts no Java. The tests pass against an instance that still holds tables from earlier runs, run after run, without restarting it
+    - Without `DYNAMODB_ENDPOINT`, find Java through `JAVA_HOME`, then `java` on `PATH`, with no pinned JDK version. Java counts as present only if `java -version` succeeds, because macOS has `/usr/bin/java` even with no JDK
+    - With neither Java nor `DYNAMODB_ENDPOINT`, the test run stops with one message naming both ways to fix it (install a JDK, or run DynamoDB Local in Docker and set `DYNAMODB_ENDPOINT`), instead of a stack trace. A missing DynamoDB Local jar gets the same kind of message, naming `npm run ddb-local:install`
+    - Keep Node 24 in `package.json` `engines` and in `.nvmrc`, because it matches the Lambda
+    - A `README.md` in `Services/sharing/` that lists what to install (Node 24, then DynamoDB Local in Docker or a JDK) and the commands to set up, run the tests both ways and the type check, run the smoke check, and deploy with `--profile cycle` and the alarm email address passed at deploy time
+    - No new dependencies, and nothing private in the repo. Windows, Linux and a TypeScript port of `scripts/ddb-local.sh` are out of scope, and the script stays as it is
+    - _Requirements: 8.4, 8.9, 8.11, 8.15, 8.17, 8.18, 9.7_
 
 - [ ] 8. SwiftUI app
   - [x] 8.1 Implement the theme system
@@ -343,7 +351,7 @@ Scope follows the design's first version:
   "waves": [
     { "id": 0, "tasks": ["1.1", "1.2", "1.3"] },
     { "id": 1, "tasks": ["2.1", "3.1", "4.4", "4.7", "4.10", "4.16", "7.1"] },
-    { "id": 2, "tasks": ["2.2", "2.3", "2.4", "2.12", "3.2", "3.3", "4.1", "4.5", "4.8", "4.9", "4.11", "4.12", "4.13", "4.17", "4.18", "7.2", "7.4"] },
+    { "id": 2, "tasks": ["2.2", "2.3", "2.4", "2.12", "3.2", "3.3", "4.1", "4.5", "4.8", "4.9", "4.11", "4.12", "4.13", "4.17", "4.18", "7.2", "7.4", "7.8"] },
     { "id": 3, "tasks": ["2.5", "2.6", "2.7", "2.8", "2.9", "2.10", "2.11", "2.13", "2.14", "2.15", "3.4", "3.5", "4.2", "4.3", "4.6", "4.14", "6.1", "8.1"] },
     { "id": 4, "tasks": ["4.15", "6.2", "6.3", "6.6", "6.10", "8.2"] },
     { "id": 5, "tasks": ["6.4", "6.5", "6.7", "6.8", "7.7", "8.3", "8.4", "8.5", "8.6", "8.7", "8.11", "8.12", "8.13"] },

@@ -162,14 +162,14 @@ The service is done on dev by 24 November. The Circle and Viewer screens run to 
 | 10 | API contract: the API table and DynamoDB model in `design.md`; tasks 7.1 to 7.3 updated in Kiro | Claude | 5 | 1 to 1.5 | 2026-11-20 | Done |
 | 11 | Review the contract | Diya and Ian | 10 | 0.5 | 2026-11-20 | Done: no changes (19 November) |
 | 12 | Invite endpoints | Claude | 10 | 5 to 7 | 2026-11-23 | Done locally (Kiro, 19 November): `GET /invites/{id}`, reject and decline, with tests against DynamoDB Local. Deployed with step 18 |
-| 13 | Grant and copy endpoints | Claude | 10 | 4 to 5 | 2026-11-23 | Not started |
-| 14 | `DELETE /account` | Claude | 13 | 3 to 4 | 2026-11-24 | Not started |
+| 13 | Grant and copy endpoints | Claude | 10 | 4 to 5 | 2026-11-23 | Done locally (Kiro, 22 November): `PUT` and `GET /grants/{id}/snapshot`, `DELETE /grants/{id}` and `DELETE /grants`, with tests against DynamoDB Local. Deployed with step 18 |
+| 14 | `DELETE /account` | Claude | 13 | 3 to 4 | 2026-11-24 | Done locally (Kiro, 22 November): the staged purge through `byOwner` and `byViewer`, and a retry after a fault part-way through it, with tests against DynamoDB Local. Deployed with step 18. The repeat passes before the account is deleted come with step 15 |
 | 15 | Fixture replay against DynamoDB Local (task 7.2) | Claude | 12 to 14 | 5 to 7 | 2026-11-24 | Not started |
-| 16 | Operations in CDK: alarms, budget, throttling, log retention, no IP addresses in logs | Claude | 6 | 2 to 3 | 2026-11-24 | Not started |
+| 16 | Operations in CDK: alarms, budget, throttling, log retention, no IP addresses in logs | Claude | 6 | 2 to 3 | 2026-11-24 | Done locally (Kiro, 22 November): the alarms, the budget (in `SharingDev` only), the function's log group kept for 7 days, no API access logs and the narrower table permissions, in `infra/sharing-stack.ts`, with assertions on both stacks' templates. The alarm address is the `AlarmEmail` parameter, passed at deploy time. Deployed with step 18. The CDK feature flags are still to do, at step 18 |
 | 17 | Confirm the alarm email subscription (click the link AWS sends) | Diya | 16 | 0.1 | 2026-11-24 | Not started |
 | 18 | Deploy dev and run the smoke test | Claude | 15, 16 | 1 | 2026-11-24 | Not started |
 | 19 | `SyncClient` (task 7.3), in the second Claude session | Claude | 10 | 7 to 9 | 2026-11-23 | Not started |
-| 20 | Invite links: Associated Domains, `.onOpenURL`, the AASA file and the landing page | Claude | 8, 19 | 2 to 3 | 2026-11-24 | Not started |
+| 20 | Invite links: Associated Domains, `.onOpenURL`, the AASA file and the landing page | Claude | 8, 19 | 2 to 3 | 2026-11-24 | Service side done locally (Kiro, 22 November): the landing page at `/i` and the universal-links file, with tests through the handler. Deployed with step 18. The phone side (Associated Domains, `.onOpenURL`, reading the fragment) waits for its own task |
 | 21 | Wire sharing into the app (task 10.1, sharing parts) | Claude | 19 | 2 to 3 | 2026-11-25 | Not started |
 | 22 | Circle, Add a person, Preview, Invite and the approval card (task 8.8) | Claude | 21 | 8 to 12 | 2026-11-30 | Not started |
 | 23 | Viewer-only mode and "Shared with me" (task 8.9) | Claude | 21 | 6 to 10 | 2026-12-01 | Not started |
@@ -299,7 +299,7 @@ Phase 2 ends on Tuesday 24 November, with every fixture scenario marked `service
 | Grant | `GRANT#<id>` | `META` | `ownerId`, `viewerId`, `wrappedKey`, `grantKeyMac`, `revoked`, `generation`, `seq`, `etag` | `GSI1PK = OWNER#<ownerId>`, `GSI2PK = VIEWER#<viewerId>` |
 | Copy | `GRANT#<id>` | `SNAPSHOT` | `blob`, `seq`, `updatedAt` | — |
 
-**The writes that carry the rules (steps 12 to 14, Claude).**
+**The writes that carry the rules (steps 12 to 14, Claude).** This is the summary from before the build. design.md "The writes that carry the rules" has the current rules, including remove, the copies stop all sharing deletes, and `DELETE /account`'s extra passes. Where the two differ, design.md wins.
 
 - **Redeem:** `UpdateItem` on the invite, on condition that `state = pending AND expiresAt > :now AND redeemHash = :hash`, where `:hash` is `SHA-256` of the `redeemKey` sent. The first redeem wins.
 - **Reject:** on condition that the caller is the owner, the invite is `bound` and it hasn't expired. The update adds one to `failedBinds`. The third rejection sets `dead`; otherwise the invite goes back to `pending`.

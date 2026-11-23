@@ -4,13 +4,17 @@ import {
   type DynamoDBClient,
 } from '@aws-sdk/client-dynamodb';
 import {
+  BatchWriteCommand,
+  DeleteCommand,
   DynamoDBDocumentClient,
   GetCommand,
   PutCommand,
+  QueryCommand,
   TransactWriteCommand,
   UpdateCommand,
+  type QueryCommandOutput,
 } from '@aws-sdk/lib-dynamodb';
-import { keys } from './schema';
+import { INDEXES, keys } from './schema';
 
 /**
  * Every DynamoDB read and write the service makes (design.md, "The writes that
@@ -78,7 +82,34 @@ export interface ApproveInput {
 /** Which part of the approve transaction refused, in the order it was written. */
 export type ApproveRefusal = 'invite' | 'grant' | 'account' | 'conflict';
 
-const NAMES = { '#state': 'state', '#ttl': 'ttl', '#status': 'status' } as const;
+export interface PutCopyInput {
+  readonly grantId: string;
+  /** The caller, who must be the grant's owner. */
+  readonly ownerId: string;
+  /** The owner's account generation, which the grant must also record. */
+  readonly generation: number;
+  readonly seq: number;
+  readonly blob: Uint8Array;
+  readonly now: number;
+}
+
+/** A table item's primary key. */
+export interface ItemKey {
+  readonly PK: string;
+  readonly SK: string;
+}
+
+const NAMES = { '#state': 'state', '#ttl': 'ttl', '#status': 'status', '#revoked': 'revoked', '#seq': 'seq' } as const;
+
+const [BY_OWNER, BY_VIEWER] = INDEXES;
+/** `GRANT#`, read from the schema so the purge cannot drift from it. */
+const GRANT_PREFIX = keys.grant('').PK;
+
+/** BatchWriteItem takes at most 25 requests. */
+const BATCH_SIZE = 25;
+/** Unprocessed deletes are retried with exponential backoff from 50 ms, then the call fails and the phone retries. */
+const DELETE_ATTEMPTS = 6;
+const FIRST_BACKOFF_MS = 50;
 
 /** A rejected bind, and a decline of a `bound` invite, remove all of these from the invite. */
 const RECIPIENT_FIELDS = 'recipientId, recipientPub, bindMac, sealedName, GSI2PK';
@@ -108,6 +139,74 @@ export class Store {
 
   async getAccount(accountId: string): Promise<AccountItem | undefined> {
     return this.get<AccountItem>(keys.account(accountId));
+  }
+
+  /**
+   * Stop all sharing: adds one to the account's `generation` in one conditional
+   * write, which ends every grant it made at once. Returns the new generation,
+   * or undefined when the account does not exist or is being deleted, and
+   * changes nothing then (`grant-ledger.json` ignores every op of a `deleting`
+   * account except its deletion).
+   */
+  async bumpGeneration(accountId: string): Promise<number | undefined> {
+    try {
+      const result = await this.db.send(
+        new UpdateCommand({
+          TableName: this.tableName,
+          Key: keys.account(accountId),
+          ConditionExpression: '#status = :active',
+          UpdateExpression: 'SET generation = generation + :one',
+          ExpressionAttributeNames: { '#status': NAMES['#status'] },
+          ExpressionAttributeValues: { ':active': 'active', ':one': 1 },
+          ReturnValues: 'UPDATED_NEW',
+        }),
+      );
+      const generation: unknown = result.Attributes?.generation;
+      if (typeof generation !== 'number') throw new Error('generation missing from the update result');
+      return generation;
+    } catch (error) {
+      if (error instanceof ConditionalCheckFailedException) return undefined;
+      throw error;
+    }
+  }
+
+  /**
+   * `DELETE /account`, step 1: sets `status = deleting` in one conditional
+   * write, which kills every read of the account's grants at once. Returns
+   * false when there is no account, and creates nothing then.
+   */
+  async markAccountDeleting(accountId: string): Promise<boolean> {
+    return this.conditional(
+      new UpdateCommand({
+        TableName: this.tableName,
+        Key: keys.account(accountId),
+        ConditionExpression: 'attribute_exists(PK)',
+        UpdateExpression: 'SET #status = :deleting',
+        ExpressionAttributeNames: { '#status': NAMES['#status'] },
+        ExpressionAttributeValues: { ':deleting': 'deleting' },
+      }),
+    );
+  }
+
+  /**
+   * `DELETE /account`, step 2: deletes every invite, grant and copy linked to
+   * the account through `byOwner` and `byViewer`. That is what it owns, the
+   * grants made to it, and the invites it redeemed, approved or not. Copies go
+   * first: a copy has no index keys, so deleting it before its grant means a
+   * fault part-way through still leaves every grant for the retry to find.
+   */
+  async purgeAccount(accountId: string): Promise<void> {
+    const linked = uniqueKeys([
+      ...(await this.linkedKeys(BY_OWNER.name, BY_OWNER.key, keys.owner(accountId))),
+      ...(await this.linkedKeys(BY_VIEWER.name, BY_VIEWER.key, keys.viewer(accountId))),
+    ]);
+    await this.deleteKeys(grantIdsIn(linked).map((grantId) => keys.copy(grantId)));
+    await this.deleteKeys(linked);
+  }
+
+  /** `DELETE /account`, step 3: deletes the account item. Deleting an account that is already gone changes nothing. */
+  async deleteAccount(accountId: string): Promise<void> {
+    await this.db.send(new DeleteCommand({ TableName: this.tableName, Key: keys.account(accountId) }));
   }
 
   // MARK: Invites
@@ -329,6 +428,197 @@ export class Store {
     return this.get<CopyItem>(keys.copy(grantId));
   }
 
+  /**
+   * The grant and its copy together, from one strongly consistent `Query` on
+   * `GRANT#<id>`. The partition holds two items at most, and a copy at the size
+   * limit keeps them well under a query page's 1 MB.
+   */
+  async getGrantWithCopy(grantId: string): Promise<{ grant: GrantItem | undefined; copy: CopyItem | undefined }> {
+    const result = await this.db.send(
+      new QueryCommand({
+        TableName: this.tableName,
+        KeyConditionExpression: 'PK = :pk',
+        ExpressionAttributeValues: { ':pk': keys.grant(grantId).PK },
+        ConsistentRead: true,
+      }),
+    );
+    const items = result.Items ?? [];
+    return {
+      grant: items.find((item) => item.SK === keys.grant(grantId).SK) as GrantItem | undefined,
+      copy: items.find((item) => item.SK === keys.copy(grantId).SK) as CopyItem | undefined,
+    };
+  }
+
+  /**
+   * `PUT` a copy: one transaction. The grant's `seq` moves up on condition that
+   * the caller is its owner, it is not revoked, its `seq` is lower than the new
+   * one and its generation is the owner's; the copy is replaced; and the
+   * owner's account must be `active` at that generation. Returns false when
+   * the transaction is cancelled, and the caller re-reads to say why.
+   */
+  async putCopy(input: PutCopyInput): Promise<boolean> {
+    const copy: CopyItem = { blob: input.blob, seq: input.seq, updatedAt: input.now };
+    try {
+      await this.db.send(
+        new TransactWriteCommand({
+          TransactItems: [
+            {
+              Update: {
+                TableName: this.tableName,
+                Key: keys.grant(input.grantId),
+                ConditionExpression: 'ownerId = :owner AND #revoked = :false AND #seq < :seq AND generation = :gen',
+                UpdateExpression: 'SET #seq = :seq, etag = :etag',
+                ExpressionAttributeNames: { '#revoked': NAMES['#revoked'], '#seq': NAMES['#seq'] },
+                ExpressionAttributeValues: {
+                  ':owner': input.ownerId,
+                  ':false': false,
+                  ':seq': input.seq,
+                  ':gen': input.generation,
+                  ':etag': `"${input.seq}"`,
+                },
+              },
+            },
+            {
+              Put: {
+                TableName: this.tableName,
+                Item: { ...keys.copy(input.grantId), ...copy },
+              },
+            },
+            {
+              ConditionCheck: {
+                TableName: this.tableName,
+                Key: keys.account(input.ownerId),
+                ConditionExpression: '#status = :active AND generation = :gen',
+                ExpressionAttributeNames: { '#status': NAMES['#status'] },
+                ExpressionAttributeValues: { ':active': 'active', ':gen': input.generation },
+              },
+            },
+          ],
+        }),
+      );
+      return true;
+    } catch (error) {
+      if (error instanceof TransactionCanceledException) return false;
+      throw error;
+    }
+  }
+
+  /**
+   * Remove one person: sets `revoked` on the grant, on condition that the
+   * caller is its owner and the owner's account is `active`. Returns false when
+   * either condition fails, and changes nothing then. Setting `revoked` again
+   * on a revoked grant succeeds, so a retry also finishes the copy's purge.
+   */
+  async revokeGrant(grantId: string, ownerId: string): Promise<boolean> {
+    try {
+      await this.db.send(
+        new TransactWriteCommand({
+          TransactItems: [
+            {
+              Update: {
+                TableName: this.tableName,
+                Key: keys.grant(grantId),
+                ConditionExpression: 'ownerId = :owner',
+                UpdateExpression: 'SET #revoked = :true',
+                ExpressionAttributeNames: { '#revoked': NAMES['#revoked'] },
+                ExpressionAttributeValues: { ':owner': ownerId, ':true': true },
+              },
+            },
+            {
+              ConditionCheck: {
+                TableName: this.tableName,
+                Key: keys.account(ownerId),
+                ConditionExpression: '#status = :active',
+                ExpressionAttributeNames: { '#status': NAMES['#status'] },
+                ExpressionAttributeValues: { ':active': 'active' },
+              },
+            },
+          ],
+        }),
+      );
+      return true;
+    } catch (error) {
+      if (!(error instanceof TransactionCanceledException)) throw error;
+      const reasons = (error.CancellationReasons ?? []).map((reason) => reason.Code);
+      if (reasons.includes('ConditionalCheckFailed')) return false;
+      throw error;
+    }
+  }
+
+  /** Deletes a grant's copy. Deleting a copy that is already gone changes nothing. */
+  async deleteCopy(grantId: string): Promise<void> {
+    await this.db.send(new DeleteCommand({ TableName: this.tableName, Key: keys.copy(grantId) }));
+  }
+
+  /**
+   * After stop all sharing: deletes the copies of the owner's grants found
+   * through `byOwner` that are revoked or made before `generation`. A grant's
+   * generation never changes after approve, so a grant made after the bump
+   * keeps its copy.
+   */
+  async deleteCopiesBefore(ownerId: string, generation: number): Promise<void> {
+    const grantIds = grantIdsIn(await this.linkedKeys(BY_OWNER.name, BY_OWNER.key, keys.owner(ownerId)));
+    const grants = await Promise.all(grantIds.map(async (grantId) => ({ grantId, grant: await this.getGrant(grantId) })));
+    const dead = grants.filter(
+      ({ grant }) => grant === undefined || (grant.ownerId === ownerId && (grant.revoked || grant.generation < generation)),
+    );
+    await this.deleteKeys(dead.map(({ grantId }) => keys.copy(grantId)));
+  }
+
+  // MARK: Purges
+
+  /**
+   * The primary keys of every item whose `indexKey` is `partition`, through
+   * that index, every page. Index reads are only eventually consistent, so an
+   * item written a moment earlier can be missed.
+   */
+  private async linkedKeys(indexName: string, indexKey: string, partition: string): Promise<ItemKey[]> {
+    const found: ItemKey[] = [];
+    let start: QueryCommandOutput['LastEvaluatedKey'] = undefined;
+    do {
+      const page: QueryCommandOutput = await this.db.send(
+        new QueryCommand({
+          TableName: this.tableName,
+          IndexName: indexName,
+          KeyConditionExpression: '#key = :partition',
+          ExpressionAttributeNames: { '#key': indexKey },
+          ExpressionAttributeValues: { ':partition': partition },
+          ExclusiveStartKey: start,
+        }),
+      );
+      for (const item of page.Items ?? []) found.push({ PK: String(item.PK), SK: String(item.SK) });
+      start = page.LastEvaluatedKey;
+    } while (start !== undefined);
+    return found;
+  }
+
+  /**
+   * Deletes the items in batches of 25, retrying unprocessed deletes with
+   * backoff until none are left, and throws if some are still left after the
+   * last attempt. The test harness overrides this to inject a fault part-way
+   * through a purge.
+   */
+  protected async deleteKeys(itemKeys: readonly ItemKey[]): Promise<void> {
+    for (let start = 0; start < itemKeys.length; start += BATCH_SIZE) {
+      let pending: ItemKey[] = itemKeys.slice(start, start + BATCH_SIZE);
+      for (let attempt = 1; pending.length > 0; attempt += 1) {
+        if (attempt > 1) {
+          if (attempt > DELETE_ATTEMPTS) throw new Error('unprocessed deletes remain');
+          await new Promise((resolve) => setTimeout(resolve, FIRST_BACKOFF_MS * 2 ** (attempt - 2)));
+        }
+        const result = await this.db.send(
+          new BatchWriteCommand({
+            RequestItems: { [this.tableName]: pending.map((key) => ({ DeleteRequest: { Key: { PK: key.PK, SK: key.SK } } })) },
+          }),
+        );
+        pending = (result.UnprocessedItems?.[this.tableName] ?? []).flatMap((request) => {
+          const key = request.DeleteRequest?.Key;
+          return key === undefined ? [] : [{ PK: String(key.PK), SK: String(key.SK) }];
+        });
+      }
+    }
+  }
+
   // MARK: Helpers
 
   private async get<T>(key: Record<string, string>): Promise<T | undefined> {
@@ -350,4 +640,17 @@ export class Store {
       throw error;
     }
   }
+}
+
+/** The ids of the grants among `itemKeys`: `GRANT#<id>` with `META`. */
+function grantIdsIn(itemKeys: readonly ItemKey[]): string[] {
+  const meta = keys.grant('').SK;
+  return itemKeys.filter((key) => key.PK.startsWith(GRANT_PREFIX) && key.SK === meta).map((key) => key.PK.slice(GRANT_PREFIX.length));
+}
+
+/** BatchWriteItem refuses a batch that names one item twice. */
+function uniqueKeys(itemKeys: readonly ItemKey[]): ItemKey[] {
+  const seen = new Map<string, ItemKey>();
+  for (const key of itemKeys) seen.set(`${key.PK}\n${key.SK}`, key);
+  return [...seen.values()];
 }
