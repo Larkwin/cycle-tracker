@@ -25,7 +25,7 @@ import UIKit
 // Info.plist through `INFOPLIST_FILE`): `BGTaskSchedulerPermittedIdentifiers`
 // holds `$(PRODUCT_BUNDLE_IDENTIFIER).share-sync`, the value of
 // `BackgroundShareSync.taskIdentifier()`, and `UIBackgroundModes` holds `fetch`.
-// The silent push of task 7.3 also needs `remote-notification` added there.
+// The first version has no push, so there is no `remote-notification` mode.
 //
 // Then, once delete everything has resumed (`DeleteExecutor.resume()` returned
 // `.intact`) and the database is open, which needs protected data:
@@ -33,23 +33,25 @@ import UIKit
 // Tracker mode, with an account:
 //   1. `let secrets = KeychainSecretStore()` (the app's one store), the
 //      database from `StoreBootstrap`, `let store = GRDBLogStore(database:)`.
-//   2. `let client = SyncClient(...)` (task 7.3). It implements
-//      `SnapshotUploading` and `SnapshotFetching` (SharingTransport.swift).
+//   2. `let viewerStore = try ViewerStore(database: database, secrets: secrets)`,
+//      then `let client = SyncClient(baseURL: SharingServiceConfiguration.baseURL()!,
+//          session: SharingServiceConfiguration.makeSession(), database: database,
+//          secrets: secrets, viewerStore: viewerStore)` (SyncClient.swift). It
+//      implements `SnapshotUploading`, `SnapshotFetching` and `AccountDeleting`.
 //   3. `let outbox = Outbox(database: database, log: store,
 //          today: { DayClock.system.today() }, sealer: SnapshotSealer(secrets: secrets),
 //          uploader: client, availability: SystemProtectedDataAvailability())`
 //   4. `let uploads = ShareUploadCoordinator(store: store, outbox: outbox,
 //          pathMonitor: SystemNetworkPathMonitor())`
-//   5. The Viewer side as below: a tracker can also be someone's Viewer
-//      (Req 8.13).
+//   5. The Viewer side as below, with the same `viewerStore`: a tracker can
+//      also be someone's Viewer (Req 8.13).
 //   6. `backgroundSync.uploads = uploads`, `backgroundSync.viewer = viewerSync`.
 //   Without an account there is nothing to share: skip 2 to 4 and 6's uploads.
 //
 // Viewer-only mode (no `LogStore`, Req 8.12):
 //   1. The database and `KeychainSecretStore()`, with no `GRDBLogStore`.
 //   2. `SyncClient` as above.
-//   3. `let viewerStore = try ViewerStore(database: database, secrets: secrets)`
-//      `let viewerSync = ViewerSyncEngine(store: viewerStore, fetcher: client)`
+//   3. `let viewerSync = ViewerSyncEngine(store: viewerStore, fetcher: client)`
 //   4. `backgroundSync.viewer = viewerSync`. No outbox, no uploads coordinator.
 //
 // Triggers to forward:
@@ -67,8 +69,8 @@ import UIKit
 //         .task(id: scenePhase == .active) { if scenePhase == .active { await model.run() } }
 //     so polling stops in the background and every return to the foreground
 //     starts with the checking state (Req 12.4).
-//   - A silent push (task 7.3): `await model.refresh()` while the screen is
-//     visible, otherwise `await viewerSync.syncAll()`.
+//   - When the app opens: `try await client.sendPendingStopAll()` and
+//     `try await client.pollOpenInvites()` (each open invite once).
 //   - After approving a person (task 8.8): `uploads.flushNow()`.
 //   - Delete everything: stop all of the above before confirming.
 

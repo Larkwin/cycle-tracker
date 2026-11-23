@@ -3,13 +3,14 @@ import Foundation
 
 // The network side of sharing that the outbox and the Viewer's store need
 // (task 6.8; design.md, "Sharing Service API" and "Revocation and offline
-// Viewers"). `SyncClient` (task 7.3) implements both protocols against the
-// Sharing Service in `Services/sharing` (TypeScript on AWS Lambda). The wire
-// format is in design.md "Sharing Service API". The protocols here describe
-// what each call means, and 7.3 maps them onto the endpoints. Every request is
-// signed with the identity key; there are no sessions and no push.
+// Viewers"). `SyncClient` (task 7.3, SyncClient.swift) implements both
+// protocols against the Sharing Service in `Services/sharing` (TypeScript on
+// AWS Lambda). The wire format is in design.md "Sharing Service API". The
+// protocols here describe what each call means, and `SyncClient` maps them
+// onto the endpoints. Every request is signed with the identity key; there are
+// no sessions and no push.
 //
-// What 7.3 must implement:
+// What `SyncClient` implements:
 //
 // - `SnapshotUploading.upload(_:)` is `PUT /grants/{id}/snapshot`, sent by the
 //   grant's owner with the sealed blob and its `seq`. Return:

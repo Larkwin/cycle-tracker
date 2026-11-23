@@ -1,0 +1,9 @@
+// Debug builds of the app talk to the SharingDev stack (task 7.3).
+//
+// SHARING_SERVICE_HOST is the host of SharingDev's ApiUrl output:
+//   aws cloudformation describe-stacks --profile cycle --region us-east-1 \
+//     --stack-name SharingDev --query "Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue"
+// Config/CycleTracker-Info.plist turns it into SharingServiceBaseURL. API hosts
+// are public (the app, the AASA file and TestFlight's privacy link carry them),
+// so they may be written here. No account id, alarm address or keys.
+SHARING_SERVICE_HOST = r6kujnythd.execute-api.us-east-1.amazonaws.com

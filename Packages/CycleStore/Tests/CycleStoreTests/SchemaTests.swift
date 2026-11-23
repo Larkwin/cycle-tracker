@@ -9,7 +9,7 @@ final class SchemaTests: XCTestCase {
     func testMigratesAnEmptyDatabaseToTheDesignSchema() throws {
         let test = try TestStore(self)
         try test.writer.read { db in
-            XCTAssertEqual(try Schema.migrator.appliedMigrations(db), ["v1", "v2", "v3", "v4"])
+            XCTAssertEqual(try Schema.migrator.appliedMigrations(db), ["v1", "v2", "v3", "v4", "v5"])
             XCTAssertTrue(try Schema.migrator.hasCompletedMigrations(db))
             for table in Schema.tables {
                 XCTAssertTrue(try db.tableExists(table), "missing table \(table)")
@@ -49,7 +49,7 @@ final class SchemaTests: XCTestCase {
         let log = try await GRDBLogStore(database: second.database).snapshot()
         XCTAssertEqual(log.days[day0]?.bleed, Bleed(flow: .light, origin: .user))
         let migrations = try await second.database.writer.read { db in try Schema.migrator.appliedMigrations(db) }
-        XCTAssertEqual(migrations, ["v1", "v2", "v3", "v4"])
+        XCTAssertEqual(migrations, ["v1", "v2", "v3", "v4", "v5"])
     }
 
     /// v4 replaces the v1 `invite_local`, which held the token, a code hash
@@ -64,7 +64,7 @@ final class SchemaTests: XCTestCase {
 
         try Schema.migrator.migrate(queue)
         try queue.write { db in
-            XCTAssertEqual(try Schema.migrator.appliedMigrations(db), ["v1", "v2", "v3", "v4"])
+            XCTAssertEqual(try Schema.migrator.appliedMigrations(db), ["v1", "v2", "v3", "v4", "v5"])
             XCTAssertEqual(try db.columns(in: "invite_local").map(\.name), ["invite_id", "role", "member_id"])
             XCTAssertEqual(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM invite_local"), 0, "old rows are not kept")
 
@@ -83,6 +83,18 @@ final class SchemaTests: XCTestCase {
             }
             // STRICT: a blob is not an id.
             XCTAssertThrowsError(try db.execute(sql: "INSERT INTO invite_local VALUES (x'00', 'recipient', NULL)"))
+        }
+    }
+
+    /// v5 adds `settings.stop_all_pending_since`, NULL on the existing row.
+    func testV5AddsThePendingStopAllColumnUnset() throws {
+        let queue = try DatabaseQueue()
+        try Schema.migrator.migrate(queue, upTo: "v4")
+        try Schema.migrator.migrate(queue)
+        try queue.read { db in
+            XCTAssertTrue(try db.columns(in: "settings").map(\.name).contains("stop_all_pending_since"))
+            let row = try XCTUnwrap(Row.fetchOne(db, sql: "SELECT stop_all_pending_since FROM settings"))
+            XCTAssertTrue(row.hasNull(atIndex: 0))
         }
     }
 

@@ -37,8 +37,8 @@ import Observation
 
 /// What `DELETE /account` reported.
 public enum AccountDeletionOutcome: Sendable, Equatable {
-    /// The service erased the account: its grants ended and its snapshots,
-    /// invites and push tokens are purged.
+    /// The service erased the account: its grants ended and its snapshots and
+    /// invites are purged.
     case deleted
     /// The service has no such account, for example on a retry after a lost
     /// response, or when registration never reached it. Counts as success.

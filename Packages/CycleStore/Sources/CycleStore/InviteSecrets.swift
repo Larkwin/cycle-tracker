@@ -1,3 +1,4 @@
+import CryptoKit
 import CycleCore
 import Foundation
 import GRDB
@@ -171,6 +172,29 @@ public struct InviteSecrets: Sendable {
     public init(database: AppDatabase, secrets: any SecretStore) {
         self.database = database
         self.secrets = secrets
+    }
+
+    // MARK: Making invite secrets
+
+    /// The 32 symbols an invite code uses: digits and capital letters without
+    /// 0, 1, I and O, which are easy to confuse when the code is read out.
+    public static let codeAlphabet = Array("23456789ABCDEFGHJKLMNPQRSTUVWXYZ")
+
+    /// A fresh invite token: 128 random bits.
+    public static func makeToken() -> Data {
+        SymmetricKey(size: .bits128).withUnsafeBytes { Data($0) }
+    }
+
+    /// A fresh invite code: 8 symbols from `codeAlphabet`, 5 bits each, so
+    /// 40 random bits, shown as `XXXX-XXXX`. `ShareCrypto` ignores the hyphen
+    /// and letter case.
+    public static func makeCode() -> String {
+        // 40 random bits, split into eight 5-bit groups: each symbol is uniform.
+        let bits = SymmetricKey(size: SymmetricKeySize(bitCount: 40)).withUnsafeBytes { buffer in
+            buffer.reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+        }
+        let symbols = (0..<8).map { index in codeAlphabet[Int(bits >> UInt64(35 - 5 * index) & 0x1F)] }
+        return String(symbols[0..<4]) + "-" + String(symbols[4...])
     }
 
     // MARK: Opening an invite

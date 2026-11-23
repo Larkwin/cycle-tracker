@@ -214,7 +214,7 @@ Scope follows the design's first version:
     - Validate the three fixture files with Ajv, and replay every scenario whose `appliesTo` includes `service` against the handler with DynamoDB Local, including the concurrent steps (run with `Promise.all`) and the `failMidPurge` and `dropResponse` faults
     - Test that a Viewer's `PUT /grants/{id}/snapshot` returns `403`, that the generic invite error is byte-for-byte identical in every case, and that a blob one byte over the size limit gets `413`
     - _Requirements: 8.4, 8.9, 8.11, 8.15, 8.17, 8.18, 9.7_
-  - [ ] 7.3 Implement `SyncClient`
+  - [x] 7.3 Implement `SyncClient`
     - In `Packages/CycleStore`, next to `SharingTransport.swift`. Identity keys (`Curve25519.Signing` and `Curve25519.KeyAgreement`) are created on first share and stored under the existing `SecretAccount.identitySigningKey` and `identityAgreementKey`. Sends `POST /accounts`, and a request signer adds `X-Key`, `X-Time` and `X-Sig` as design.md "Request signing" describes, signing the path exactly as sent and the body hash as lower-case hex. No sessions and no push tokens
     - Ids are lower case in paths and bodies: `SyncClient` lower-cases `UUID.uuidString` before sending. Bodies are JSON with the camelCase field names and base64url binary values in design.md "Bodies, ids and expiry"
     - Implements `SnapshotUploading`, `SnapshotFetching` (with the ETag) and `AccountDeleting`, with the status mapping from design.md "Sharing Service API": `409 staleSeq` with `current`, `403 notOwner`, `410 grantGone`, `413 tooLarge`, and `204` with no body as the empty result. Network failures, `429` and `5xx` throw so callers retry with backoff. `clockSkew` is reported so the app can ask the user to check the phone's date and time. A `409 staleSeq` whose `current` equals the `seq` it sent reads as stored, because only the owner's phone writes a grant's copies and its `seq` only goes up (design.md "Repeated writes")
@@ -230,7 +230,7 @@ Scope follows the design's first version:
     - Update `InviteKeys` and its doc comment
     - Unit tests with fixed test vectors that pin the format, and failure cases for a changed id, a changed wrapped key and a different code
     - _Requirements: 8.17, 9.2_
-  - [ ] 7.5 Check the grant key on the Viewer's phone
+  - [x] 7.5 Check the grant key on the Viewer's phone
     - The step that takes an active invite from `GET /invites/{id}` and checks `grantKeyMac` before it unwraps or stores the grant key. On success it unwraps the key, stores it and adds the connection to `ViewerStore`
     - A failed check is handled like any failed invite: nothing is stored, and the recipient sees the generic "This invite can't be used" screen
     - Once the check has run, pass or fail, the recipient's phone deletes the invite's Keychain item and `invite_local` row through the invite secret rules from task 7.7. After a passing check, that happens only once the grant key is stored

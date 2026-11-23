@@ -4,14 +4,16 @@
   Keys the build settings cannot generate, merged into the app's generated
   Info.plist (GENERATE_INFOPLIST_FILE = YES with INFOPLIST_FILE pointing here).
   Every other key stays an INFOPLIST_KEY_* build setting.
-
   It lives outside CycleTracker/, the file-system-synchronized folder, so it is
   not copied into the bundle as a resource.
-
   - BGTaskSchedulerPermittedIdentifiers: the sharing sync background task
     (task 6.8, BackgroundShareSync.taskIdentifier() in CycleFeatures).
-  - UIBackgroundModes fetch: needed for BGAppRefreshTask. Task 7.3 adds
-    remote-notification here for the silent push.
+  - UIBackgroundModes fetch: needed for BGAppRefreshTask. The first version
+    has no push, so there is no remote-notification mode.
+  - SharingServiceBaseURL: where SyncClient sends requests (task 7.3,
+    SharingServiceConfiguration in CycleStore). SHARING_SERVICE_HOST comes
+    from Config/Debug.xcconfig (SharingDev) or Config/Release.xcconfig
+    (SharingProd).
 -->
 <plist version="1.0">
 <dict>
@@ -23,5 +25,7 @@
 	<array>
 		<string>fetch</string>
 	</array>
+	<key>SharingServiceBaseURL</key>
+	<string>https://$(SHARING_SERVICE_HOST)</string>
 </dict>
 </plist>

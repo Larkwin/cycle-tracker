@@ -32,6 +32,7 @@ enum Schema {
         migrator.registerMigration("v2", migrate: v2)
         migrator.registerMigration("v3", migrate: v3)
         migrator.registerMigration("v4", migrate: v4)
+        migrator.registerMigration("v5", migrate: v5)
         return migrator
     }
 
@@ -257,5 +258,14 @@ enum Schema {
                 CHECK ((role = 'owner') = (member_id IS NOT NULL))
             ) STRICT
             """)
+    }
+
+    /// `settings.stop_all_pending_since`: when a stop all sharing
+    /// (`DELETE /grants`) was stored as sent but not yet answered `204`
+    /// (design.md "Repeated writes"). `SyncClient` sets it before sending,
+    /// clears it on `204`, and sends no approve while it is set. NULL, the
+    /// value of existing rows, means none is pending.
+    private static func v5(_ db: Database) throws {
+        try db.execute(sql: "ALTER TABLE settings ADD COLUMN stop_all_pending_since TEXT")
     }
 }

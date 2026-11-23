@@ -49,9 +49,10 @@ import Observation
 //
 // 10.1 sharing: what is not wired yet
 // -----------------------------------
-// Sharing waits on the Sharing Service (tasks 7.1, 7.3). The recipe is in the
-// header of BackgroundShareSync.swift; each place it plugs in here is marked
-// `// 10.1 sharing:`. Until then there is no `SyncClient`, `Outbox`,
+// `SyncClient` exists (task 7.3, CycleStore), and task 10.1 wires it in. The
+// recipe is in the header of BackgroundShareSync.swift; each place it plugs in
+// here is marked `// 10.1 sharing:`. Until then the app makes no `SyncClient`,
+// `Outbox`,
 // `ShareUploadCoordinator`, `ViewerStore`, `ViewerSyncEngine`, background
 // registration, viewer-only mode or invite link handling, and the app opens no
 // network connection.
@@ -99,7 +100,9 @@ public struct AppEnvironment {
     /// system notification center. Making it touches nothing; `launch()` does.
     public static func live(prepareStore: @escaping @MainActor (any LogStore) async -> Void = { _ in }) -> AppEnvironment {
         AppEnvironment(
-            // 10.1 sharing: pass `SyncClient` (task 7.3) as the server step.
+            // 10.1 sharing: pass `SyncClient` as the server step. Its init takes
+            // the database, which opens after this executor is made, so 10.1
+            // must make the client (or its account-delete call) without it.
             makeDeleteExecutor: { try DeleteExecutor.live(server: NoSharingAccount()) },
             openDatabase: { try StoreBootstrap.live().open().database },
             makeAppLock: { AppLock.live() },
@@ -109,13 +112,13 @@ public struct AppEnvironment {
     }
 }
 
-/// The server step of delete everything until `SyncClient` exists. TEMPORARY:
-/// replaced by task 7.3.
+/// The server step of delete everything until task 10.1 wires `SyncClient`
+/// in. TEMPORARY.
 ///
 /// It is never called: the executor calls the server only when an identity
-/// signing key is stored, and nothing creates one before task 7.3 adds
-/// accounts. If it were called, throwing keeps the delete in "sharing has not
-/// ended" and retrying, rather than claiming the account was erased.
+/// signing key is stored, and the app creates one only once 10.1 wires the
+/// invite flow. If it were called, throwing keeps the delete in "sharing has
+/// not ended" and retrying, rather than claiming the account was erased.
 public struct NoSharingAccount: AccountDeleting {
     public struct NoSharingService: Error, Equatable {}
 

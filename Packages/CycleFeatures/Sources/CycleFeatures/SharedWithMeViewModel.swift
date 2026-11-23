@@ -190,9 +190,8 @@ public final class SharedWithMeViewModel {
         syncTaskID = nil
     }
 
-    /// Checks every connection now, for pull to refresh or a silent push in
-    /// the foreground, and returns when the check is done. Does nothing while
-    /// offline.
+    /// Checks every connection now, for pull to refresh, and returns when the
+    /// check is done. Does nothing while offline.
     public func refresh() async {
         guard isOnline != false else { return }
         requestSync()

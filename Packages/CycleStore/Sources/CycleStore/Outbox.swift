@@ -228,6 +228,13 @@ public actor Outbox {
     /// Every upload for a grant must take its `seq` here, including the first
     /// snapshot `SyncClient` sends with `approve`.
     public func nextSeq(for grant: GrantID) throws -> UInt64 {
+        try Self.nextSeq(for: grant, in: database)
+    }
+
+    /// The same counter as `nextSeq(for:)`, for `SyncClient`'s approve, which
+    /// has the database but not the outbox. Each call is one transaction, so
+    /// the two never hand out the same `seq`.
+    static func nextSeq(for grant: GrantID, in database: AppDatabase) throws -> UInt64 {
         try database.writer.write { db in
             try db.execute(sql: """
                 INSERT INTO grant_upload (grant_id, last_seq) VALUES (?, 1)
