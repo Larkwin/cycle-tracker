@@ -59,6 +59,27 @@ public struct SharedCycle: Codable, Hashable, Sendable {
     }
 }
 
+/// What a Viewer card says about the next bleed on a given day.
+public enum NextBleedCountdown: Hashable, Sendable {
+    /// The whole predicted range is still ahead: days until it starts and
+    /// until it ends, each at least 1. "Next {bleed} in 5–8 days", or "in 1
+    /// day" for `1...1`.
+    case inDays(ClosedRange<Int>)
+    /// The range has started and has not ended, its last day included:
+    /// "Next {bleed} expected any day now".
+    case anyDayNow
+}
+
+extension SharedCycle {
+    /// The countdown for the card on `today`: nil with no predicted range, and
+    /// once the range has passed, when there is no "next" to count down to.
+    public func nextBleed(on today: LocalDay) -> NextBleedCountdown? {
+        guard let range = predictedRange, range.upperBound >= today else { return nil }
+        guard range.lowerBound > today else { return .anyDayNow }
+        return .inDays((range.lowerBound - today)...(range.upperBound - today))
+    }
+}
+
 /// One bleed day. `flow` is nil when none was logged or the flow tracker is off.
 public struct SharedBleedDay: Codable, Hashable, Sendable {
     public var day: LocalDay

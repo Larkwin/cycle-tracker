@@ -127,6 +127,22 @@ final class InsightsRenderTests: XCTestCase {
         XCTAssertEqual(averageBleed.sentence, "Your bleed has lasted 5 days on average.")
     }
 
+    /// The shortest-and-longest card with equal and different lengths
+    /// (docs/end-of-cycle-checks.md, "Insights says 'Your cycles ran 28 to 28
+    /// days'"): the length once when every counted cycle had it, with no strip.
+    func testTheRangeCardNamesAnEqualLengthOnce() throws {
+        guard case .ready(_, _, let same, let sameStrip, _) = InsightsText(content: InsightsPreviewFixture.sameLength).body,
+              case .ready(_, _, let range, let rangeStrip, _) = InsightsText(content: InsightsPreviewFixture.threeCycles).body
+        else { return XCTFail("expected statistics") }
+        XCTAssertEqual(same.sentence, "Your cycles ran 28 days.")
+        XCTAssertEqual(same.figure, "28 days")
+        XCTAssertNil(sameStrip, "no strip for one length")
+        XCTAssertEqual(range.sentence, "Your cycles ran 26 to 31 days.")
+        XCTAssertEqual(range.figure, "26–31 days")
+        XCTAssertEqual(rangeStrip?.shortest, "26")
+        XCTAssertEqual(rangeStrip?.longest, "31")
+    }
+
     // MARK: - Helpers
 
     /// Asks the simulator to build SwiftUI's accessibility tree, as it does

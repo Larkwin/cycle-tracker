@@ -121,10 +121,15 @@ struct TodayText {
         }
     }
 
-    /// The later-than-usual line (Req 4.5). Never mentions pregnancy.
+    /// The later-than-usual line (Req 4.5). Never mentions pregnancy. "Your
+    /// recent cycles ran 28 days; …" when they were all the same length, not
+    /// "28 to 28".
     func laterBody(_ later: TodayLater) -> String {
         guard let lengths = later.recentLengths else {
             return self(.todayLaterBodyNoLengths, [.day: number(later.cycleDay)])
+        }
+        guard lengths.lowerBound != lengths.upperBound else {
+            return self(.todayLaterBodySame, [.length: number(lengths.lowerBound), .day: number(later.cycleDay)])
         }
         return self(.todayLaterBody, [.min: number(lengths.lowerBound), .max: number(lengths.upperBound),
                                       .day: number(later.cycleDay)])

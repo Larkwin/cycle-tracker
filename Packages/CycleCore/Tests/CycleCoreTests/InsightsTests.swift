@@ -107,8 +107,23 @@ final class InsightsTests: XCTestCase {
         ])
     }
 
+    /// When every counted cycle has the same length, the range line names it
+    /// once: never "28 to 28 days" (docs/end-of-cycle-checks.md, "Insights
+    /// says 'Your cycles ran 28 to 28 days'").
+    func testEqualShortestAndLongestNameTheLengthOnce() {
+        XCTAssertEqual(renderedSummary(for: [full(28), full(28), full(28)]), [
+            "Your cycles have averaged 28 days.",
+            "Your cycles ran 28 days.",
+            "Your bleed has lasted 5 days on average.",
+            "Based on 3 full cycles.",
+        ])
+        // One day apart is a range again.
+        XCTAssertEqual(renderedSummary(for: [full(28), full(28), full(29)])[1], "Your cycles ran 28 to 29 days.")
+    }
+
     func testEveryLineIsAFilledInsightsTemplate() {
-        let histories: [[Cycle]] = [[], [full(28)], [full(28), full(30)], [full(26), full(28), full(31)]]
+        let histories: [[Cycle]] = [[], [full(28)], [full(28), full(30)], [full(26), full(28), full(31)],
+                                    [full(28), full(28), full(28)]]
         for cycles in histories {
             for line in lines(of: insightSummary(for: state(cycles))) {
                 XCTAssertEqual(line.copy.section, .insights, line.copy.rawValue)

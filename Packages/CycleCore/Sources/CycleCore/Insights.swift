@@ -105,10 +105,14 @@ public func insightSummary(for state: CycleState) -> InsightSummary {
     return .ready(
         averageCycle: InsightLine(.insightsAverageCycleBody,
                                   values: [.average: wholeDays(stats.averageCycleLength)]),
-        cycleRange: InsightLine(.insightsRangeBody, values: [
-            .min: String(stats.shortestCycleLength),
-            .max: String(stats.longestCycleLength),
-        ]),
+        // "Your cycles ran 28 days." when they were all the same length, not
+        // "28 to 28".
+        cycleRange: stats.shortestCycleLength == stats.longestCycleLength
+            ? InsightLine(.insightsRangeBodySame, values: [.length: String(stats.shortestCycleLength)])
+            : InsightLine(.insightsRangeBody, values: [
+                .min: String(stats.shortestCycleLength),
+                .max: String(stats.longestCycleLength),
+            ]),
         averageBleed: InsightLine(.insightsAverageBleedBody,
                                   values: [.average: wholeDays(stats.averageBleedLength)]),
         basis: InsightLine(.insightsBasis, values: [.count: String(stats.validCycleCount)])

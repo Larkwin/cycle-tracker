@@ -156,7 +156,7 @@ final class InsightsViewModelTests: XCTestCase {
         content = try await settled(h)
         XCTAssertEqual(lines(content), [
             "Your cycles have averaged 28 days.",
-            "Your cycles ran 28 to 28 days.",
+            "Your cycles ran 28 days.",
             "Your bleed has lasted 5 days on average.",
             "Based on 3 full cycles.",
         ])
@@ -218,7 +218,7 @@ final class InsightsViewModelTests: XCTestCase {
         XCTAssertEqual(after, InsightsContent(state: state))
         XCTAssertEqual(lines(after), [
             "Your cycles have averaged 28 days.",
-            "Your cycles ran 28 to 28 days.",
+            "Your cycles ran 28 days.",
             "Your bleed has lasted 5 days on average.",
             "Based on 3 full cycles.",
         ])

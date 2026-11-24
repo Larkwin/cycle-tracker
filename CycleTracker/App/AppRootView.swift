@@ -65,8 +65,8 @@ struct AppRootView: View {
                 TrackerRootView(models: models, lock: session.lock, startTab: startTab)
                     .sheet(item: recipientInvite) { route in
                         // An invite opened in tracker mode shows over the tabs.
-                        // The gate's shield cannot cover a sheet, so it carries
-                        // its own, as Settings does.
+                        // `SceneShield` covers it from a window above; this
+                        // overlay, as on Settings, also hides it from VoiceOver.
                         if let model = models.makeRecipientInvite(route) {
                             RecipientInviteHost(model: model, actions: RecipientInviteActions(
                                 remove: { Task { await composition.removeRecipientInvite() } },

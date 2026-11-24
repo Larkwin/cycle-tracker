@@ -78,8 +78,9 @@ struct TrackerRootView: View {
             SettingsScreen(model: request.model, initialPage: request.page) {
                 settings = nil
             }
-            // The gate's shield cannot cover a sheet, so the sheet carries its
-            // own while the scene is inactive (the task switcher's card).
+            // The gate's own shield cannot cover a sheet; `SceneShield` covers
+            // it, and the sheets inside it, from a window above. This overlay
+            // also hides the sheet from VoiceOver while the scene is inactive.
             .accessibilityHidden(lock.isShielded)
             .overlay {
                 if lock.isShielded {

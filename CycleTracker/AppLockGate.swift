@@ -11,6 +11,9 @@ import SwiftUI
 /// - `shield` covers the whole screen, safe areas included, whenever the scene
 ///   is not active. That is what the task switcher shows, live and in its
 ///   snapshot. The content under it is hidden from VoiceOver.
+/// - `SceneShield` puts the same shield in a window above this one while the
+///   scene is not active, so sheets and full-screen covers are covered too,
+///   and dismisses whatever is presented when the app locks.
 /// - The scene phase is forwarded to the lock, which locks on background.
 ///
 /// The app root (task 10.1) creates the `AppLock` and the scope once, builds
@@ -23,6 +26,8 @@ struct AppLockGate<Models, Content: View, LockScreen: View, Shield: View>: View 
     @ViewBuilder let shield: () -> Shield
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.theme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         ZStack {
@@ -40,6 +45,10 @@ struct AppLockGate<Models, Content: View, LockScreen: View, Shield: View>: View 
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .ignoresSafeArea()
             }
+        }
+        .background {
+            SceneShield(lock: scope.lock, isShielding: scope.lock.isShielded, theme: theme, colorScheme: colorScheme)
+                .accessibilityHidden(true)
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             scope.lock.scenePhaseChanged(to: LockScenePhase(phase))

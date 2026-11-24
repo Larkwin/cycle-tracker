@@ -322,8 +322,9 @@ struct CircleConfirmSheet: View {
 }
 
 /// True while the lock shows its shield (the task switcher's card). The app
-/// root sets it; a sheet cannot be covered by the gate's shield, so it carries
-/// its own, as the Settings sheet does.
+/// root sets it. The gate's own shield cannot cover a sheet; `SceneShield`
+/// covers every sheet from a window above, and this overlay also hides the
+/// sheet's content from VoiceOver, as on the Settings sheet.
 private struct SheetShieldedKey: EnvironmentKey {
     static let defaultValue = false
 }

@@ -181,9 +181,16 @@ public struct ReminderRequest: Hashable, Sendable {
 
     public var repeats: Bool { schedule.repeats }
 
-    /// Components for a calendar trigger: hour and minute, plus a Gregorian year, month
-    /// and day for a one-off reminder. The calendar is Gregorian and no time zone is set,
-    /// so the reminder fires at that wall-clock time in the phone's current time zone.
+    /// The reminder's time as calendar components: hour and minute, plus a year, month and
+    /// day for a one-off reminder, with a Gregorian calendar so those mean the intended
+    /// date. `timeZone` is not set, but the calendar carries the zone the phone was in
+    /// when it was made, and iOS keeps a calendar trigger's zone, so these are not used
+    /// as the trigger as they stand. `ReminderScheduler.triggerComponents(for:)` in
+    /// CycleFeatures builds the trigger from them: a daily reminder gets no calendar, so
+    /// it fires at that wall-clock time in whatever zone the phone is in; a one-off
+    /// reminder keeps a Gregorian calendar in `TimeZone.autoupdatingCurrent`, which iOS
+    /// fixes to the zone the phone is in when the request is added, and the scheduler
+    /// adds it again after a change of zone.
     public var dateComponents: DateComponents {
         var components = DateComponents()
         components.calendar = Calendar(identifier: .gregorian)

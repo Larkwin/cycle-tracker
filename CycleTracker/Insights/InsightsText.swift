@@ -58,8 +58,9 @@ struct InsightsText: Hashable {
             body = .notYet(title: text(.insightsNotYetTitle), remaining: content.text(remaining),
                            explanation: text(.insightsNotYetBody))
         case .ready(let averageCycle, let cycleRange, let averageBleed, let basis):
-            let shortest = cycleRange.values[.min] ?? ""
-            let longest = cycleRange.values[.max] ?? ""
+            // The line for equal lengths carries one `.length` instead.
+            let shortest = cycleRange.values[.min] ?? cycleRange.values[.length] ?? ""
+            let longest = cycleRange.values[.max] ?? cycleRange.values[.length] ?? ""
             // "26–31 days", or "28 days" when every counted cycle was the same length.
             let span = shortest == longest ? shortest : shortest + "–" + longest
             body = .ready(

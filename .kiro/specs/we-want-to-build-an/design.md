@@ -434,7 +434,7 @@ protocol LogStore {
 ```
 
 - `LogViewModel.logToday()` rejects dates after today before any write (Req 2.5) and keeps an `UndoToken` for 6 seconds. Undo is a compensating write that restores the previous `DayEntry` (Req 2.7).
-- `AppLock`: passcode (PBKDF2 hash in Keychain) and optional `LocalAuthentication`. While locked, the view-model tree is torn down and a blank shield is shown. The app also shields the task-switcher snapshot (Req 9.4, 9.5).
+- `AppLock`: passcode (PBKDF2 hash in Keychain) and optional `LocalAuthentication`. While locked, the view-model tree is torn down and a blank shield is shown. The app also shields the task-switcher snapshot (Req 9.4, 9.5). The shield is a window above the app's own, so it covers every sheet and full-screen cover too, in both modes; when the app locks, everything presented is dismissed.
 - `ExportCodec`: `encodeJSON`, `decodeJSON`, `encodeCSV`, `decodeCSV`, both versioned, covering days, trackers, medications, notes, pauses, settings and Circle labels (Req 9.6).
 - `SyncClient` and `Outbox`: a persisted queue of "re-seal and upload snapshot for grant X" jobs, coalesced per grant. It flushes when `NWPathMonitor` reports a connection and on a background task, with no user action (Req 12.2).
 
@@ -678,7 +678,7 @@ The later-than-usual state is dismissible per range (see the prediction algorith
 - One screen, shown two ways. In viewer-only mode it is the only destination, with no tab bar, a Settings button by the title and the footer below. In tracker mode it is pushed from the row at the bottom of Circle, with the back link "Circle" in place of the Settings button (Settings is on Today) and no footer. The cards, their states and the syncing are the same both ways: it syncs only while it is open and the app is active.
 - Title "Shared with me", and "What people choose to share with you. Nothing here can be changed from your phone."
 - One card per person who shares, in the order the connections were made: avatar, the owner's name with their pronouns after it if they gave any (for example "Morgan · they/them"; not in the mockup), and "Updated just now" or "Last updated 2 hours ago" (the time of the Viewer's last sync).
-- Each shared category is a panel in its category colour, written with the owner's word (the sample owner Alex uses "visitor": "Next visitor in 5–8 days").
+- Each shared category is a panel in its category colour, written with the owner's word (the sample owner Alex uses "visitor": "Next visitor in 5–8 days"). The next-bleed line counts days only while the whole predicted range is ahead ("in 1 day" for a count of one). From the range's first day to its last it says "Next visitor expected any day now", and once the range has passed it is left out.
 - Offline: a banner inside the card, "You're offline. This is what {name} last shared." (Req 12.3)
 - Checking: "Checking for changes…" in place of the time, with grey placeholder lines (Req 12.4).
 - Nothing to show: "Nothing to show right now." The mockup gives this card the same "Updated" line as any other card, which is not required in the first version. This one card covers a category switched off, nothing logged, and the Viewer having been removed (Req 8.10, 8.16).

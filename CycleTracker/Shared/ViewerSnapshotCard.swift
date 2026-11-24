@@ -198,15 +198,28 @@ struct ViewerSnapshotCard: View {
     }
 
     private func cycleLines(_ cycle: SharedCycle) -> [String] {
-        let today = TodayText(lexicon: lexicon, locale: locale, timeZone: timeZone)
+        Self.cycleLines(cycle, today: today, text: TodayText(lexicon: lexicon, locale: locale, timeZone: timeZone))
+    }
+
+    /// The cycle panel's lines on `today`: "Cycle day 11", then the next
+    /// bleed (`SharedCycle.nextBleed(on:)`). "Next visitor in 5–8 days" while
+    /// the whole predicted range is ahead, "in 1 day" for a count of one, and
+    /// "Next visitor expected any day now" from its first day to its last.
+    /// Once the range has passed there is no "next", so that line goes.
+    static func cycleLines(_ cycle: SharedCycle, today: LocalDay, text: TodayText) -> [String] {
         var lines: [String] = []
         if let day = cycle.currentCycleDay {
-            lines.append(today(.todayCycleDayChip, [.day: today.number(day)]))
+            lines.append(text(.todayCycleDayChip, [.day: text.number(day)]))
         }
-        // A range that has passed has no "next" to count down to.
-        if let range = cycle.predictedRange, range.upperBound >= self.today {
-            let days = max(0, range.lowerBound - self.today)...(range.upperBound - self.today)
-            lines.append(today(.viewerNextBleed, [.range: today.numberRange(days)]))
+        switch cycle.nextBleed(on: today) {
+        case .inDays(let days) where days == 1...1:
+            lines.append(text(.viewerNextBleedOneDay))
+        case .inDays(let days):
+            lines.append(text(.viewerNextBleed, [.range: text.numberRange(days)]))
+        case .anyDayNow:
+            lines.append(text(.viewerNextBleedAnyDayNow))
+        case nil:
+            break
         }
         return lines
     }

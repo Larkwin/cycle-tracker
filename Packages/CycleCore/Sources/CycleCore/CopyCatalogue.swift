@@ -56,7 +56,7 @@ public enum Copy: String, CaseIterable, Sendable {
     case todayIrregularPill, todayIrregularBody, todayEarlyIrregularBody
     case todayLoggedTitle, todayDayNumber, todayNextAroundPill, todayFlowQuestion, todayLoggedToast
     case todayLogButtonDone
-    case todayLaterDayLabel, todayLaterTitle, todayLaterBody, todayLaterBodyNoLengths
+    case todayLaterDayLabel, todayLaterTitle, todayLaterBody, todayLaterBodyNoLengths, todayLaterBodySame
     case todayMoreReasonsButton, todayLaterHide, todayLaterHiddenSubline
     case todayPausedTitle, todayPausedBody, todayPausedReminderNote
     case todayOfferDaysLabel, todayOfferTitle, todayOfferBody, todayOfferAccept
@@ -102,7 +102,7 @@ public enum Copy: String, CaseIterable, Sendable {
     // MARK: Insights (observations about the user's own data only, Req 6.3, 6.4)
     case insightsNotYetTitle, insightsNotYetBody, insightsOneMoreCycle, insightsMoreCycles
     case insightsAverageCycleTitle, insightsAverageCycleBody
-    case insightsRangeTitle, insightsRangeBody
+    case insightsRangeTitle, insightsRangeBody, insightsRangeBodySame
     case insightsAverageBleedTitle, insightsAverageBleedBody
     case insightsBasis, insightsWhatCounts
     case insightsRangeStripCaption
@@ -153,6 +153,7 @@ public enum Copy: String, CaseIterable, Sendable {
     case viewerTitle, viewerIntro, viewerNameWithPronouns, viewerUpdatedJustNow
     case viewerLastUpdated, viewerOffline, viewerChecking, viewerNothingToShow
     case viewerNextBleed, viewerMoreEntries, viewerTrackPrompt, viewerStartTracking
+    case viewerNextBleedOneDay, viewerNextBleedAnyDayNow
     case viewerInviteUnusable, viewerInviteUnusableBody
     case viewerEnterCodeTitle, viewerEnterCodeBody, viewerNameTitle, viewerNameHelp
     case viewerCheckCodeTitle, viewerCheckCodeBody, viewerWaiting
@@ -295,6 +296,9 @@ public enum Copy: String, CaseIterable, Sendable {
         case .todayLaterTitle: (.today, "Later than usual")
         case .todayLaterBody: (.today, "Your recent cycles ran {min} to {max} days; today is day {day}.")
         case .todayLaterBodyNoLengths: (.today, "Today is day {day} of this cycle.")
+        // Added at step 25b: the recent cycles all had the same length. Draft:
+        // listed in docs/end-of-cycle-checks.md, "Draft copy needs a review".
+        case .todayLaterBodySame: (.today, "Your recent cycles ran {length} days; today is day {day}.")
         case .todayMoreReasonsButton: (.today, "More reasons")
         // Hides the message for this predicted range only; the hero then reads "Day 43 of this cycle".
         case .todayLaterHide: (.today, "Hide this message")
@@ -425,6 +429,9 @@ public enum Copy: String, CaseIterable, Sendable {
         case .insightsAverageCycleBody: (.insights, "Your cycles have averaged {average}.")
         case .insightsRangeTitle: (.insights, "Shortest and longest cycle")
         case .insightsRangeBody: (.insights, "Your cycles ran {min} to {max} days.")
+        // Added at step 25b: every counted cycle had the same length. Draft:
+        // listed in docs/end-of-cycle-checks.md, "Draft copy needs a review".
+        case .insightsRangeBodySame: (.insights, "Your cycles ran {length} days.")
         case .insightsAverageBleedTitle: (.insights, "Average {bleed} length")
         case .insightsAverageBleedBody: (.insights, "Your {bleed} has lasted {average} on average.")
         case .insightsBasis: (.insights, "Based on {count} full cycles.")
@@ -590,6 +597,12 @@ public enum Copy: String, CaseIterable, Sendable {
         case .viewerChecking: (.viewer, "Checking for changes…")
         case .viewerNothingToShow: (.viewer, "Nothing to show right now.")
         case .viewerNextBleed: (.viewer, "Next {bleed} in {range} days")
+        // Added at step 25b (docs/end-of-cycle-checks.md, "The Viewer card
+        // counts days wrongly near the next period"): a count of one, and a
+        // predicted range that has started and not ended. Draft: listed in
+        // "Draft copy needs a review".
+        case .viewerNextBleedOneDay: (.viewer, "Next {bleed} in 1 day")
+        case .viewerNextBleedAnyDayNow: (.viewer, "Next {bleed} expected any day now")
         // Added in task 8.8 for the Viewer card in Circle's preview, under a
         // category's latest days. Draft, like the Circle lines above.
         case .viewerMoreEntries: (.viewer, "{count} more in the last 90 days")

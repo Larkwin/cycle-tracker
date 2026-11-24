@@ -102,7 +102,8 @@ public enum CopyArgument: String, CaseIterable, Sendable {
     case day
     /// A count, such as cycles still needed or categories switched on.
     case count
-    /// A cycle length in days from onboarding.
+    /// A cycle length in days: from onboarding, or the one length every
+    /// recent cycle had.
     case length
     /// The shortest and longest recent cycle lengths in days.
     case min, max
