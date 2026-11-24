@@ -126,12 +126,23 @@ enum LogReader {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let reminders = String(decoding: try encoder.encode(settings.reminders), as: UTF8.self)
+        // An upsert, never INSERT OR REPLACE: replacing the row would reset the
+        // columns `StoredSettings` doesn't hold, such as
+        // `stop_all_pending_since`, which must survive until `DELETE /grants`
+        // answers.
         try db.execute(sql: """
-            INSERT OR REPLACE INTO settings (
+            INSERT INTO settings (
                 id, period_word, name, pronouns, theme_id, typical_cycle_length, reminders, offer_state,
                 app_lock_enabled, biometrics_enabled, onboarding_completed_day, app_mode,
                 later_hidden_from, later_hidden_to
             ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                period_word = excluded.period_word, name = excluded.name, pronouns = excluded.pronouns,
+                theme_id = excluded.theme_id, typical_cycle_length = excluded.typical_cycle_length,
+                reminders = excluded.reminders, offer_state = excluded.offer_state,
+                app_lock_enabled = excluded.app_lock_enabled, biometrics_enabled = excluded.biometrics_enabled,
+                onboarding_completed_day = excluded.onboarding_completed_day, app_mode = excluded.app_mode,
+                later_hidden_from = excluded.later_hidden_from, later_hidden_to = excluded.later_hidden_to
             """, arguments: [
                 settings.periodWord, settings.name, settings.pronouns, settings.themeId,
                 settings.typicalCycleLength, reminders, settings.offerState.rawValue,

@@ -64,7 +64,7 @@ import Observation
 // `openInviteLink(_:)` keeps a valid link as `pendingInviteLink`. Once a
 // session is open it is stored with `InviteSecrets.addRecipientInvite` and
 // becomes `recipientInvite`, which the recipient's screens show (task 8.9;
-// until then the app shows a placeholder with "Remove this invite"):
+// `makeRecipientInvite(_:)` on `TrackerModels` and `ViewerOnlyModels`):
 // - On a phone with nothing else on it (onboarding never finished, no saved
 //   mode) the app switches to viewer-only mode, without saving it.
 // - In tracker mode the tabs stay, and the invite shows over them.
@@ -83,8 +83,9 @@ import Observation
 // this throw, and then the tracker phase is rebuilt on the same, still intact,
 // store. Once the executor reaches `erased`, "Start again" bootstraps a fresh
 // store with a new `AppLock` (the old one still believes a passcode exists)
-// and shows onboarding. Delete everything in viewer-only mode comes with that
-// mode's Settings (task 8.9).
+// and shows onboarding. Viewer-only mode deletes the same way from its own
+// Settings (`ViewerOnlyModels.makeSettings()`): it has no `LogStore`, so only
+// sharing stops first, and a failed confirm rebuilds viewer-only mode.
 
 /// What the composition makes and opens. The app uses `live(prepareStore:)`;
 /// tests pass in-memory secrets, temporary folders and fakes.
@@ -309,6 +310,13 @@ public final class TrackerModels {
         DailyEntryViewModel(store: session.store, day: day, clock: session.clock)
     }
 
+    /// The recipient's screens for an invite opened in tracker mode (task
+    /// 8.9), shown over the tabs. Nil when the build has no Sharing Service.
+    /// Each call makes a new one; the screen keeps it.
+    public func makeRecipientInvite(_ route: RecipientInviteRoute) -> RecipientInviteViewModel? {
+        session.sharing.map { RecipientInviteViewModel(inviteID: route.inviteID, sharing: $0) }
+    }
+
     /// Settings, on the session's store, lock and scheduler.
     public func makeSettings() -> SettingsViewModel {
         SettingsViewModel(store: session.store, appLock: session.lock, scheduler: session.scheduler,
@@ -349,16 +357,47 @@ public final class TrackerModels {
 /// The viewer-only view models, built inside the unlocked scope because they
 /// hold another person's data (Req 9.5).
 @MainActor
+@Observable
 public final class ViewerOnlyModels {
     /// "Shared with me" (task 8.9). Drive it with `run()` while the scene is
     /// active.
     public let sharedWithMe: SharedWithMeViewModel
     public let sharing: SharingSession
+    /// The stored theme's id, for `Theme.stored`, followed while `run()` runs.
+    public private(set) var themeID: String?
 
-    init(session: ViewerOnlySession) {
+    @ObservationIgnored private let session: ViewerOnlySession
+    @ObservationIgnored private let settings: SettingsRecordStore
+    @ObservationIgnored private let deleter: any DeleteEverythingPerforming
+
+    init(session: ViewerOnlySession, deleter: any DeleteEverythingPerforming) {
+        self.session = session
+        self.deleter = deleter
         sharing = session.sharing
+        settings = SettingsRecordStore(database: session.database)
         sharedWithMe = SharedWithMeViewModel(engine: session.sharing.viewerSync,
                                              pathMonitor: session.sharing.pathMonitor)
+        themeID = try? settings.current().themeId
+    }
+
+    /// Follows the stored theme until the calling task is cancelled.
+    public func run() async {
+        for await value in settings.observe() where value.themeId != themeID {
+            themeID = value.themeId
+        }
+    }
+
+    /// Settings in viewer-only mode: the theme, the app lock, the privacy
+    /// summary and delete everything. Each call makes a new one; the sheet
+    /// that shows it keeps it.
+    public func makeSettings() -> SettingsViewModel {
+        SettingsViewModel(viewerOnly: settings, appLock: session.lock, deleter: deleter, clock: session.clock)
+    }
+
+    /// The recipient's screens for `route`. Each call makes a new one, which
+    /// reads the invite's stored state; the screen keeps it.
+    public func makeRecipientInvite(_ route: RecipientInviteRoute) -> RecipientInviteViewModel {
+        RecipientInviteViewModel(inviteID: route.inviteID, sharing: sharing)
     }
 }
 
@@ -689,8 +728,12 @@ public final class AppComposition {
     }
 
     private func enterViewerOnly(_ session: ViewerOnlySession) {
+        let deleter = DeleteEverythingAction { [weak self] in
+            guard let self else { throw CompositionReleased() }
+            try await self.deleteEverything()
+        }
         let scope = UnlockedScope(lock: session.lock) {
-            ViewerOnlyModels(session: session)
+            ViewerOnlyModels(session: session, deleter: deleter)
         }
         watchConnections(of: session.sharing)
         phase = .viewerOnly(session, scope)
@@ -780,28 +823,48 @@ public final class AppComposition {
 
 extension AppComposition: DeleteEverythingPerforming {
     public func deleteEverything() async throws {
-        guard let executor, let session = phase.session else { throw NothingToDelete() }
-        let models: TrackerModels?
-        if case .tracker(_, let scope) = phase { models = scope.content } else { models = nil }
+        guard let executor else { throw NothingToDelete() }
+        switch phase {
+        case .onboarding(let session, _), .tracker(let session, _):
+            let models: TrackerModels?
+            if case .tracker(_, let scope) = phase { models = scope.content } else { models = nil }
 
-        // 1. Stop everything that reads the store, sharing included, then drop it.
-        await session.stopServices()
-        await models?.stopFollowing()
-        phase = .deleting(DeleteProgressViewModel(source: DeleteProgressRelay(self)))
-        recipientInvite = nil
+            // 1. Stop everything that reads the store, sharing included, then drop it.
+            await session.stopServices()
+            await models?.stopFollowing()
+            phase = .deleting(DeleteProgressViewModel(source: DeleteProgressRelay(self)))
+            recipientInvite = nil
 
-        // 2. The database key is destroyed; cleanup closes the database.
-        do {
-            try executor.confirm(closing: session.database)
-        } catch {
-            // Nothing was deleted. Rebuild what step 1 tore down.
-            session.startServices()
-            enterTracker(session)
-            throw error
+            // 2. The database key is destroyed; cleanup closes the database.
+            do {
+                try executor.confirm(closing: session.database)
+            } catch {
+                // Nothing was deleted. Rebuild what step 1 tore down.
+                session.startServices()
+                enterTracker(session)
+                throw error
+            }
+        case .viewerOnly(let session, _):
+            // The same steps with no `LogStore`: sharing reads the database
+            // (the connections, their caches and the invites), so it stops
+            // first. The server step then deletes the account, which purges
+            // the grants made to it and the invites it redeemed.
+            await session.stopServices()
+            phase = .deleting(DeleteProgressViewModel(source: DeleteProgressRelay(self)))
+            recipientInvite = nil
+            do {
+                try executor.confirm(closing: session.database)
+            } catch {
+                session.startServices()
+                enterViewerOnly(session)
+                throw error
+            }
+        case .launching, .unavailable, .deleting:
+            throw NothingToDelete()
         }
     }
 
-    /// `deleteEverything()` was called outside the onboarding and tracker phases.
+    /// `deleteEverything()` was called with no open session.
     public struct NothingToDelete: Error, Equatable {}
 
     struct CompositionReleased: Error {}

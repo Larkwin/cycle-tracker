@@ -3,24 +3,52 @@ import CycleFeatures
 import CycleTheme
 import SwiftUI
 
-/// One owner's card as a Viewer sees it, drawn from a `ViewerSnapshot` and
-/// nothing else (design.md, "Shared with me"; Req 8.10). Circle's preview
-/// frames it (task 8.8), so the owner sees exactly what the person's app gets
-/// (Property 22); "Shared with me" (task 8.9) is meant to show the same card.
+/// One owner's card as a Viewer sees it, drawn from the owner's display and
+/// the seven slots and nothing else (design.md, "Shared with me"; Req 8.10,
+/// 12.3, 12.4). "Shared with me" shows one per connection (task 8.9), and
+/// Circle's preview frames one built from the snapshot the upload would send
+/// (task 8.8), so the owner sees exactly what the person's app gets
+/// (Property 22).
 ///
 /// - The header: the owner's initial, their name with pronouns after it if
-///   they gave any, and when it was updated.
+///   they gave any, and when it was updated, or "Checking for changes…".
+/// - Offline: a banner inside the card (Req 12.3).
+/// - Checking: grey placeholder lines in place of the data, which is never
+///   shown as current before a sync (Req 12.4).
 /// - One panel per category with something in it, in the category's colour and
 ///   written with the owner's word. A category withheld and one with nothing
 ///   logged are both `.empty` and both absent, so they look the same.
 /// - Day lists show the latest three days, then how many more the last 90 days
 ///   hold.
-/// - Nothing to show: "Nothing to show right now."
+/// - Nothing to show: "Nothing to show right now.", with the same header.
 struct ViewerSnapshotCard: View {
-    let snapshot: ViewerSnapshot
+    /// nil before the first snapshot.
+    let owner: OwnerDisplay?
+    /// nil while checking.
+    let slots: [ShareCategory: CategoryPayload]?
     let today: LocalDay
-    /// "Updated just now", or "Last updated …".
-    let updated: String
+    /// "Updated just now", "Last updated …" or "Checking for changes…".
+    let statusLine: String
+    /// The offline banner, or nil.
+    var notice: String?
+    /// The title when the owner gave no name, or nil for none.
+    var unnamedTitle: String?
+
+    init(owner: OwnerDisplay?, slots: [ShareCategory: CategoryPayload]?, today: LocalDay, statusLine: String,
+         notice: String? = nil, unnamedTitle: String? = nil) {
+        self.owner = owner
+        self.slots = slots
+        self.today = today
+        self.statusLine = statusLine
+        self.notice = notice
+        self.unnamedTitle = unnamedTitle
+    }
+
+    /// The card for a snapshot that has just been fetched, as Circle's preview
+    /// shows it.
+    init(snapshot: ViewerSnapshot, today: LocalDay, updated: String) {
+        self.init(owner: snapshot.owner, slots: snapshot.slots, today: today, statusLine: updated)
+    }
 
     /// Days listed in full under each category.
     static let daysShown = 3
@@ -29,14 +57,23 @@ struct ViewerSnapshotCard: View {
     @Environment(\.locale) private var locale
     @Environment(\.timeZone) private var timeZone
 
-    private var lexicon: Lexicon { Lexicon(periodWord: snapshot.owner.periodWord) }
+    private var lexicon: Lexicon { Lexicon(periodWord: owner?.periodWord) }
+
+    private func payload(_ category: ShareCategory) -> CategoryPayload {
+        slots?[category] ?? .empty
+    }
 
     var body: some View {
-        let shown = ShareCategory.allCases.filter { !snapshot[$0].isEmpty }
+        let shown = ShareCategory.allCases.filter { !payload($0).isEmpty }
         Card {
             VStack(alignment: .leading, spacing: 14) {
                 header
-                if shown.isEmpty {
+                if let notice {
+                    InfoPanel(notice, symbol: .offline)
+                }
+                if slots == nil {
+                    placeholderLines
+                } else if shown.isEmpty {
                     Text(render(.viewerNothingToShow, lexicon: lexicon))
                         .themeFont(.body)
                         .foregroundStyle(theme.colors.muted)
@@ -55,15 +92,15 @@ struct ViewerSnapshotCard: View {
     private var header: some View {
         HStack(spacing: 12) {
             if ownerName != nil {
-                CircleAvatar(label: snapshot.owner.name ?? "")
+                CircleAvatar(label: owner?.name ?? "")
             }
             VStack(alignment: .leading, spacing: 2) {
-                if let name = ownerName {
+                if let name = ownerName ?? unnamedTitle {
                     Text(name)
                         .themeFont(.bodyStrong)
                         .foregroundStyle(theme.colors.ink)
                 }
-                Text(updated)
+                Text(statusLine)
                     .themeFont(.label)
                     .foregroundStyle(theme.colors.muted)
             }
@@ -74,11 +111,27 @@ struct ViewerSnapshotCard: View {
 
     /// "Morgan · they/them", "Morgan", or nil when the owner gave no name.
     private var ownerName: String? {
-        let name = snapshot.owner.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let pronouns = snapshot.owner.pronouns?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let name = owner?.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let pronouns = owner?.pronouns?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !name.isEmpty else { return nil }
         guard !pronouns.isEmpty else { return name }
         return render(.viewerNameWithPronouns, lexicon: lexicon, values: [.name: name, .pronouns: pronouns])
+    }
+
+    /// Grey lines where the data will be, while checking. Not read out: the
+    /// status line says "Checking for changes…".
+    private var placeholderLines: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach([1.0, 0.72, 0.85], id: \.self) { width in
+                Capsule()
+                    .fill(theme.colors.soft)
+                    .frame(height: 14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .scaleEffect(x: width, anchor: .leading)
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityHidden(true)
     }
 
     // MARK: Panels
@@ -87,7 +140,7 @@ struct ViewerSnapshotCard: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(CircleText(lexicon: lexicon, locale: locale).name(category))
                 .themeFont(.bodyStrong)
-            ForEach(Array(lines(snapshot[category]).enumerated()), id: \.offset) { _, line in
+            ForEach(Array(lines(payload(category)).enumerated()), id: \.offset) { _, line in
                 Text(line)
                     .themeFont(.bodySmall)
             }

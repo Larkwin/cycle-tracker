@@ -37,6 +37,12 @@ public struct SharedWithMeCard: Identifiable, Hashable, Sendable {
         card = connection.card
     }
 
+    /// A card from a cache value, for previews and render tests.
+    public init(id: UUID, card: ViewerCard) {
+        self.id = id
+        self.card = card
+    }
+
     /// The owner's last known name, pronouns and word. nil before the first
     /// snapshot. Shown as "Morgan · they/them" when both are given.
     public var owner: OwnerDisplay? { card.owner }

@@ -15,9 +15,10 @@ import SwiftUI
 /// - Onboarding, tracker and viewer-only: behind `AppLockGate`, so the lock
 ///   screen and the task-switcher shield cover them and the view models exist
 ///   only while unlocked (Req 9.4, 9.5).
-/// - An opened invite link (`AppComposition.recipientInvite`): a sheet over
-///   the tabs in tracker mode, the whole screen in viewer-only mode. Both are
-///   placeholders until the recipient's screens (task 8.9).
+/// - An opened invite link (`AppComposition.recipientInvite`): the
+///   recipient's screens (task 8.9), in a sheet over the tabs in tracker
+///   mode, and in place of "Shared with me" in viewer-only mode
+///   (`ViewerOnlyRootView`).
 ///
 /// Theme: everything outside the tabs uses `Theme.default`, which
 /// `CycleTrackerApp` applies; the tabs apply the stored theme
@@ -62,26 +63,29 @@ struct AppRootView: View {
         case .tracker(let session, let scope):
             AppLockGate(scope: scope) { models in
                 TrackerRootView(models: models, lock: session.lock, startTab: startTab)
-                    .sheet(item: recipientInvite) { _ in
+                    .sheet(item: recipientInvite) { route in
                         // An invite opened in tracker mode shows over the tabs.
                         // The gate's shield cannot cover a sheet, so it carries
                         // its own, as Settings does.
-                        RecipientInvitePlaceholderView(
-                            onRemove: { Task { await composition.removeRecipientInvite() } },
-                            onClose: { composition.dismissRecipientInvite() }
-                        )
-                        .accessibilityHidden(session.lock.isShielded)
-                        .overlay {
-                            if session.lock.isShielded {
-                                LockShieldView()
+                        if let model = models.makeRecipientInvite(route) {
+                            RecipientInviteHost(model: model, actions: RecipientInviteActions(
+                                remove: { Task { await composition.removeRecipientInvite() } },
+                                close: { composition.dismissRecipientInvite() }
+                            ))
+                            .id(route)
+                            .accessibilityHidden(session.lock.isShielded)
+                            .overlay {
+                                if session.lock.isShielded {
+                                    LockShieldView()
+                                }
                             }
                         }
                     }
             }
         case .viewerOnly(let session, let scope):
             AppLockGate(scope: scope) { models in
-                ViewerOnlyPlaceholderView(models: models, composition: composition,
-                                          isModeSaved: session.isModeSaved)
+                ViewerOnlyRootView(models: models, composition: composition, isModeSaved: session.isModeSaved,
+                                   lock: session.lock)
             }
         }
     }

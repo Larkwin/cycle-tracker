@@ -44,10 +44,11 @@ import Observation
 //   reminders are removed again in case anything rescheduled meanwhile. If the
 //   delete throws, nothing was deleted, and the reminders are scheduled again.
 //
-// Viewer-only mode (task 8.9) has no `LogStore`, so it cannot use this view
-// model as it is. The screen hides the tracker-only sections for
-// `SettingsMode.viewerOnly` (see `SettingsSection.sections(for:)`); 8.9 has to
-// supply the theme, lock and delete rows from its own sources.
+// Viewer-only mode (task 8.9) has no `LogStore` (Req 8.12). Its Settings
+// (`init(viewerOnly:…)`) reads and writes the `settings` row alone through
+// `SettingsRecordStore`, where the theme is kept, and has no
+// `ReminderScheduler`. The screen shows only the theme, the app lock, the
+// privacy summary and delete everything (`SettingsSection.sections(for:)`).
 
 /// Which kind of user the Settings screen is for.
 public enum SettingsMode: String, Hashable, Sendable {
@@ -253,8 +254,9 @@ public final class SettingsViewModel {
     /// screen can announce the explanation each time.
     public private(set) var wordRefusals = 0
 
-    private let store: any LogStore
-    private let scheduler: ReminderScheduler
+    private let store: any SettingsStorage
+    /// nil in viewer-only mode, which has no reminders.
+    private let scheduler: ReminderScheduler?
     private let clock: DayClock
     private let deleter: any DeleteEverythingPerforming
     private let exportWriter: any ExportFileWriting
@@ -280,12 +282,32 @@ public final class SettingsViewModel {
     ///   - textSaveDelay: how long after the last keystroke text saves.
     ///   - sleep: waits out `textSaveDelay`, and throws when its task is
     ///     cancelled. Tests pass one they end by hand.
-    public init(store: any LogStore, appLock: AppLock, scheduler: ReminderScheduler,
+    public convenience init(store: any LogStore, appLock: AppLock, scheduler: ReminderScheduler,
                 deleter: any DeleteEverythingPerforming, mode: SettingsMode = .tracker, clock: DayClock = .system,
                 exportWriter: any ExportFileWriting = TemporaryExportFileWriter(),
                 textSaveDelay: Duration = SettingsViewModel.defaultTextSaveDelay,
                 sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
-        self.store = store
+        self.init(storage: LogStoreSettings(base: store), appLock: appLock, scheduler: scheduler, deleter: deleter,
+                  mode: mode, clock: clock, exportWriter: exportWriter, textSaveDelay: textSaveDelay, sleep: sleep)
+    }
+
+    /// Settings in viewer-only mode (task 8.9), which has no `LogStore`
+    /// (Req 8.12): the theme, kept in the `settings` row, the app lock, the
+    /// privacy summary and delete everything. The tracker-only sections and
+    /// export are not shown, so nothing here writes a log.
+    public convenience init(viewerOnly settings: SettingsRecordStore, appLock: AppLock,
+                            deleter: any DeleteEverythingPerforming, clock: DayClock = .system,
+                            sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+        self.init(storage: SettingsRowOnly(record: settings), appLock: appLock, scheduler: nil, deleter: deleter,
+                  mode: .viewerOnly, clock: clock, exportWriter: TemporaryExportFileWriter(),
+                  textSaveDelay: Self.defaultTextSaveDelay, sleep: sleep)
+    }
+
+    private init(storage: any SettingsStorage, appLock: AppLock, scheduler: ReminderScheduler?,
+                 deleter: any DeleteEverythingPerforming, mode: SettingsMode, clock: DayClock,
+                 exportWriter: any ExportFileWriting, textSaveDelay: Duration,
+                 sleep: @escaping @Sendable (Duration) async throws -> Void) {
+        store = storage
         self.appLock = appLock
         self.scheduler = scheduler
         self.deleter = deleter
@@ -358,6 +380,7 @@ public final class SettingsViewModel {
     /// active, since the user may have changed either in iOS Settings.
     public func refreshSystemState() async {
         biometry = Self.biometry(of: appLock)
+        guard let scheduler else { return }
         let current = await scheduler.authorization()
         authorization = current
         if current == .allowed { permissionNotice = nil }
@@ -429,6 +452,7 @@ public final class SettingsViewModel {
     public func setRemindersOn(_ on: Bool) async {
         guard let reminders = content?.reminders, reminders.notificationsEnabled != on else { return }
         permissionNotice = nil
+        guard let scheduler else { return }
         await perform(.reminders, .notificationsEnabled(on)) { [scheduler] in
             if on {
                 let outcome = try await scheduler.turnOnReminders()
@@ -617,16 +641,16 @@ public final class SettingsViewModel {
         unsaved.removeAll()
         await writeChain?.value
 
-        await scheduler.removeAllReminders()
+        await scheduler?.removeAllReminders()
         do {
             try await deleter.deleteEverything()
         } catch {
-            if let log = try? await store.snapshot() {
+            if let scheduler, let log = try? await store.snapshot() {
                 await scheduler.reschedule(for: LogState(log: log, today: clock.today()))
             }
             return .notDeleted
         }
-        await scheduler.removeAllReminders()
+        await scheduler?.removeAllReminders()
         return .started
     }
 
@@ -885,3 +909,58 @@ public final class SettingsViewModel {
 /// Thrown inside a reminders write when notifications are not allowed, so the
 /// switch goes back to off without "Couldn't save".
 private struct PermissionNotGranted: Error {}
+
+// MARK: - Where Settings reads and writes
+
+/// What Settings needs from storage: the `LogStore` in tracker mode, and in
+/// viewer-only mode the `settings` row alone.
+protocol SettingsStorage: Sendable {
+    func observe() -> AsyncStream<RawLog>
+    func snapshot() async throws -> RawLog
+    func updateSettings(_ change: @escaping @Sendable (inout StoredSettings) throws -> Void) async throws
+    func setTrackerEnabled(_ id: TrackerID, enabled: Bool) async throws
+    func startPause(on day: LocalDay) async throws
+    func endPause(on day: LocalDay) async throws
+}
+
+private struct LogStoreSettings: SettingsStorage {
+    let base: any LogStore
+
+    func observe() -> AsyncStream<RawLog> { base.observe() }
+    func snapshot() async throws -> RawLog { try await base.snapshot() }
+    func updateSettings(_ change: @escaping @Sendable (inout StoredSettings) throws -> Void) async throws {
+        try await base.updateSettings(change)
+    }
+    func setTrackerEnabled(_ id: TrackerID, enabled: Bool) async throws {
+        try await base.setTrackerEnabled(id, enabled: enabled)
+    }
+    func startPause(on day: LocalDay) async throws { try await base.startPause(on: day) }
+    func endPause(on day: LocalDay) async throws { try await base.endPause(on: day) }
+}
+
+/// Viewer-only mode: a `RawLog` that holds the stored settings and nothing
+/// else. The writes only a log has are refused; the screen offers none.
+private struct SettingsRowOnly: SettingsStorage {
+    struct NoLog: Error {}
+
+    let record: SettingsRecordStore
+
+    func observe() -> AsyncStream<RawLog> {
+        let settings = record.observe()
+        return AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            let task = Task {
+                for await value in settings { continuation.yield(RawLog(settings: value)) }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    func snapshot() async throws -> RawLog { RawLog(settings: try await record.snapshot()) }
+    func updateSettings(_ change: @escaping @Sendable (inout StoredSettings) throws -> Void) async throws {
+        try await record.update(change)
+    }
+    func setTrackerEnabled(_ id: TrackerID, enabled: Bool) async throws { throw NoLog() }
+    func startPause(on day: LocalDay) async throws { throw NoLog() }
+    func endPause(on day: LocalDay) async throws { throw NoLog() }
+}

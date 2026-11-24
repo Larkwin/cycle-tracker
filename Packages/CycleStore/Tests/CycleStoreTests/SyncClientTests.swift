@@ -834,6 +834,44 @@ final class SyncClientTests: XCTestCase {
         XCTAssertTrue(try database.appModeRecord().isSaved)
     }
 
+    /// Viewer-only mode's Settings stores the theme in the `settings` row,
+    /// with no `LogStore`, and leaves the rest of the row as it was.
+    func testTheSettingsRowIsReadAndWrittenWithoutALogStore() async throws {
+        let test = try TestStore(self)
+        let database = test.store.database
+        try database.saveAppMode(.viewerOnly)
+        try await test.writer.write { db in
+            try db.execute(sql: "UPDATE settings SET stop_all_pending_since = ? WHERE id = 1",
+                           arguments: [SyncClientFixture.now])
+        }
+        let record = SettingsRecordStore(database: database)
+        var values = record.observe().makeAsyncIterator()
+        let first = await values.next()
+        XCTAssertNil(first?.themeId)
+
+        try await record.update { $0.themeId = "moss" }
+        let next = await values.next()
+        XCTAssertEqual(next?.themeId, "moss")
+        let stored = try await record.snapshot()
+        XCTAssertEqual(stored.themeId, "moss")
+        XCTAssertEqual(stored.appMode, .viewerOnly)
+        let pending = try await test.writer.read { db in
+            try Date.fetchOne(db, sql: "SELECT stop_all_pending_since FROM settings WHERE id = 1")
+        }
+        XCTAssertEqual(pending, SyncClientFixture.now)
+
+        struct Refused: Error {}
+        do {
+            try await record.update { settings in
+                settings.themeId = "sky"
+                throw Refused()
+            }
+            XCTFail("expected the closure's error")
+        } catch is Refused {}
+        let unchanged = try await record.snapshot()
+        XCTAssertEqual(unchanged.themeId, "moss")
+    }
+
     func testTheInviteCodeUsesTheUnambiguousAlphabet() {
         XCTAssertEqual(InviteSecrets.codeAlphabet.count, 32)
         XCTAssertTrue(InviteSecrets.codeAlphabet.allSatisfy { !"01IO".contains($0) })

@@ -311,3 +311,25 @@ extension SharingSession: CircleSharing {
         uploads?.flushNow()
     }
 }
+
+// MARK: - The recipient's calls
+
+extension SharingSession: RecipientSharing {
+    public func openInvite(_ inviteID: UUID) throws -> OpenInvite? {
+        try invites.invite(inviteID)
+    }
+
+    public func storeCode(_ code: String, displayName: String, for inviteID: UUID) throws {
+        try invites.setCode(code, for: inviteID)
+        try invites.setDisplayName(displayName, for: inviteID)
+    }
+
+    public func redeem(_ inviteID: UUID, displayName: String) async throws -> RedeemOutcome {
+        try await client.redeem(inviteID, displayName: displayName)
+    }
+
+    public func checkCode(for inviteID: UUID) throws -> String? {
+        guard let identity = try SharingIdentity.load(from: secrets) else { return nil }
+        return ShareCrypto.checkCode(viewerPub: identity.agreementKey.publicKey.rawRepresentation, inviteId: inviteID)
+    }
+}

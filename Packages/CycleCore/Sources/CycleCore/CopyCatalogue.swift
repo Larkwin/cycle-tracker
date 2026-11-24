@@ -154,7 +154,8 @@ public enum Copy: String, CaseIterable, Sendable {
     case viewerInviteUnusable, viewerInviteUnusableBody
     case viewerEnterCodeTitle, viewerEnterCodeBody, viewerNameTitle, viewerNameHelp
     case viewerCheckCodeTitle, viewerCheckCodeBody, viewerWaiting
-    case viewerRemoveInvite, viewerInviteNotInThisBuild, viewerNotInThisBuild
+    case viewerRemoveInvite, viewerCouldNotConnectTitle, viewerCouldNotConnectBody
+    case viewerCodeField, viewerNamePlaceholder, viewerNotReached, viewerUnnamedOwner, viewerOfflineNoName
 
     // MARK: Lock (Req 9.4, 9.5). Neutral: nothing here says what the app is for.
     case lockTitle, lockWrongPasscode, lockWrongPasscodeWait, lockTryAgainIn, lockTryAgainNow
@@ -592,15 +593,20 @@ public enum Copy: String, CaseIterable, Sendable {
         case .viewerCheckCodeTitle: (.viewer, "Your check code")
         case .viewerCheckCodeBody: (.viewer, "They’ll see the same code on their screen. If the codes match, they can approve you.")
         case .viewerWaiting: (.viewer, "Waiting for them to approve you")
-        // Added in task 10.1 for an opened invite link before the recipient's
-        // screens exist. "Remove this invite" is the design's wording (Invite
-        // flow), and task 8.9 keeps it. TEMPORARY: the two "not in this build"
-        // lines go with their placeholders when task 8.9 builds the recipient's
-        // screens and "Shared with me".
+        // "Remove this invite" and "Couldn't connect yet" are the design's
+        // wording (Invite flow, Error Handling).
         case .viewerRemoveInvite: (.viewer, "Remove this invite")
-        case .viewerInviteNotInThisBuild:
-            (.viewer, "Accepting invites isn’t available in this build yet. You can remove this invite, then tap the link again once the app is updated.")
-        case .viewerNotInThisBuild: (.viewer, "Shared with me isn’t available in this build yet.")
+        case .viewerCouldNotConnectTitle: (.viewer, "Couldn’t connect yet")
+        case .viewerCouldNotConnectBody: (.viewer, "Check the code with the person who invited you, then enter it again.")
+        // Added in task 8.9 where the design has none (the Viewer's first run
+        // and "Shared with me" without a name are not designed yet). Draft:
+        // listed in docs/end-of-cycle-checks.md, "Draft copy needs a review".
+        case .viewerCodeField: (.viewer, "Invite code")
+        case .viewerNamePlaceholder: (.viewer, "A name, or however they know you")
+        case .viewerNotReached:
+            (.viewer, "Couldn’t reach the server. The app keeps trying while this screen is open, and each time the app opens.")
+        case .viewerUnnamedOwner: (.viewer, "Someone who shares with you")
+        case .viewerOfflineNoName: (.viewer, "You’re offline. This is what was last shared.")
 
         // Lock screen and passcode flows (Req 9.4, 9.5). Shown before anything is
         // unlocked, so no entry names the app's purpose, the user or their data.

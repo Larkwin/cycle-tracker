@@ -293,7 +293,7 @@ Scope follows the design's first version:
     - A reject that gets the generic invite error keeps the invite and its secrets, and the next poll of `GET /invites/{id}` decides what the card shows. After the third rejected bind, the owner is told to make a new invite
     - A person whose approved grant is never collected, because the recipient removed the invite or did not open the app within 30 days of approval, still shows as connected. This is accepted: the owner can remove the person and invite them again
     - _Requirements: 8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.8, 8.9, 8.13, 8.14, 8.15, 8.16, 8.17, 8.18_
-  - [ ] 8.9 Build viewer-only mode and "Shared with me"
+  - [x] 8.9 Build viewer-only mode and "Shared with me"
     - Invite link handling: a fresh install that opens an invite link skips cycle onboarding and runs in `.viewerOnly`. It does not save `.viewerOnly` as its app mode until its first connection is added, after a passing grant key check. Until then, "Remove this invite" leaves the phone exactly as a new install
     - The recipient's screens, as design.md "Invite flow" and "Viewer-only mode" describe: code entry, display name, the check code, and waiting for approval, which polls `GET /invites/{id}` every 5 seconds while open and once at app open
     - "Couldn't connect yet. Check the code with the person who invited you, then enter it again." when a poll gets the generic invite error after an accepted redeem, with code entry again. The phone keeps the token and drops the entered code, and the screen does not say the code was wrong
@@ -321,7 +321,7 @@ Scope follows the design's first version:
   - Ensure all tests pass, ask the user if questions arise.
 
 - [ ] 10. Wiring and integration
-  - [ ] 10.1 Wire the app together
+  - [x] 10.1 Wire the app together
     - App composition for `.tracker` and `.viewerOnly` modes, store to view models to screens, projection to outbox to `SyncClient`, delete executor to settings, notifications to state changes
     - Invite wiring: an invite link, which task 7.9 hands on to the app composition, opens the recipient's screens, each open invite in `invite_local` is polled once at app open, and `SyncClient` invite outcomes reach the owner's approval card, the recipient's waiting screens and the invite secret rules (task 7.7). Removing the only invite on a phone with nothing else on it returns the app to the start screen a new install shows. The stored app mode becomes `.viewerOnly` only when the first connection is added after a passing grant key check, so removing the invite before then leaves the phone exactly as a new install
     - Confirm the app contacts only the Sharing Service host and links no analytics or advertising SDK

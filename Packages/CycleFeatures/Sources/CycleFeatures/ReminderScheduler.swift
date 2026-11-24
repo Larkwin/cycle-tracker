@@ -230,22 +230,26 @@ public final class ReminderScheduler {
 
     /// Runs passes until one has used the newest target. A call that arrives during a
     /// pass waits for the pass after it.
+    ///
+    /// Cancelling a caller cancels the pass it waits for, so a coordinator that is
+    /// stopping never waits for the system (see `SystemUserNotificationCenter`). A
+    /// cancelled pass records nothing as applied, so the next call does the work.
     private func runPass(toward target: Target) async {
         self.target = target
         if let pass {
             passAgain = true
-            await pass.value
+            await withTaskCancellationHandler { await pass.value } onCancel: { pass.cancel() }
             return
         }
         let task = Task {
             repeat {
                 passAgain = false
                 await applyTarget()
-            } while passAgain
+            } while passAgain && !Task.isCancelled
             pass = nil
         }
         pass = task
-        await task.value
+        await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
     }
 
     private func applyTarget() async {
@@ -268,6 +272,11 @@ public final class ReminderScheduler {
         let keep = Set(wanted.map(\.identifier))
         let stale = await center.pendingRequestIdentifiers().filter {
             $0.hasPrefix(Self.identifierPrefix) && !keep.contains($0)
+        }
+        // Cancelled: the list may be empty because the system never answered.
+        guard !Task.isCancelled else {
+            applied = nil
+            return
         }
         if !stale.isEmpty {
             center.removePendingRequests(withIdentifiers: stale)

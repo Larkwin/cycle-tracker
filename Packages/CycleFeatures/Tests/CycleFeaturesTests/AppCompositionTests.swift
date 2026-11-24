@@ -413,6 +413,8 @@ final class Device {
     let secrets = SwitchableSecretStore()
     let marker = InMemoryInstallMarker()
     let center = InMemoryUserNotificationCenter()
+    /// Used in place of `center` when set, for a system that behaves differently.
+    var otherCenter: (any UserNotificationCenter)?
     let notifications = NotificationCenter()
     let clock: TestClock
     /// How many times a composition opened the store.
@@ -464,7 +466,7 @@ final class Device {
                 storesMade += 1
                 return GRDBLogStore(database: database)
             },
-            makeNotificationCenter: { [unowned self] in center },
+            makeNotificationCenter: { [unowned self] in otherCenter ?? center },
             clock: clock.dayClock,
             notificationCenter: notifications,
             exportWriter: TemporaryExportFileWriter(directory: folder.appendingPathComponent("Export")),

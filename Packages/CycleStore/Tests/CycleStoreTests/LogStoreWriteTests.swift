@@ -330,6 +330,24 @@ final class LogStoreWriteTests: XCTestCase {
         XCTAssertEqual(log.pauses, [PauseSpan(from: day0), PauseSpan(from: day0 + 50, to: day0 + 60)])
     }
 
+    /// `updateSettings` writes only the columns `StoredSettings` holds. A
+    /// stop all sharing stored as unconfirmed (`stop_all_pending_since`) must
+    /// survive it, or the next approve would no longer wait for it.
+    func testUpdatingSettingsKeepsAPendingStopAll() async throws {
+        let test = try TestStore(self)
+        let pending = Date(timeIntervalSince1970: 1_800_000_000)
+        try await test.writer.write { db in
+            try db.execute(sql: "UPDATE settings SET stop_all_pending_since = ? WHERE id = 1", arguments: [pending])
+        }
+        try await test.store.updateSettings { $0.themeId = "lagoon" }
+        let stored = try await test.writer.read { db in
+            try Date.fetchOne(db, sql: "SELECT stop_all_pending_since FROM settings WHERE id = 1")
+        }
+        XCTAssertEqual(stored, pending)
+        let log = try await test.store.snapshot()
+        XCTAssertEqual(log.settings.themeId, "lagoon")
+    }
+
     func testSettingsSaveEveryField() async throws {
         let store = try TestStore(self).store
         var reminders = ReminderSettings(notificationsEnabled: true, daysAhead: 4)

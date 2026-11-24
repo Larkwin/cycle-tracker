@@ -75,10 +75,12 @@ public final class SystemUserNotificationCenter: UserNotificationCenter {
         self.center = center
     }
 
+    /// `.notDetermined` when the calling task is cancelled first.
     public func authorization() async -> NotificationAuthorization {
-        await withCheckedContinuation { continuation in
+        let center = self.center
+        return await Self.answer(orWhenCancelled: .notDetermined) { done in
             center.getNotificationSettings { @Sendable settings in
-                continuation.resume(returning: NotificationAuthorization(settings.authorizationStatus))
+                done(NotificationAuthorization(settings.authorizationStatus))
             }
         }
     }
@@ -95,11 +97,31 @@ public final class SystemUserNotificationCenter: UserNotificationCenter {
         }
     }
 
+    /// None when the calling task is cancelled first.
     public func pendingRequestIdentifiers() async -> [String] {
-        await withCheckedContinuation { continuation in
+        let center = self.center
+        return await Self.answer(orWhenCancelled: []) { done in
             center.getPendingNotificationRequests { @Sendable requests in
-                continuation.resume(returning: requests.map(\.identifier))
+                done(requests.map(\.identifier))
             }
+        }
+    }
+
+    /// The system's answer to `ask`, or `fallback` as soon as the calling task is
+    /// cancelled, whichever comes first. The system can be slow to answer, and on a
+    /// phone where the app has never asked anything it may not answer for a long time
+    /// (more than 40 seconds on a new simulator), so a session that is stopping, for
+    /// example to switch to viewer-only mode, must not wait for it.
+    private static func answer<Value: Sendable>(orWhenCancelled fallback: Value,
+                                                _ ask: (@escaping @Sendable (Value) -> Void) -> Void) async -> Value {
+        let once = AnswerOnce<Value>()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                once.wait(with: continuation)
+                ask { once.answer($0) }
+            }
+        } onCancel: {
+            once.answer(fallback)
         }
     }
 
@@ -117,6 +139,42 @@ public final class SystemUserNotificationCenter: UserNotificationCenter {
 
     public func removePendingRequests(withIdentifiers identifiers: [String]) {
         center.removePendingNotificationRequests(withIdentifiers: identifiers)
+    }
+}
+
+/// Resumes one continuation with the first answer it gets, from the system or from
+/// cancellation, and ignores the rest. An answer that comes before the continuation is
+/// kept for it.
+private final class AnswerOnce<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Value, Never>?
+    private var early: Value?
+    private var done = false
+
+    func wait(with continuation: CheckedContinuation<Value, Never>) {
+        let ready = lock.withLock { () -> Value? in
+            guard let early else {
+                self.continuation = continuation
+                return nil
+            }
+            self.early = nil
+            return early
+        }
+        if let ready { continuation.resume(returning: ready) }
+    }
+
+    func answer(_ value: Value) {
+        let waiting = lock.withLock { () -> CheckedContinuation<Value, Never>? in
+            guard !done else { return nil }
+            done = true
+            guard let continuation else {
+                early = value
+                return nil
+            }
+            self.continuation = nil
+            return continuation
+        }
+        waiting?.resume(returning: value)
     }
 }
 

@@ -1,0 +1,63 @@
+import CycleCore
+import CycleFeatures
+import CycleStore
+import CycleTheme
+import SwiftUI
+
+/// Viewer-only mode (task 8.9; design.md, "Viewer-only mode"; Req 8.12): one
+/// destination and no `LogStore`.
+///
+/// - An invite in progress (`AppComposition.recipientInvite`) takes the whole
+///   screen. Close is offered only once the mode is saved: on a phone with
+///   nothing else on it there is nowhere to go back to, and "Remove this
+///   invite" returns to the start screen a new install shows.
+/// - Otherwise "Shared with me", with Settings in a sheet: the theme, the app
+///   lock, the privacy summary and delete everything.
+/// - The stored theme applies here, as the tabs apply it in tracker mode.
+struct ViewerOnlyRootView: View {
+    let models: ViewerOnlyModels
+    let composition: AppComposition
+    /// `.viewerOnly` is saved: there is something to go back to.
+    let isModeSaved: Bool
+    let lock: AppLock
+
+    @State private var settings: ViewerSettingsRequest?
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        content
+            .cycleTheme(Theme.stored(models.themeID))
+            .environment(\.sheetShielded, lock.isShielded)
+            .task { await models.run() }
+            .sheet(item: $settings) { request in
+                SettingsScreen(model: request.model) { settings = nil }
+                    .modifier(SheetShield())
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let route = composition.recipientInvite {
+            RecipientInviteHost(model: models.makeRecipientInvite(route), actions: RecipientInviteActions(
+                remove: { Task { await composition.removeRecipientInvite() } },
+                close: isModeSaved ? { composition.dismissRecipientInvite() } : nil
+            ))
+            .id(route)
+        } else {
+            SharedWithMeScreen(model: models.sharedWithMe, isActive: scenePhase == .active,
+                               onOpenSettings: openSettings,
+                               onStartTracking: { Task { await composition.startTracking() } })
+        }
+    }
+
+    private func openSettings() {
+        guard settings == nil else { return }
+        settings = ViewerSettingsRequest(model: models.makeSettings())
+    }
+}
+
+/// An open Settings sheet. The view model is made once, when it opens.
+private struct ViewerSettingsRequest: Identifiable {
+    let id = UUID()
+    let model: SettingsViewModel
+}
