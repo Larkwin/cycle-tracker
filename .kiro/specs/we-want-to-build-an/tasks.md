@@ -340,7 +340,7 @@ Scope follows the design's first version:
     - Network allow-list: the app contacts only the Sharing Service host, and no analytics or advertising SDK is linked
     - A fresh install in viewer-only mode shows no tracking screens and creates no `LogStore`
     - Airplane mode: logging, calendar, insights and predictions all work
-    - The two-phone test on the Release build is one of design.md's "Manual checks", not part of this task
+    - The two-simulator test on the Release build, and its real-phone follow-up, are one of design.md's "Manual checks", not part of this task
     - _Requirements: 8.4, 8.9, 8.11, 8.12, 9.3, 9.7, 9.10, 12.1, 12.3_
 
 - [ ] 11. Deferrable: CSV decoding

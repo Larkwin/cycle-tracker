@@ -1187,7 +1187,7 @@ Property-based testing applies to `CycleCore` and `ShareCrypto`, which are pure 
 - WCAG 2.2 AA: contrast, touch target size and VoiceOver labelling need an audit with assistive technology and an accessibility specialist. Automated Xcode accessibility audits catch only part of this (Req 11.7).
 - Timing of a full daily entry under 15 seconds, measured with real users on the entry flow only (Req 11.2).
 - Home screen fits without scrolling at the default text size and at larger sizes (Req 11.1).
-- A two-phone test on the Release build of the full share, remove, stop-all and offline-delete flows, including that a removed Viewer's copy clears within one minute with the app in the foreground (Req 8.9).
+- A two-simulator test on the Release build of the full share, remove, stop-all and offline-delete flows, including that a removed Viewer's copy clears within one minute with the app in the foreground (Req 8.9), followed up on a real iPhone for what a simulator can't show: links tapped in other apps, airplane mode, Face ID, reminders on the lock screen and background updates.
 
 ### Open questions for review
 
