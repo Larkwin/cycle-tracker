@@ -37,16 +37,26 @@ public struct LogState: Hashable, Sendable {
 }
 
 /// The undo offered after `LogViewModel.logToday()` (Req 2.7).
+/// What an undo takes back.
+public enum UndoKind: Hashable, Sendable {
+    /// Today was logged as a bleed day: "{Bleed} logged for today".
+    case logged
+    /// Today's bleed day was removed from Today's "Logged today" button:
+    /// "{Bleed} removed for today".
+    case removed
+}
+
 public struct UndoToken: Hashable, Sendable, Identifiable {
     /// How long the undo lasts. Req 2.7 asks for at least five seconds, and the
     /// design keeps it for six.
     public static let window: Duration = .seconds(6)
 
     public let id: UUID
-    /// The day that was logged.
+    /// The day that was logged, or whose bleed was removed.
     public let day: LocalDay
-    /// The day's bleed before the log, which undo puts back.
+    /// The day's bleed before the change, which undo puts back.
     let previous: Bleed?
+    public let kind: UndoKind
 }
 
 public enum LogEditError: Error, Equatable, Sendable {
@@ -123,10 +133,29 @@ public final class LogViewModel {
         let day = clock.today()
         let previous = try await store.snapshot().days[day]?.bleed
         if previous?.origin == .user {
-            return pendingUndo?.day == day ? pendingUndo : nil
+            return pendingUndo?.day == day && pendingUndo?.kind == .logged ? pendingUndo : nil
         }
         try await store.setBleed(day, flow: nil)
-        let token = UndoToken(id: UUID(), day: day, previous: previous)
+        let token = UndoToken(id: UUID(), day: day, previous: previous, kind: .logged)
+        offerUndo(token)
+        return token
+    }
+
+    /// Removes today's bleed day from Today's "Logged today" button, exactly
+    /// as `removeBleed(on:)` does for the daily entry's "Bleed on this day":
+    /// the flow level goes with it, and the day's other values stay. Offers
+    /// undo for `UndoToken.window`, in case of a mis-tap, which puts back
+    /// exactly what was there, flow level included.
+    ///
+    /// Nothing is written when today has no bleed the user logged.
+    ///
+    /// - Returns: the undo for the removal, also published as `pendingUndo`.
+    @discardableResult
+    public func removeToday() async throws -> UndoToken? {
+        let day = clock.today()
+        guard let previous = try await store.snapshot().days[day]?.bleed, previous.origin == .user else { return nil }
+        try await store.clearBleed(day)
+        let token = UndoToken(id: UUID(), day: day, previous: previous, kind: .removed)
         offerUndo(token)
         return token
     }
@@ -150,9 +179,10 @@ public final class LogViewModel {
 
     // MARK: Undo
 
-    /// Undoes the log that `token` was issued for, while it is `pendingUndo`.
-    /// The day's bleed goes back to exactly what it was, an onboarding seed
-    /// included, and a flow level set since the log goes with it (Req 2.7).
+    /// Undoes the log or the removal that `token` was issued for, while it is
+    /// `pendingUndo`. The day's bleed goes back to exactly what it was: after a
+    /// log, an onboarding seed included, and a flow level set since the log
+    /// goes with it (Req 2.7); after a removal, the bleed with its flow level.
     ///
     /// - Returns: false, with nothing written, for a token that has expired,
     ///   been used or been replaced. If the write fails, the error is thrown

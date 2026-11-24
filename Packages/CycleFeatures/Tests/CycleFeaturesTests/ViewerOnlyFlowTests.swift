@@ -8,6 +8,7 @@ import CycleCore
 @testable import CycleFeatures
 import CycleStore
 import Foundation
+import Observation
 import UserNotifications
 import XCTest
 
@@ -66,6 +67,73 @@ final class ViewerOnlyFlowTests: XCTestCase {
         let connections = await session.sharing.viewerStore.connections
         XCTAssertEqual(connections.map(\.grantID), [GrantID(rawValue: grant.uuidString)])
         XCTAssertEqual(device.storesMade, 0, "no LogStore")
+    }
+
+    /// A second invite opened after the first connection, in the same
+    /// session, offers Close at once (step 25c). The session's `isModeSaved`
+    /// is observable, so the screen that reads it is told when the first
+    /// connection saves the mode; Close hides the invite and keeps it stored.
+    func testASecondInviteAfterTheFirstConnectionCanBeClosedInTheSameSession() async throws {
+        let device = try Device(self)
+        let service = SharingStubService()
+        let composition = device.makeComposition(sharing: device.sharing(service))
+        let link = try XCTUnwrap(InviteLink(inviteID: UUID(), token: token))
+        composition.openInviteLink(try XCTUnwrap(link.url(host: service.host)))
+        await composition.launch()
+        guard case .viewerOnly(let session, let scope) = composition.phase, let models = scope.content,
+              let route = composition.recipientInvite else {
+            return XCTFail("expected viewer-only mode with the invite, got \(composition.phase.kind)")
+        }
+        try await waitUntil("the work at app open") { session.sharing.appOpenFinished }
+        let model = models.makeRecipientInvite(route)
+        model.editCode(code)
+        model.continueWithCode()
+        model.editName("Alex")
+        await model.send()
+        XCTAssertTrue(model.isWaiting)
+
+        // Nothing else on the phone yet: Close is not offered.
+        composition.dismissRecipientInvite()
+        XCTAssertEqual(composition.recipientInvite, route)
+        let saved = ObservedFlag()
+        withObservationTracking {
+            _ = session.isModeSaved
+        } onChange: {
+            saved.set()
+        }
+
+        // The owner approves: the first connection saves the mode.
+        let identity = try XCTUnwrap(try SharingIdentity.load(from: device.secrets))
+        let grant = UUID()
+        let ownerKeys = try ShareCrypto.deriveInviteKeys(token: token, code: code, iterations: 1000)
+        let wrapped = try ShareCrypto.wrapGrantKey(ShareCrypto.makeGrantKey(), to: identity.agreementKey.publicKey)
+        let mac = ShareCrypto.grantKeyMac(keys: ownerKeys, inviteId: link.inviteID, grantId: grant, wrappedKey: wrapped)
+        service.setHandler { request in
+            guard request.method == "GET" else { return .noContent }
+            return .json(200, ["state": "active", "grantId": grant.uuidString.lowercased(),
+                               "wrappedKey": base64urlString(wrapped), "grantKeyMac": base64urlString(mac)])
+        }
+        await model.watch()
+        XCTAssertEqual(model.step, .connected)
+        XCTAssertTrue(session.isModeSaved)
+        XCTAssertTrue(saved.isSet, "a screen reading isModeSaved follows it without a relaunch")
+
+        // A second invite in the same session can be closed.
+        service.setHandler { request in
+            request.method == "GET" ? .json(200, ["state": "pending"]) : .noContent
+        }
+        let second = try XCTUnwrap(InviteLink(inviteID: UUID(), token: Data(16..<32)))
+        composition.openInviteLink(try XCTUnwrap(second.url(host: service.host)))
+        await composition.handlingInviteLink?.value
+        guard case .viewerOnly(let same, _) = composition.phase else {
+            return XCTFail("expected viewer-only mode, got \(composition.phase.kind)")
+        }
+        XCTAssertTrue(same === session, "the same session, not a relaunch")
+        XCTAssertEqual(composition.recipientInvite?.inviteID, second.inviteID)
+
+        composition.dismissRecipientInvite()
+        XCTAssertNil(composition.recipientInvite, "Close goes back to Shared with me")
+        XCTAssertNotNil(try session.sharing.invites.invite(second.inviteID), "the invite stays stored")
     }
 
     /// A rejected bind: the poll gets the generic invite error, so the screen
@@ -258,6 +326,18 @@ final class SilentNotificationCenter: UserNotificationCenter {
         }
         cancelled += 1
         return fallback
+    }
+}
+
+/// Set once by an Observation change handler, which may run on any thread.
+private final class ObservedFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+
+    var isSet: Bool { lock.withLock { value } }
+
+    func set() {
+        lock.withLock { value = true }
     }
 }
 

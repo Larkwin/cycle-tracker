@@ -501,6 +501,49 @@ final class DailyEntryViewModelTests: XCTestCase {
         XCTAssertEqual(stored?.sexualActivity, SexualActivity(tags: ["solo"]))
     }
 
+    /// "No" beside "Yes" (step 25c): it records that it didn't happen, and
+    /// tapping the chosen answer clears it. Yes after No, No after a yes with
+    /// tags, and a tag on a No each switch the answer.
+    func testNoRecordsThatItDidNotHappenAndTappingTheChosenAnswerClearsIt() async throws {
+        let store = try makeEncryptedStore(self)
+        try await store.setTrackerEnabled(.sexualActivity, enabled: true)
+        let h = try await open(store)
+
+        await h.model.toggleNoSexualActivity()
+        XCTAssertEqual(try h.content.entry.sexualActivity, .no)
+        XCTAssertEqual(try h.content.entry.sexualActivity?.happened, false)
+        var stored = try await h.stored()
+        XCTAssertEqual(stored?.sexualActivity, .no)
+        await h.model.toggleNoSexualActivity()
+        XCTAssertNil(try h.content.entry.sexualActivity)
+        stored = try await h.stored()
+        XCTAssertNil(stored?.sexualActivity, "a day with only a cleared No has nothing logged")
+
+        // No, then Yes: a yes with no tags.
+        await h.model.toggleNoSexualActivity()
+        await h.model.toggleSexualActivity()
+        stored = try await h.stored()
+        XCTAssertEqual(stored?.sexualActivity, SexualActivity())
+        XCTAssertEqual(stored?.sexualActivity?.happened, true)
+
+        // A yes with tags, then No: the tags go.
+        await h.model.addActivityTag("morning")
+        await h.model.toggleNoSexualActivity()
+        stored = try await h.stored()
+        XCTAssertEqual(stored?.sexualActivity, .no)
+        XCTAssertEqual(stored?.sexualActivity?.tags, [])
+        try await waitUntil("no day has the tag any more") { h.model.content?.activityTags == [] }
+
+        // A tag on a No records the yes with it, typed or offered.
+        await h.model.addActivityTag("evening")
+        stored = try await h.stored()
+        XCTAssertEqual(stored?.sexualActivity, SexualActivity(tags: ["evening"]))
+        await h.model.toggleNoSexualActivity()
+        await h.model.toggleActivityTag("evening")
+        stored = try await h.stored()
+        XCTAssertEqual(stored?.sexualActivity, SexualActivity(tags: ["evening"]))
+    }
+
     // MARK: Failed writes
 
     func testAFailedWriteRollsBackTheValueAndSetsTheFailure() async throws {

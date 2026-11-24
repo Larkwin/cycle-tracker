@@ -84,8 +84,7 @@ struct AppRootView: View {
             }
         case .viewerOnly(let session, let scope):
             AppLockGate(scope: scope) { models in
-                ViewerOnlyRootView(models: models, composition: composition, isModeSaved: session.isModeSaved,
-                                   lock: session.lock)
+                ViewerOnlyRootView(models: models, composition: composition, session: session, lock: session.lock)
             }
         }
     }

@@ -340,6 +340,8 @@ public final class CircleViewModel {
     /// The owner of each connection this phone has as a Viewer, followed
     /// while `run()` runs.
     private var sharers: [OwnerDisplay?] = []
+    /// A `pollOnce()` pass is running.
+    @ObservationIgnored private var isPolling = false
     @ObservationIgnored private var writeChain: Task<Void, Never>?
 
     /// - Parameters:
@@ -421,7 +423,8 @@ public final class CircleViewModel {
     }
 
     /// Polls the open invites now and every 5 seconds, until the calling task
-    /// is cancelled. Run it while the Circle is on screen.
+    /// is cancelled. Run it while the Circle, or an invite screen, is on
+    /// screen and the app is active.
     public func watchInvites() async {
         while !Task.isCancelled {
             await pollOnce()
@@ -434,9 +437,13 @@ public final class CircleViewModel {
     }
 
     /// One pass: any unconfirmed stop all sharing first, then each invite that
-    /// can change.
+    /// can change. A pass that starts while another runs does nothing, so the
+    /// Circle tab and the invite screen never poll the same invite twice at
+    /// once.
     public func pollOnce() async {
-        guard let sharing, latest != nil else { return }
+        guard let sharing, latest != nil, !isPolling else { return }
+        isPolling = true
+        defer { isPolling = false }
         if stopAllPending {
             try? await sharing.sendPendingStopAll()
             await refreshStopAllPending()

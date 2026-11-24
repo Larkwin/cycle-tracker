@@ -18,21 +18,28 @@ import SwiftUI
 ///   `OnboardingViewModel.continueFromWord()` does.
 /// - The live example "How it reads: Next {bleed} in 16–18 days" follows the
 ///   selection as the user types. A refused or empty word reads "bleed".
+/// - A tap on a choice and typing in the field are two separate actions, and
+///   each changes only its own part (step 25c). The field can write its text
+///   once more as it closes, after a tap on another choice; with one action
+///   for the whole selection, that write carried "Your own word" and moved
+///   the selection back.
 ///
-/// Settings can start from the stored word:
-///
-///     @State private var selection = WordSelection(periodWord: settings.periodWord)
-///     WordPicker(selection: $selection, label: render(.settingsWordRow, lexicon: lexicon))
-///     // On save: guard !selection.outcome.isRefused; store selection.outcome.periodWord
+///     WordPicker(selection: model.word, label: …,
+///                onChoose: { model.chooseWord($0) }, onType: { model.editOwnWord($0) })
 struct WordPicker: View {
-    @Binding var selection: WordSelection
+    let selection: WordSelection
     /// The group's name for VoiceOver. nil uses the onboarding heading,
     /// "What word should we use?".
     var label: String?
+    let onChoose: (WordChoice) -> Void
+    let onType: (String) -> Void
 
-    init(selection: Binding<WordSelection>, label: String? = nil) {
-        _selection = selection
+    init(selection: WordSelection, label: String? = nil, onChoose: @escaping (WordChoice) -> Void,
+         onType: @escaping (String) -> Void) {
+        self.selection = selection
         self.label = label
+        self.onChoose = onChoose
+        self.onType = onType
     }
 
     private enum Field: Hashable {
@@ -64,8 +71,8 @@ struct WordPicker: View {
                 VStack(alignment: .leading, spacing: 10) {
                     // The selected option above names the field.
                     OnboardingTextField(label: text(.wordChoiceOwn), placeholder: text(.wordOwnPlaceholder),
-                                        text: $selection.ownWord, focus: $focus, field: .ownWord,
-                                        showsLabel: false)
+                                        text: Binding(get: { selection.ownWord }, set: onType),
+                                        focus: $focus, field: .ownWord, showsLabel: false)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .submitLabel(.done)
@@ -94,7 +101,7 @@ struct WordPicker: View {
     }
 
     private func select(_ choice: WordChoice) {
-        motion.perform(.tap) { selection.choice = choice }
+        motion.perform(.tap) { onChoose(choice) }
         if choice == .own {
             // Once the field exists.
             Task { @MainActor in focus = .ownWord }

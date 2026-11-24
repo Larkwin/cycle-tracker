@@ -465,6 +465,36 @@ final class CircleViewModelTests: XCTestCase {
         await watching.value
     }
 
+    /// The Circle tab and the invite screen can both watch (step 25c): a pass
+    /// that starts while another runs does nothing, so an invite is never
+    /// polled twice at once. Once it is redeemed, its person is waiting for
+    /// approval, which the invite screen shows as the Circle's card.
+    func testTwoWatchersNeverPollAnInviteTwiceAtOnce() async throws {
+        let h = try await CircleHarness(self)
+        let (memberID, inviteID) = try await h.addInvited("Sam")
+        let bind = Self.bind(inviteID)
+        h.sharing.pollAnswers[inviteID] = .success(.awaitingApproval(bind))
+        let gate = PollGate()
+        h.sharing.onPoll = { _ in await gate.wait() }
+
+        let tab = Task { await h.model.watchInvites() }
+        try await waitUntil("the tab's poll to be held") { gate.waiting == 1 }
+        let screen = Task { await h.model.watchInvites() }
+        try await waitUntil("the screen's pass to end at once") { h.timer.waitingCount == 1 }
+        XCTAssertEqual(h.sharing.polls, [inviteID])
+
+        gate.open()
+        try await waitUntil("both to wait for the next turn") { h.timer.waitingCount == 2 }
+        XCTAssertEqual(h.sharing.polls, [inviteID], "polled once")
+        XCTAssertEqual(h.model.content?.person(memberID)?.status, .awaitingApproval(bind))
+        XCTAssertEqual(h.model.content?.requests.map(\.id), [memberID])
+
+        tab.cancel()
+        screen.cancel()
+        await tab.value
+        await screen.value
+    }
+
     // MARK: With the real composition
 
     /// The approval against a fake service: a retry after four lost answers
@@ -595,6 +625,35 @@ final class CircleViewModelTests: XCTestCase {
     }
 }
 
+/// Holds every poll that calls `wait()` until `open()`.
+private final class PollGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isOpen = false
+    private var held: [CheckedContinuation<Void, Never>] = []
+
+    var waiting: Int { lock.withLock { held.count } }
+
+    func wait() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let now = lock.withLock { () -> Bool in
+                if isOpen { return true }
+                held.append(continuation)
+                return false
+            }
+            if now { continuation.resume() }
+        }
+    }
+
+    func open() {
+        let continuations = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+            isOpen = true
+            defer { held.removeAll() }
+            return held
+        }
+        for continuation in continuations { continuation.resume() }
+    }
+}
+
 /// A view model on a real store, with a fake sharing session and a timer the
 /// test fires.
 @MainActor
@@ -682,6 +741,8 @@ final class FakeCircleSharing: CircleSharing {
     /// Used in order; once they run out, approve answers `204`.
     var approveAnswers: [Result<OwnerInviteCallOutcome, any Error>] = []
     var onApprove: (@MainActor (GrantID) async -> Void)?
+    /// Runs inside each poll, after it is counted, so a test can hold it.
+    var onPoll: (@MainActor (UUID) async -> Void)?
     var rejectAnswer: Result<OwnerInviteCallOutcome, any Error> = .success(.done)
     var declineAnswer: Result<OwnerInviteCallOutcome, any Error> = .success(.done)
     var removeGrantError: (any Error)?
@@ -723,6 +784,7 @@ final class FakeCircleSharing: CircleSharing {
 
     func poll(_ inviteID: UUID) async throws -> InvitePollResult {
         polls.append(inviteID)
+        await onPoll?(inviteID)
         let status = try (pollAnswers[inviteID] ?? .success(.waitingForRedeem)).get()
         if status == .unavailable { end(inviteID) }
         inviteStatuses[inviteID] = .owner(status)

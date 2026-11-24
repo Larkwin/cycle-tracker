@@ -259,6 +259,76 @@ final class TodayViewModelTests: XCTestCase {
         guard case .logged? = h.state else { return XCTFail("got \(String(describing: h.state))") }
     }
 
+    /// "Logged today" stays tappable (step 25c): a tap removes today's bleed
+    /// day as the daily entry's switch does, the day's other values staying,
+    /// with the removal's undo message. Undo puts back exactly what was
+    /// there, flow level included.
+    func testTappingLoggedTodayRemovesTheBleedAndUndoPutsItBackWithItsFlow() async throws {
+        let store = try makeStore()
+        try await logBleeds(store, starts: starts(lengths: [28, 28], newestStart: today - 28))
+        let h = open(store)
+        let before = try await settledState(h)
+        guard case .estimate = before else { return XCTFail("got \(before)") }
+
+        await h.model.logToday()
+        await h.model.toggleFlow(.heavy)
+        try await store.setTracker(.pain, day: today, value: .pain(.mild))
+        let logged = try await settledState(h)
+        guard case .logged = logged else { return XCTFail("got \(logged)") }
+        XCTAssertEqual(h.model.content?.undo, .logged)
+
+        // The removal shows at once, before it is stored.
+        h.gated.hold("clearBleed")
+        let removing = Task { await h.model.removeToday() }
+        try await waitUntil("the write to be held") { h.gated.heldCount == 1 }
+        XCTAssertEqual(h.model.content?.isTodayLogged, false)
+        XCTAssertEqual(h.state, before)
+        h.gated.release()
+        await removing.value
+
+        try await expectState(h, before)
+        XCTAssertEqual(h.model.content?.undo, .removed)
+        XCTAssertEqual(h.model.content?.showsUndo, true)
+        let removed = try await store.snapshot().days[today]
+        XCTAssertNil(removed?.bleed)
+        XCTAssertEqual(removed?.pain, .mild, "the day's other values stay")
+        try await waitUntil("the removal's undo timer") { h.timer.waitingCount == 1 }
+        XCTAssertEqual(h.timer.requested.last, UndoToken.window)
+
+        // Undo: the bleed and its flow level come back, and the pain stays.
+        await h.model.undo()
+        try await expectState(h, logged)
+        XCTAssertNil(h.model.content?.undo)
+        XCTAssertEqual(h.model.content?.todayFlow, .heavy)
+        let restored = try await store.snapshot().days[today]
+        XCTAssertEqual(restored?.bleed, Bleed(flow: .heavy, origin: .user))
+        XCTAssertEqual(restored?.pain, .mild)
+        XCTAssertFalse(h.model.saveFailed)
+    }
+
+    /// Removing, then logging again before the undo goes, offers the log's
+    /// undo; a removal with nothing logged writes nothing.
+    func testLoggingAgainAfterARemovalOffersTheLogsUndo() async throws {
+        let store = try makeStore()
+        try await logBleeds(store, starts: [today - 30])
+        let h = open(store)
+        try await settledState(h)
+
+        let writes = h.gated.calls.count
+        await h.model.removeToday()
+        XCTAssertEqual(h.gated.calls.count, writes, "nothing logged: nothing written")
+        XCTAssertNil(h.model.content?.undo)
+
+        await h.model.logToday()
+        await h.model.removeToday()
+        XCTAssertEqual(h.model.content?.undo, .removed)
+        await h.model.logToday()
+        XCTAssertEqual(h.model.content?.undo, .logged)
+        XCTAssertEqual(h.model.content?.isTodayLogged, true)
+        let bleed = try await store.snapshot().days[today]?.bleed
+        XCTAssertEqual(bleed, Bleed(flow: nil, origin: .user))
+    }
+
     func testAFailedWriteDropsTheOptimisticChange() async throws {
         let store = try makeStore()
         try await logBleeds(store, starts: [today - 30])
@@ -275,31 +345,28 @@ final class TodayViewModelTests: XCTestCase {
 
     // MARK: Later than usual (Req 4.5, 7.6)
 
-    func testLaterThanUsualCanBeHiddenForItsRangeAndReturnsForANewRange() async throws {
+    /// The message and "More reasons" always show (step 25c): a hidden range
+    /// stored by an earlier build is kept in the schema but no longer read.
+    func testLaterThanUsualAlwaysShowsEvenWithAStoredHiddenRange() async throws {
         let store = try makeStore()
         try await logBleeds(store, starts: starts(lengths: [28, 28, 28], newestStart: today - 40))
-        let first = open(store)
-
         let later = TodayLater(range: (today - 14)...(today - 10), recentLengths: 28...28, cycleDay: 41)
+        try await store.updateSettings { $0.hiddenLaterRange = later.range }
+
+        let first = open(store)
         let state = try await settledState(first)
         XCTAssertEqual(state, .later(later))
         XCTAssertNotNil(first.model.content?.chips)
 
-        await first.model.hideLaterMessage()
-        XCTAssertEqual(first.state, .laterHidden(cycleDay: 41))
-        let stored = try await store.snapshot().settings.hiddenLaterRange
-        XCTAssertEqual(stored, later.range)
-        try await settledState(first)
-        XCTAssertEqual(first.state, .laterHidden(cycleDay: 41))
-
-        // It stays hidden after a relaunch.
+        // The same after a relaunch, and the stored range is left as it was.
         first.close()
         let second = open(store)
         let relaunched = try await settledState(second)
-        XCTAssertEqual(relaunched, .laterHidden(cycleDay: 41))
+        XCTAssertEqual(relaunched, .later(later))
+        let stored = try await store.snapshot().settings.hiddenLaterRange
+        XCTAssertEqual(stored, later.range)
 
-        // Filling in an older cycle of 30 days moves the range, and the
-        // message comes back for the new range.
+        // Filling in an older cycle of 30 days moves the range.
         try await logBleeds(store, starts: [today - 154])
         let moved = try await settledState(second)
         XCTAssertEqual(moved, .later(TodayLater(range: (today - 13)...(today - 9), recentLengths: 28...30, cycleDay: 41)))

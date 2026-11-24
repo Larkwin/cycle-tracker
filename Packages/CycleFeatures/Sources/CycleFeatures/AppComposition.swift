@@ -222,7 +222,11 @@ public final class AppSession {
 
 /// What stays alive in viewer-only mode: the database, the lock and sharing.
 /// There is no `LogStore` (Req 8.12).
+///
+/// Observable, so a screen that reads `isModeSaved` follows it at once: an
+/// invite opened after the first connection offers Close (step 25c).
 @MainActor
+@Observable
 public final class ViewerOnlySession {
     public let database: AppDatabase
     public let lock: AppLock

@@ -79,8 +79,8 @@ enum OnboardingPreviewFixture {
         case .about, .aboutFilled:
             model.continueFromCycle()
             if scenario == .aboutFilled {
-                model.name = "Morgan"
-                model.pronouns = "they/them"
+                model.editName("Morgan")
+                model.editPronouns("they/them")
             }
         default:
             break

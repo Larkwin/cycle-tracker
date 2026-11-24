@@ -46,7 +46,8 @@ public struct DayEntry: Hashable, Codable, Sendable {
     public var sleep: SleepQuality?
     public var discharge: Discharge?
     public var sexDrive: SexDriveLevel?
-    /// Non-nil means activity happened (Req 3.5).
+    /// nil means nothing logged. Otherwise a yes, with any tags, or a No:
+    /// `happened` false, which records that it didn't happen (Req 3.5).
     public var sexualActivity: SexualActivity?
     /// Medication and hormone items marked taken on this day (Req 3.6).
     public var medicationsTaken: Set<MedicationItem>

@@ -7,9 +7,10 @@ import SwiftUI
 /// and to the navigation closures it receives; previews leave them empty.
 struct TodayActions {
     var logToday: () -> Void = {}
+    /// "Logged today": removes today's bleed day, with an undo.
+    var removeToday: () -> Void = {}
     var toggleFlow: (FlowLevel) -> Void = { _ in }
     var undo: () -> Void = {}
-    var hideLater: () -> Void = {}
     var acceptOffer: () -> Void = {}
     var declineOffer: () -> Void = {}
     var openSettings: () -> Void = {}
@@ -27,12 +28,15 @@ struct TodayActions {
 /// button show without scrolling (Req 11.1); larger sizes scroll.
 ///
 /// The log button never moves or disappears (Req 11.1). Once today is
-/// logged it reads "Logged today" with a checkmark and is disabled: logging
-/// again would change nothing, undo is on the toast, and removing the day is
-/// done from the Calendar or the daily entry. The design leaves this open.
+/// logged it reads "✓ Logged today" with "Tap again to remove" under it, and
+/// stays tappable all day (Diya, step 25c): a tap removes today's bleed day,
+/// as turning off "Bleed on this day" in the daily entry does, and the undo
+/// toast offers to put it back in case of a mis-tap. It looks like the log
+/// button, not disabled, and VoiceOver reads a hint for what it does.
 ///
 /// The undo toast sits at the bottom of the safe area, which puts it above
 /// the floating tab bar when the app root uses `floatingTabBar(selection:)`.
+/// It says "{Bleed} logged for today" or "{Bleed} removed for today".
 struct TodayView: View {
     let content: TodayContent?
     var actions = TodayActions()
@@ -71,8 +75,9 @@ struct TodayView: View {
         }
         .background(theme.colors.ground.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let content, content.showsUndo {
-                UndoToast(message: text(.todayLoggedToast), actionTitle: text(.commonUndo), action: actions.undo)
+            if let content, let undo = content.undo {
+                UndoToast(message: text(undo == .removed ? .todayRemovedToast : .todayLoggedToast),
+                          actionTitle: text(.commonUndo), action: actions.undo)
                     .padding(.horizontal, theme.shapes.screenPadding)
                     .padding(.bottom, 12)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -124,8 +129,7 @@ struct TodayView: View {
         }
 
         if content.isTodayLogged {
-            PrimaryButton(text(.todayLogButtonDone), symbol: .checkmark) {}
-                .disabled(true)
+            loggedButton(text)
         } else {
             PrimaryButton(text(.todayLogButton), dot: Color(FixedColors.logButtonDot), action: actions.logToday)
         }
@@ -151,33 +155,40 @@ struct TodayView: View {
                 note(line)
             }
         case .later:
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { laterButtons(text) }
-                VStack(alignment: .leading, spacing: 8) { laterButtons(text) }
+            // Always shown with the message (Req 4.5); it can't be hidden.
+            OutlineButton(text(.todayMoreReasonsButton), fullWidth: false) {
+                motion.perform(.sheet) { showsMoreReasons = true }
             }
+            .fixedSize(horizontal: true, vertical: false)
         case .paused:
             InfoPanel(text(.todayPausedReminderNote), symbol: .info)
         case .pauseOffer:
             TodayPauseOfferCard(text: text, onAccept: actions.acceptOffer, onDecline: actions.declineOffer)
-        case .logged, .laterHidden:
+        case .logged:
             EmptyView()
         }
     }
 
-    @ViewBuilder
-    private func laterButtons(_ text: TodayText) -> some View {
-        OutlineButton(text(.todayMoreReasonsButton), fullWidth: false) {
-            motion.perform(.sheet) { showsMoreReasons = true }
+    /// "✓ Logged today" with "Tap again to remove" under it, in the log
+    /// button's place and look. VoiceOver reads "Logged today" and a hint for
+    /// what a tap does; the smaller line is left out for it.
+    private func loggedButton(_ text: TodayText) -> some View {
+        Button(action: actions.removeToday) {
+            VStack(spacing: 2) {
+                HStack(spacing: 10) {
+                    Image(symbol: .checkmark).accessibilityHidden(true)
+                    Text(text(.todayLogButtonDone))
+                }
+                Text(text(.todayLogButtonRemoveLine))
+                    .themeFont(.bodySmall)
+                    .accessibilityHidden(true)
+            }
         }
-        .fixedSize(horizontal: true, vertical: false)
-        Button(text(.todayLaterHide), action: actions.hideLater)
-            .themeFont(.chip)
-            .foregroundStyle(theme.colors.link)
-            .padding(.horizontal, 8)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-            .buttonStyle(PressableButtonStyle())
-            .fixedSize(horizontal: true, vertical: false)
+        .buttonStyle(PrimaryButtonStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(text(.todayLogButtonDone))
+        .accessibilityHint(text(.todayLogButtonRemoveHint))
     }
 
     private func note(_ line: String) -> some View {

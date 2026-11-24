@@ -154,6 +154,38 @@ final class SharedWithMeViewModelTests: XCTestCase {
         await h.stop()
     }
 
+    /// Back online, a fetch sent as the network went, which never answers,
+    /// is cancelled and a fresh check starts at once: no wait for its
+    /// timeout or for the next poll (step 25c).
+    func testComingBackOnlineCancelsAStalledFetchAndChecksAtOnce() async throws {
+        let h = try ViewerHarness(self, online: true)
+        let connection = try await h.connect()
+        h.fetcher.answer(connection.grant, with: .stall)
+        h.run()
+        try await eventually("the stalled fetch") { h.fetcher.stalling == 1 }
+
+        h.path.send(false)
+        try await eventually("offline") { h.card?.isOffline == true }
+        XCTAssertEqual(h.fetcher.stalling, 1, "going offline leaves the fetch to the network")
+        XCTAssertEqual(h.fetcher.cancellations, 0)
+
+        let shared = snapshot(seq: 1)
+        h.fetcher.answer(connection.grant, with: .outcome(.snapshot(
+            blob: try sealed(shared, grant: connection.grant, key: connection.key), etag: nil)))
+        h.path.send(true)
+        try await eventually("the stalled fetch cancelled") { h.fetcher.cancellations == 1 }
+        try await eventually("the fresh result") { h.card?.card.freshness == .current }
+        XCTAssertEqual(h.fetcher.fetches.count, 2)
+        XCTAssertEqual(h.fetcher.stalling, 0)
+        XCTAssertEqual(h.card?.card.slots, shared.slots)
+        XCTAssertEqual(h.timer.requested, [.seconds(15)], "the poll timer never fired")
+
+        // The cancelled round leaves the next ones working: a poll fetches again.
+        h.timer.fire()
+        try await eventually("the next poll") { h.fetcher.fetches.count == 3 }
+        await h.stop()
+    }
+
     func testAFailedFetchWithAPathIsNotOffline() async throws {
         let h = try ViewerHarness(self, online: true)
         let connection = try await h.connect()

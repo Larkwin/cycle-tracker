@@ -55,6 +55,7 @@ struct DailyEntryScreen: View {
             toggleDischarge: { discharge in Task { await model.toggleDischarge(discharge) } },
             toggleSexDrive: { level in Task { await model.toggleSexDrive(level) } },
             toggleSexualActivity: { Task { await model.toggleSexualActivity() } },
+            toggleNoSexualActivity: { Task { await model.toggleNoSexualActivity() } },
             toggleActivityTag: { tag in Task { await model.toggleActivityTag(tag) } },
             addActivityTag: { tag in Task { await model.addActivityTag(tag) } },
             setMedicationTaken: { id, taken in Task { await model.setMedicationTaken(id, taken: taken) } },

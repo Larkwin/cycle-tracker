@@ -58,6 +58,13 @@ enum CirclePreviewFixture {
         return CircleInvite(inviteID: id, memberID: UUID(), label: "Sam", link: link!, code: "K7QM-2XRD")
     }()
 
+    /// The person behind `invite` once they redeemed it: the approval card on
+    /// the invite screen.
+    static var inviteRequest: CirclePerson {
+        CirclePerson(id: invite.memberID, label: invite.label, categories: [.cycleAndPrediction],
+                     status: .awaitingApproval(bind))
+    }
+
     /// A Viewer's copy with every category filled in.
     static var snapshot: ViewerSnapshot {
         ViewerSnapshot(owner: OwnerDisplay(name: "Alex", pronouns: "they/them", lexicon: Lexicon(periodWord: "visitor")),

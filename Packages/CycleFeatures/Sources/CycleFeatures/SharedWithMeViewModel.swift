@@ -211,15 +211,32 @@ public final class SharedWithMeViewModel {
         if next != cards { cards = next }
     }
 
+    /// Back online, a round still waiting on a fetch from before is given up
+    /// and a fresh one starts at once. A fetch sent while the network was
+    /// going could otherwise wait out its 30-second request timeout, and then
+    /// the next 15-second poll, before the cards are checked (step 25c).
     private func pathChanged(_ online: Bool) async {
         let wasOffline = isOnline == false
         isOnline = online
         if online {
-            if wasOffline { await engine.store.markNeedsCheck() }
+            if wasOffline {
+                cancelSync()
+                await engine.store.markNeedsCheck()
+            }
             requestSync()
         } else {
             await engine.store.markOffline()
         }
+    }
+
+    /// Cancels the round in flight, and with it its fetches; a cancelled
+    /// fetch applies nothing. The round no longer counts as running, so the
+    /// next request starts a new one at once.
+    private func cancelSync() {
+        syncTask?.cancel()
+        syncTask = nil
+        syncTaskID = nil
+        syncAgain = false
     }
 
     private func poll() async {
@@ -249,9 +266,9 @@ public final class SharedWithMeViewModel {
 
     private func syncRounds(_ id: UUID) async {
         repeat {
-            syncAgain = false
+            if syncTaskID == id { syncAgain = false }
             _ = await engine.syncAll()
-        } while syncAgain && !Task.isCancelled
+        } while syncTaskID == id && syncAgain && !Task.isCancelled
         if syncTaskID == id {
             syncTask = nil
             syncTaskID = nil

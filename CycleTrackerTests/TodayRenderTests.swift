@@ -10,17 +10,21 @@ import XCTest
 /// Renders Today in each state on this simulator's screen, inside a real
 /// window so safe areas and the floating tab bar are as on a phone
 /// (task 8.4; Req 11.1). It also checks that the cycle day, the next range
-/// and the log button sit above the tab bar without scrolling.
+/// and the log button sit above the tab bar without scrolling, and that
+/// "Fill in today" scrolls fully clear of it.
 ///
-/// To keep the pictures, run with `TEST_RUNNER_TODAY_RENDERS_DIR=/tmp/today-renders`
-/// set for `xcodebuild`; each state is written there as a PNG, from the
-/// window and from `ImageRenderer`. Without it nothing is written.
+/// To keep the pictures, create the folder `/tmp/cycletracker-renders` on the
+/// Mac before the run: each state is written there as a PNG, from the window
+/// and from `ImageRenderer`, with names starting `today-`. Without it nothing
+/// is written. (A folder, not an environment variable, so the run needs no
+/// setting on the command line.)
 @MainActor
 final class TodayRenderTests: XCTestCase {
     private var window: UIWindow?
 
     private var outputFolder: URL? {
-        ProcessInfo.processInfo.environment["TODAY_RENDERS_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        let folder = URL(fileURLWithPath: "/tmp/cycletracker-renders", isDirectory: true)
+        return FileManager.default.fileExists(atPath: folder.path) ? folder : nil
     }
 
     override func tearDown() async throws {
@@ -48,9 +52,13 @@ final class TodayRenderTests: XCTestCase {
     /// the chips and the log button end above the tab bar.
     func testTheHomeScreenNeedsNoScrollingAtTheDefaultTextSize() async throws {
         let states: [(String, TodayContent, [String])] = [
-            ("estimate", TodayPreviewFixture.estimate, ["Cycle day 11", "Log bleed today", "27–29 November"]),
+            ("estimate", TodayPreviewFixture.estimate,
+             ["Cycle day 11", "Log bleed today", "27–29 November", "Last bleed 1–5 Nov"]),
+            ("irregular", TodayPreviewFixture.irregular, ["Cycle day 11", "Log bleed today"]),
             ("early-irregular", TodayPreviewFixture.earlyIrregular, ["Cycle day 11", "Log bleed today"]),
-            ("just-logged", TodayPreviewFixture.justLogged, ["Cycle day 1", "Logged today", "Next bleed around"]),
+            // During a bleed the chip reads the same, with the bleed so far.
+            ("just-logged", TodayPreviewFixture.justLogged,
+             ["Cycle day 1", "Logged today", "Next bleed around", "Last bleed 11 Nov"]),
             ("later", TodayPreviewFixture.later, ["Cycle day 43", "Log bleed today"]),
             ("paused", TodayPreviewFixture.paused, ["Cycle day 11", "Log bleed today"]),
             ("pause-offer", TodayPreviewFixture.pauseOffer, ["Pause predictions?", "Log bleed today"]),
@@ -58,22 +66,8 @@ final class TodayRenderTests: XCTestCase {
         _ = Self.accessibilityAutomation
         for (name, content, labels) in states {
             try await show(TodayView(content: content).modifier(TodayPreviewChrome()))
-            let window = try XCTUnwrap(window)
-            let elements = accessibilityElements(in: window)
-            guard !elements.isEmpty else {
-                throw XCTSkip("SwiftUI exposed no accessibility elements in this run")
-            }
-            /// Labels without spaces, since dates use no-break and thin spaces.
-            func compact(_ string: String) -> String {
-                let ignored = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\u{2060}"))
-                return String(String.UnicodeScalarView(string.unicodeScalars.filter { !ignored.contains($0) }))
-            }
-            func labelText(of element: NSObject) -> String {
-                element.accessibilityLabel ?? ""
-            }
-            let tabBar = try XCTUnwrap(elements.first { labelText(of: $0) == "Today" && $0.accessibilityTraits.contains(.selected) },
-                                       "\(name): the selected Today tab")
-            let tabBarTop = tabBar.accessibilityFrame.minY
+            let elements = try readElements()
+            let tabBarTop = try selectedTabTop(in: elements, name)
             for label in labels {
                 let element = try XCTUnwrap(elements.first { compact(labelText(of: $0)).contains(compact(label)) },
                                             "\(name): no element labelled \(label) in \(elements.map(labelText(of:)))")
@@ -83,9 +77,65 @@ final class TodayRenderTests: XCTestCase {
         }
     }
 
-    /// Option buttons carry the selected trait, and the log button stays in
-    /// place but is dimmed once today is logged (design.md, "Accessibility").
-    func testFlowOptionsAreSelectableButtonsAndTheLoggedButtonIsDimmed() async throws {
+    /// "Fill in today", the last card, scrolls fully clear of the floating tab
+    /// bar in every state, and wherever it starts behind the bar the screen
+    /// can be scrolled (step 25c: Diya saw it partly behind the bar in the
+    /// irregular state). At the default text size on this simulator the
+    /// irregular state's card just fits above the bar, so each state also
+    /// runs one text size up, where it starts behind it, as on a shorter
+    /// screen.
+    func testTheLastCardScrollsClearOfTheTabBarInEveryState() async throws {
+        _ = Self.accessibilityAutomation
+        var startedBehindTheBar: [String] = []
+        for size in [DynamicTypeSize.large, .xLarge] {
+            for (state, content) in TodayPreviewFixture.all {
+                let name = "\(state) at \(size)"
+                try await show(TodayView(content: content).modifier(TodayPreviewChrome())
+                    .environment(\.dynamicTypeSize, size))
+                if try await assertTheLastCardScrollsClear(name) { startedBehindTheBar.append(name) }
+            }
+        }
+        XCTAssertTrue(startedBehindTheBar.contains("irregular at \(DynamicTypeSize.xLarge)"),
+                      "the case Diya saw is covered: \(startedBehindTheBar)")
+    }
+
+    /// Checks the shown Today: wherever "Fill in today" starts behind the bar
+    /// the screen can scroll, and scrolled to the end it is clear of the bar.
+    /// - Returns: whether it started behind the bar.
+    private func assertTheLastCardScrollsClear(_ name: String) async throws -> Bool {
+        let window = try XCTUnwrap(window)
+        let scroll = try XCTUnwrap(scrollView(in: window), "\(name): no scroll view")
+        var elements = try readElements()
+        // The bar's capsule is 6 pt taller than the selected tab's pill.
+        let barTop = try selectedTabTop(in: elements, name) - 6
+        let atRest = try fillInToday(in: elements, name).accessibilityFrame.maxY
+        let inset = scroll.adjustedContentInset
+        let scrollable = scroll.isScrollEnabled
+            && scroll.contentSize.height + inset.top + inset.bottom > scroll.bounds.height + 0.5
+        if atRest > barTop {
+            XCTAssertTrue(scrollable, "\(name): Fill in today ends at \(atRest), behind the bar at \(barTop), "
+                          + "and the screen can't scroll (content \(scroll.contentSize.height), insets \(inset), "
+                          + "height \(scroll.bounds.height))")
+        }
+
+        let bottom = max(-inset.top, scroll.contentSize.height + inset.bottom - scroll.bounds.height)
+        scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: bottom), animated: false)
+        for _ in 0..<3 {
+            try await Task.sleep(for: .milliseconds(60))
+            window.layoutIfNeeded()
+        }
+        elements = try readElements()
+        let scrolled = try fillInToday(in: elements, name).accessibilityFrame.maxY
+        XCTAssertLessThanOrEqual(scrolled, barTop,
+                                 "\(name): scrolled to the end, Fill in today ends at \(scrolled), "
+                                 + "behind the bar at \(barTop)")
+        return atRest > barTop
+    }
+
+    /// Option buttons carry the selected trait. Once today is logged, the log
+    /// button stays in place, looks like the log button, stays enabled, and
+    /// VoiceOver reads what a tap does (step 25c; design.md, "Accessibility").
+    func testFlowOptionsAreSelectableButtonsAndTheLoggedButtonCanBeTapped() async throws {
         _ = Self.accessibilityAutomation
         try await show(TodayView(content: TodayPreviewFixture.loggedWithFlow).modifier(TodayPreviewChrome()))
         let elements = accessibilityElements(in: try XCTUnwrap(window))
@@ -102,7 +152,11 @@ final class TodayRenderTests: XCTestCase {
             XCTAssertFalse(option.accessibilityTraits.contains(.selected), other)
         }
         let logged = try element("Logged today")
-        XCTAssertTrue(logged.accessibilityTraits.contains(.notEnabled))
+        XCTAssertTrue(logged.accessibilityTraits.contains(.button))
+        XCTAssertFalse(logged.accessibilityTraits.contains(.notEnabled), "it stays tappable all day")
+        XCTAssertEqual(logged.accessibilityHint, "Removes today’s bleed. You can undo it for a few seconds.")
+        XCTAssertFalse(elements.contains { $0.accessibilityLabel == "Tap again to remove" },
+                       "the smaller line is not read on its own")
         // Every control is at least 44 × 44 pt (Req 11.7).
         for control in elements where control.accessibilityTraits.contains(.button) {
             XCTAssertGreaterThanOrEqual(control.accessibilityFrame.height, 44, control.accessibilityLabel ?? "")
@@ -194,9 +248,47 @@ final class TodayRenderTests: XCTestCase {
 
     private func write(_ image: UIImage, name: String) throws {
         guard let folder = outputFolder else { return }
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let data = try XCTUnwrap(image.pngData())
-        try data.write(to: folder.appendingPathComponent("\(name).png"))
+        try data.write(to: folder.appendingPathComponent("today-\(name).png"))
+    }
+
+    private func readElements() throws -> [NSObject] {
+        let elements = accessibilityElements(in: try XCTUnwrap(window))
+        guard !elements.isEmpty else { throw XCTSkip("SwiftUI exposed no accessibility elements in this run") }
+        return elements
+    }
+
+    /// Labels without spaces, since dates use no-break and thin spaces.
+    private func compact(_ string: String) -> String {
+        let ignored = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\u{2060}"))
+        return String(String.UnicodeScalarView(string.unicodeScalars.filter { !ignored.contains($0) }))
+    }
+
+    private func labelText(of element: NSObject) -> String {
+        element.accessibilityLabel ?? ""
+    }
+
+    /// The top of the selected Today tab's pill, in screen coordinates.
+    private func selectedTabTop(in elements: [NSObject], _ name: String) throws -> CGFloat {
+        let tab = try XCTUnwrap(elements.first { labelText(of: $0) == "Today" && $0.accessibilityTraits.contains(.selected) },
+                                "\(name): the selected Today tab")
+        return tab.accessibilityFrame.minY
+    }
+
+    private func fillInToday(in elements: [NSObject], _ name: String) throws -> NSObject {
+        try XCTUnwrap(elements.first { compact(labelText(of: $0)).contains("Fillintoday") },
+                      "\(name): no Fill in today in \(elements.map(labelText(of:)))")
+    }
+
+    /// The tallest vertical scroll view under `root`: Today's.
+    private func scrollView(in root: UIView) -> UIScrollView? {
+        var found: [UIScrollView] = []
+        func walk(_ view: UIView) {
+            if let scroll = view as? UIScrollView { found.append(scroll) }
+            for subview in view.subviews { walk(subview) }
+        }
+        walk(root)
+        return found.max { $0.bounds.height < $1.bounds.height }
     }
 
     /// Every accessibility element under `root`, as UIKit sees them.

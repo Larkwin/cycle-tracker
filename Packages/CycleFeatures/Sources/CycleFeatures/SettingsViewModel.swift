@@ -388,29 +388,51 @@ public final class SettingsViewModel {
 
     // MARK: You (Req 1.7, 1.8, 1.11, 7.2)
 
-    /// The word picker changed. A new choice saves at once; typing in "Your own
-    /// word" saves `textSaveDelay` after the last keystroke. A reserved word is
-    /// refused and nothing is written.
-    public func editWord(_ selection: WordSelection) {
-        let current = content?.word
-        guard selection != current else { return }
-        let choiceChanged = selection.choice != current?.choice
+    /// A tap on one of the word picker's choices. It saves at once, and
+    /// changes only the choice: the typed word stays for when "Your own word"
+    /// is chosen again.
+    ///
+    /// The picker's two parts have one action each (step 25c, "'Your word'
+    /// flips back"). With one action for the whole selection, a write from
+    /// the own-word field as it closed, after a tap on "Bleed", carried the
+    /// "Your own word" choice the field was made with, and moved the
+    /// selection back.
+    public func chooseWord(_ choice: WordChoice) {
+        guard var selection = content?.word, selection.choice != choice else { return }
+        selection.choice = choice
         drafts.word = selection
-        edit(.word, immediately: choiceChanged)
+        edit(.word, immediately: true)
     }
 
-    /// The name field changed. Saves `textSaveDelay` after the last keystroke.
-    public func editName(_ text: String) {
-        guard text != content?.name else { return }
+    /// Typing in the "Your own word" field. It changes only the typed word,
+    /// never the choice, and saves `textSaveDelay` after the last keystroke
+    /// while "Your own word" is chosen. A reserved word is refused and nothing
+    /// is written.
+    public func editOwnWord(_ text: String) {
+        guard var selection = content?.word, selection.ownWord != text else { return }
+        selection.ownWord = text
+        drafts.word = selection
+        edit(.word, immediately: false)
+    }
+
+    /// The name field changed. Text past `OwnerDisplayText.maximumCharacters`
+    /// is not taken. Saves `textSaveDelay` after the last keystroke, with
+    /// spaces at either end trimmed.
+    public func editName(_ typed: String) {
+        let text = OwnerDisplayText.limited(typed)
+        let changed = text != content?.name
+        // Set even when unchanged, so a field that showed one character too
+        // many shows the limited text again.
         drafts.name = text
-        edit(.name, immediately: false)
+        if changed { edit(.name, immediately: false) }
     }
 
-    /// The pronouns field changed. Saves `textSaveDelay` after the last keystroke.
-    public func editPronouns(_ text: String) {
-        guard text != content?.pronouns else { return }
+    /// The pronouns field changed, with the same limit as the name.
+    public func editPronouns(_ typed: String) {
+        let text = OwnerDisplayText.limited(typed)
+        let changed = text != content?.pronouns
         drafts.pronouns = text
-        edit(.pronouns, immediately: false)
+        if changed { edit(.pronouns, immediately: false) }
     }
 
     /// Saves every unsaved text field now, then waits for every write to

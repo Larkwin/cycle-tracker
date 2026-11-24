@@ -20,15 +20,18 @@ import Observation
 //   2. The one-time pause offer, while it is presented (Req 7.7).
 //   3. Logged: today is a bleed day the user logged (Req 2.1, 2.3).
 //   4. The prediction: none yet, an estimate (with the early and irregular
-//      labels), or later than usual, unless the user hid it for that range.
+//      labels), or later than usual.
 // - The pause offer (Req 7.7, 7.8, Property 18): `run()` asks
 //   `PauseOfferPolicy` on every new value. When it says show, the view model
 //   stores `.consumed` first, inside one transaction that refuses if the
 //   offer was already consumed, and only then presents it. Accepting, "Not
 //   now", leaving the screen and closing the app all leave it consumed.
-// - Later than usual is hidden per range (design.md, prediction algorithm).
-//   The hidden range is stored in settings (`hiddenLaterRange`), so it stays
-//   hidden after a relaunch and the message comes back only for a new range.
+// - Later than usual and "More reasons" always show (Req 4.5). "Hide this
+//   message" is gone (step 25c). A range an earlier version stored as hidden
+//   (`hiddenLaterRange`) stays in the schema and is not read.
+// - Once today is logged, "Logged today" removes today's bleed day, as the
+//   daily entry's "Bleed on this day" switch does, with the same undo toast
+//   as a log (`removeToday()`, step 25c).
 
 /// What onboarding answered, shown while there is no prediction yet
 /// (Req 1.5, 1.10). Nil fields were skipped with "I'm not sure".
@@ -107,10 +110,9 @@ public enum TodayState: Hashable, Sendable {
     case estimate(TodayEstimate)
     /// Today is logged: the "Day 1" hero, the flow card and the undo toast.
     case logged(TodayLogged)
-    /// Later than usual, with "More reasons" (Req 4.5).
+    /// Later than usual, with "More reasons" (Req 4.5). It always shows: the
+    /// message can't be hidden (step 25c).
     case later(TodayLater)
-    /// Later than usual, hidden by the user for this range. Shows the cycle day only.
-    case laterHidden(cycleDay: Int)
     /// Predictions are paused (Req 4.7). Logging still works.
     case paused
     /// The one-time offer to pause predictions (Req 7.7).
@@ -139,8 +141,10 @@ public struct TodayContent: Hashable, Sendable {
     public var chips: TodayChips?
     /// Today's bleed as the screen shows it, optimistic edits included.
     public var todayBleed: Bleed?
-    /// The "{Bleed} logged for today" toast with Undo (Req 2.7).
-    public var showsUndo: Bool
+    /// The toast with Undo (Req 2.7): "{Bleed} logged for today" after a log,
+    /// "{Bleed} removed for today" after "Logged today" removed it. nil when
+    /// there is none.
+    public var undo: UndoKind?
     /// How many flow levels have been saved, so the screen can show "Saved"
     /// after each one.
     public var savedCount: Int
@@ -148,16 +152,19 @@ public struct TodayContent: Hashable, Sendable {
     public var saveFailed: Bool
 
     public init(today: LocalDay, lexicon: Lexicon, state: TodayState, chips: TodayChips?, todayBleed: Bleed?,
-                showsUndo: Bool = false, savedCount: Int = 0, saveFailed: Bool = false) {
+                undo: UndoKind? = nil, savedCount: Int = 0, saveFailed: Bool = false) {
         self.today = today
         self.lexicon = lexicon
         self.state = state
         self.chips = chips
         self.todayBleed = todayBleed
-        self.showsUndo = showsUndo
+        self.undo = undo
         self.savedCount = savedCount
         self.saveFailed = saveFailed
     }
+
+    /// The undo toast shows.
+    public var showsUndo: Bool { undo != nil }
 
     /// Today is a bleed day the user logged. The log button shows its
     /// confirmed state and the flow card is shown.
@@ -177,7 +184,7 @@ extension TodayContent {
     /// - Parameter offerPresented: the pause offer has been presented and not
     ///   answered. It shows only while it still applies: not paused and at
     ///   least 90 days without a bleed.
-    public init(state: LogState, offerPresented: Bool = false, showsUndo: Bool = false, savedCount: Int = 0,
+    public init(state: LogState, offerPresented: Bool = false, undo: UndoKind? = nil, savedCount: Int = 0,
                 saveFailed: Bool = false) {
         let log = state.log
         let cycle = state.cycle
@@ -208,10 +215,10 @@ extension TodayContent {
                     recentLengths: Array(lengths.reversed())
                 ))
             case .later(let range, let recentLengths):
-                let day = cycle.currentCycleDay ?? 1
-                todayState = log.settings.hiddenLaterRange == range
-                    ? .laterHidden(cycleDay: day)
-                    : .later(TodayLater(range: range, recentLengths: recentLengths, cycleDay: day))
+                // Always shown, also for a range an earlier version stored as
+                // hidden (`StoredSettings.hiddenLaterRange`, no longer read).
+                todayState = .later(TodayLater(range: range, recentLengths: recentLengths,
+                                               cycleDay: cycle.currentCycleDay ?? 1))
             }
         }
 
@@ -226,7 +233,7 @@ extension TodayContent {
         }
 
         self.init(today: today, lexicon: Lexicon(periodWord: log.settings.periodWord), state: todayState,
-                  chips: chips, todayBleed: todayBleed, showsUndo: showsUndo, savedCount: savedCount,
+                  chips: chips, todayBleed: todayBleed, undo: undo, savedCount: savedCount,
                   saveFailed: saveFailed)
     }
 
@@ -308,7 +315,7 @@ public final class TodayViewModel {
         return TodayContent(
             state: effectiveState(state),
             offerPresented: isOfferPresented,
-            showsUndo: undo != nil && undo?.id != undoingToken,
+            undo: undo != nil && undo?.id != undoingToken ? undo?.kind : nil,
             savedCount: savedCount,
             saveFailed: saveFailed
         )
@@ -443,15 +450,18 @@ public final class TodayViewModel {
         }
     }
 
-    /// Hides the later-than-usual message for its range (design.md,
-    /// prediction algorithm). It comes back for any other range.
-    public func hideLaterMessage() async {
-        guard case .later(let later)? = content?.state else { return }
+    /// "Logged today": removes today's bleed day, exactly as turning off
+    /// "Bleed on this day" in the daily entry does (the flow level goes with
+    /// it, the day's other values stay), and offers the same undo toast as a
+    /// log, in case of a mis-tap. Undo puts back exactly what was there, flow
+    /// level included. Does nothing unless today is logged.
+    public func removeToday() async {
+        guard let state = log.state,
+              effectiveState(state).log.days[state.today]?.bleed?.origin == .user else { return }
         saveFailed = false
-        let range = later.range
-        let edit = begin(.hideLater(range))
+        let edit = begin(.bleed(day: state.today, nil))
         do {
-            try await store.updateSettings { $0.hiddenLaterRange = range }
+            try await log.removeToday()
             settle(edit)
         } catch {
             fail(edit)
@@ -484,7 +494,6 @@ public final class TodayViewModel {
 
     private enum Edit: Hashable {
         case bleed(day: LocalDay, Bleed?)
-        case hideLater(ClosedRange<LocalDay>)
         case startPause(LocalDay)
 
         func apply(to log: inout RawLog) {
@@ -493,8 +502,6 @@ public final class TodayViewModel {
                 var entry = log.days[day] ?? DayEntry()
                 entry.bleed = bleed
                 log.days[day] = entry == DayEntry() ? nil : entry
-            case .hideLater(let range):
-                log.settings.hiddenLaterRange = range
             case .startPause(let day):
                 if !log.pauses.contains(where: \.isOpen) { log.pauses.append(PauseSpan(from: day)) }
             }

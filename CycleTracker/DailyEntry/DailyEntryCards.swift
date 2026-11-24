@@ -63,14 +63,16 @@ struct EntryBleedCard: View {
     }
 }
 
-/// Sexual activity (Req 3.5): "Yes", then optional tags of the user's own.
-/// Tags used on any day are offered, so a repeat takes one tap; tapping a
-/// tag also records the yes. Nothing asks about anyone else or about
-/// protection.
+/// Sexual activity (Req 3.5): "Yes" and "No", then optional tags of the
+/// user's own. "No" records that it didn't happen; tapping the chosen
+/// answer clears it. Tags used on any day are offered, so a repeat takes one
+/// tap; tapping a tag also records the yes. Nothing asks about anyone else
+/// or about protection.
 struct EntrySexualActivityCard: View {
     let content: DailyEntryContent
     let text: DailyEntryText
     let onYes: () -> Void
+    let onNo: () -> Void
     let onTag: (String) -> Void
     let onAddTag: (String) -> Void
 
@@ -84,7 +86,10 @@ struct EntrySexualActivityCard: View {
         EntryCard(title: text(.trackerSexualActivity), family: family, savedCount: content.savedCount(.sexualActivity),
                   failed: content.failedCard == .sexualActivity, text: text) {
             WrapLayout(spacing: 8, lineSpacing: 8) {
-                TrackerOptionButton(text(.sexualActivityYes), family: family, isSelected: activity != nil, action: onYes)
+                TrackerOptionButton(text(.sexualActivityYes), family: family, isSelected: activity?.happened == true,
+                                    action: onYes)
+                TrackerOptionButton(text(.sexualActivityNo), family: family, isSelected: activity?.happened == false,
+                                    action: onNo)
             }
             Text(text(.sexualActivityTags))
                 .themeFont(.label)

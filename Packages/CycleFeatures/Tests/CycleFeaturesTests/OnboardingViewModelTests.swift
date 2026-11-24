@@ -90,8 +90,8 @@ final class OnboardingViewModelTests: XCTestCase {
         XCTAssertTrue(model.setLastStart(today - 22))
         model.lengthenCycle()
         model.continueFromCycle()
-        model.name = "Sam"
-        model.pronouns = "they/them"
+        model.editName("Sam")
+        model.editPronouns("they/them")
         model.goBack()
         model.continueFromCycle()
         XCTAssertEqual(store.writes, [], "nothing is written before Finish")
@@ -134,8 +134,8 @@ final class OnboardingViewModelTests: XCTestCase {
         XCTAssertTrue(model.setLastStart(lastStart))
         model.setTypicalLength(30)
         model.continueFromCycle()
-        model.name = "  Morgan "
-        model.pronouns = "they/them"
+        model.editName("  Morgan ")
+        model.editPronouns("they/them")
         try await model.finish()
 
         let log = try await store.snapshot()
@@ -154,13 +154,35 @@ final class OnboardingViewModelTests: XCTestCase {
         model.start()
         model.continueFromWord()
         model.continueFromCycle()
-        model.name = "   "
-        model.pronouns = "xe / xem, or any"
+        model.editName("   ")
+        model.editPronouns("xe / xem, or any")
         try await model.finish()
 
         let log = try await store.snapshot()
         XCTAssertNil(log.settings.name)
         XCTAssertEqual(log.settings.pronouns, "xe / xem, or any")
+    }
+
+    /// At most 40 characters each in "About you"; the field stops taking
+    /// input there, and spaces at either end are trimmed (step 25c).
+    func testTheNameAndPronounsStopAtFortyCharacters() async throws {
+        let store = try makeEncryptedStore(self)
+        let model = makeModel(store)
+        let forty = String(repeating: "n", count: 40)
+        model.start()
+        model.continueFromWord()
+        model.continueFromCycle()
+        model.editName(forty + "more")
+        XCTAssertEqual(model.name, forty)
+        model.editPronouns(" they/them" + String(repeating: "x", count: 40))
+        XCTAssertEqual(model.pronouns.count, 40)
+        model.editPronouns("  they/them ")
+        XCTAssertEqual(model.pronouns, "  they/them ")
+        try await model.finish()
+
+        let log = try await store.snapshot()
+        XCTAssertEqual(log.settings.name, forty)
+        XCTAssertEqual(log.settings.pronouns, "they/them")
     }
 
     // MARK: Skipping one step keeps defaults for that step only
@@ -174,7 +196,7 @@ final class OnboardingViewModelTests: XCTestCase {
         XCTAssertEqual(model.step, .cycle)
         XCTAssertTrue(model.setLastStart(today - 10))
         model.continueFromCycle()
-        model.name = "Sam"
+        model.editName("Sam")
         try await model.finish()
 
         let log = try await store.snapshot()
@@ -195,7 +217,7 @@ final class OnboardingViewModelTests: XCTestCase {
         model.setTypicalLength(33)
         model.skip()
         XCTAssertEqual(model.step, .about)
-        model.pronouns = "she/they"
+        model.editPronouns("she/they")
         try await model.finish()
 
         let log = try await store.snapshot()
@@ -213,8 +235,8 @@ final class OnboardingViewModelTests: XCTestCase {
         model.continueFromWord()
         model.setTypicalLength(26)
         model.continueFromCycle()
-        model.name = "Sam"
-        model.pronouns = "they/them"
+        model.editName("Sam")
+        model.editPronouns("they/them")
         try await model.skipAndFinish()
 
         let log = try await store.snapshot()
@@ -329,6 +351,32 @@ final class OnboardingViewModelTests: XCTestCase {
 
         let log = try await store.snapshot()
         XCTAssertNil(log.settings.periodWord)
+    }
+
+    /// The same word picker as Settings: "Your own word", then "Bleed", one
+    /// tap each, sticks on the first tap, even when the own-word field writes
+    /// its text again as it closes (step 25c).
+    func testOwnWordThenBleedSticksOnTheFirstTap() async throws {
+        let store = try makeEncryptedStore(self)
+        let model = makeModel(store)
+        model.start()
+        model.chooseWord(.own)
+        XCTAssertEqual(model.word.choice, .own)
+        model.chooseWord(.bleed)
+        model.editOwnWord("")
+        XCTAssertEqual(model.word, WordSelection(choice: .bleed))
+
+        model.chooseWord(.own)
+        model.editOwnWord("moon")
+        model.chooseWord(.bleed)
+        model.editOwnWord("moon")
+        XCTAssertEqual(model.word, WordSelection(choice: .bleed, ownWord: "moon"))
+        model.continueFromWord()
+        model.continueFromCycle()
+        try await model.finish()
+
+        let log = try await store.snapshot()
+        XCTAssertEqual(log.settings.periodWord, "bleed")
     }
 
     func testOtherChoicesKeepTheTypedWord() {

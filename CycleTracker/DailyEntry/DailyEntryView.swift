@@ -18,6 +18,7 @@ struct DailyEntryActions {
     var toggleDischarge: (Discharge) -> Void = { _ in }
     var toggleSexDrive: (SexDriveLevel) -> Void = { _ in }
     var toggleSexualActivity: () -> Void = {}
+    var toggleNoSexualActivity: () -> Void = {}
     var toggleActivityTag: (String) -> Void = { _ in }
     var addActivityTag: (String) -> Void = { _ in }
     var setMedicationTaken: (UUID, Bool) -> Void = { _, _ in }
@@ -152,6 +153,7 @@ struct DailyEntryView: View {
                    selected: { entry.sexDrive == $0 }, onTap: actions.toggleSexDrive)
         case .sexualActivity:
             EntrySexualActivityCard(content: content, text: text, onYes: tap(actions.toggleSexualActivity),
+                                    onNo: tap(actions.toggleNoSexualActivity),
                                     onTag: tap(actions.toggleActivityTag), onAddTag: tap(actions.addActivityTag))
         case .medication:
             EntryMedicationCard(content: content, text: text, onTaken: tap(actions.setMedicationTaken),

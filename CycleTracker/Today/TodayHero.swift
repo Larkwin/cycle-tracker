@@ -90,14 +90,6 @@ struct TodayHero: View {
                     .padding(.top, 6)
             }
 
-        case .laterHidden(let cycleDay):
-            VStack(spacing: 4) {
-                lead(text(.todayLaterDayLabel))
-                bigNumber(text.number(cycleDay))
-                Text(text(.todayLaterHiddenSubline))
-                    .themeFont(.heroSubline)
-            }
-
         case .paused:
             VStack(spacing: 10) {
                 Image(symbol: .pause)

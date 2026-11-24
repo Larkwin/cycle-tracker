@@ -244,6 +244,32 @@ final class LogStoreWriteTests: XCTestCase {
         XCTAssertEqual(entry, DayEntry(sexDrive: .high))
     }
 
+    /// "No" for sexual activity (step 25c) is stored as
+    /// `{"happened":false,"tags":[]}`; a yes keeps the form it had before, so
+    /// no migration is needed. A No with tags is unreadable.
+    func testANoForSexualActivityIsStoredAndReadBack() async throws {
+        let test = try TestStore(self)
+        let store = test.store
+        try await store.setTracker(.sexualActivity, day: day0, value: .sexualActivity(.no))
+        try await store.setTracker(.sexualActivity, day: day0 + 1, value: .sexualActivity(SexualActivity(tags: ["a"])))
+        let days = try await store.snapshot().days
+        XCTAssertEqual(days[day0]?.sexualActivity, .no)
+        XCTAssertEqual(days[day0]?.sexualActivity?.happened, false)
+        XCTAssertEqual(days[day0 + 1]?.sexualActivity, SexualActivity(tags: ["a"]))
+
+        let stored = try await test.writer.read { db in
+            try String.fetchAll(db, sql: "SELECT value FROM tracker_value ORDER BY day")
+        }
+        XCTAssertEqual(stored, [#"{"happened":false,"tags":[]}"#, #"{"tags":["a"]}"#])
+
+        try await test.writer.write { db in
+            try db.execute(sql: #"UPDATE tracker_value SET value = '{"happened":false,"tags":["x"]}' WHERE value = '{"tags":["a"]}'"#)
+        }
+        await assertThrows(LogStoreError.unreadableValue("tracker_value.value (sexualActivity)")) {
+            _ = try await store.snapshot()
+        }
+    }
+
     func testSetTrackerRejectsFlowNotesAndMismatchedValues() async throws {
         let store = try TestStore(self).store
         await assertThrows(LogStoreError.trackerHasOwnWrite(.flow)) {

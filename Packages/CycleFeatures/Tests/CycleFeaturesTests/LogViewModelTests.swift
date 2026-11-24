@@ -225,6 +225,43 @@ final class LogViewModelTests: XCTestCase {
         XCTAssertEqual(h.recording.writes, ["setBleed", "setBleed", "restoreBleed"])
     }
 
+    /// Today's "Logged today" button (step 25c): removes today's bleed as
+    /// `removeBleed(on:)` does, the day's other values staying, and offers an
+    /// undo of its own that puts back the bleed with its flow level.
+    func testRemoveTodayClearsTheBleedAndItsUndoPutsItBackWithTheFlow() async throws {
+        let h = try makeHarness()
+        try await h.store.setTracker(.pain, day: today, value: .pain(.mild))
+        let logged = try await h.logToday()
+        try await h.model.setBleed(on: today, flow: .heavy)
+        let before = try await h.store.snapshot()
+
+        let removal = try await h.model.removeToday()
+        let token = try XCTUnwrap(removal)
+        XCTAssertEqual(token.kind, .removed)
+        XCTAssertEqual(token.day, today)
+        XCTAssertEqual(h.model.pendingUndo, token)
+        var days = try await h.days()
+        XCTAssertEqual(days[today], DayEntry(pain: .mild))
+        // The log's undo was replaced; it can no longer run.
+        let stale = try await h.model.undo(logged)
+        XCTAssertFalse(stale)
+        XCTAssertEqual(h.recording.writes, ["setBleed", "setBleed", "clearBleed"])
+
+        let undone = try await h.model.undo(token)
+        XCTAssertTrue(undone)
+        let after = try await h.store.snapshot()
+        XCTAssertEqual(after, before)
+        days = after.days
+        XCTAssertEqual(days[today], DayEntry(bleed: Bleed(flow: .heavy, origin: .user), pain: .mild))
+        XCTAssertNil(h.model.pendingUndo)
+
+        // Nothing logged by the user: nothing is written.
+        try await h.store.restoreBleed(today, to: nil)
+        let none = try await h.model.removeToday()
+        XCTAssertNil(none)
+        XCTAssertEqual(h.recording.writes, ["setBleed", "setBleed", "clearBleed", "restoreBleed"])
+    }
+
     /// Undo puts back an onboarding seed exactly, so the prediction goes back
     /// to "none yet" (Req 1.10, 2.7).
     func testUndoPutsBackAnOnboardingSeedExactly() async throws {

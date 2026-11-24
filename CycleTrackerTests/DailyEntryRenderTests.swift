@@ -119,6 +119,9 @@ final class DailyEntryRenderTests: XCTestCase {
         }
         let yes = try XCTUnwrap(elements.first { $0.accessibilityLabel == "Yes" })
         XCTAssertTrue(yes.accessibilityTraits.contains(.selected))
+        let no = try XCTUnwrap(elements.first { $0.accessibilityLabel == "No" }, "No beside Yes (step 25c)")
+        XCTAssertTrue(no.accessibilityTraits.contains(.button))
+        XCTAssertFalse(no.accessibilityTraits.contains(.selected))
         let solo = try XCTUnwrap(elements.first { $0.accessibilityLabel == "solo" })
         XCTAssertTrue(solo.accessibilityTraits.contains(.selected))
         let morning = try XCTUnwrap(elements.first { $0.accessibilityLabel == "morning" })
@@ -126,6 +129,24 @@ final class DailyEntryRenderTests: XCTestCase {
         XCTAssertTrue(labels.contains("You can switch any tracker on or off in Settings."), "\(labels)")
         // No partner or protection wording anywhere (Req 3.5).
         XCTAssertFalse(labels.contains { $0.lowercased().contains("partner") || $0.lowercased().contains("protect") })
+    }
+
+    /// "No" chosen (step 25c): No is selected, Yes and the offered tags are
+    /// not.
+    func testANoShowsAsTheChosenAnswer() async throws {
+        _ = Self.accessibilityAutomation
+        try await showFullLength(entry(DailyEntryPreviewFixture.allOnNo))
+        let elements = accessibilityElements(in: try XCTUnwrap(window))
+        guard !elements.isEmpty else { throw XCTSkip("SwiftUI exposed no accessibility elements in this run") }
+        func element(_ label: String) throws -> NSObject {
+            try XCTUnwrap(elements.first { $0.accessibilityLabel == label },
+                          "no \(label) in \(elements.map { $0.accessibilityLabel ?? "" })")
+        }
+        XCTAssertTrue(try element("No").accessibilityTraits.contains(.selected))
+        XCTAssertFalse(try element("Yes").accessibilityTraits.contains(.selected))
+        for tag in ["solo", "morning"] {
+            XCTAssertFalse(try element(tag).accessibilityTraits.contains(.selected), tag)
+        }
     }
 
     /// The connected screen on a real store shows the store's state and

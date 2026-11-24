@@ -19,7 +19,8 @@ struct OnboardingWordView: View {
                 OnboardingStepHeader(number: 1, total: OnboardingStep.questionCount, text: text,
                                      onBack: model.goBack)
                 OnboardingHeading(title: text(.wordHeading), message: text(.wordBody))
-                WordPicker(selection: $model.word, label: text(.wordHeading))
+                WordPicker(selection: model.word, label: text(.wordHeading),
+                           onChoose: { model.chooseWord($0) }, onType: { model.editOwnWord($0) })
             }
         } actions: {
             PrimaryButton(text(.commonContinue)) {

@@ -18,7 +18,8 @@ final class SettingsViewModelTests: XCTestCase {
         try await h.base.updateSettings { $0.periodWord = "period" }
         try await h.start()
 
-        h.model.editWord(WordSelection(choice: .own, ownWord: "  Cycle "))
+        h.model.chooseWord(.own)
+        h.model.editOwnWord("  Cycle ")
         XCTAssertEqual(h.model.content?.wordRefused, true)
         await h.model.flushText()
 
@@ -38,13 +39,14 @@ final class SettingsViewModelTests: XCTestCase {
         XCTAssertEqual(h.model.content?.word, WordSelection(choice: .bleed))
 
         // A fixed choice saves at once.
-        h.model.editWord(WordSelection(choice: .period))
+        h.model.chooseWord(.period)
         await h.model.flushText()
         let value2 = try await h.base.snapshot()
         XCTAssertEqual(value2.settings.periodWord, "period")
 
         // A typed word is stored trimmed, and every label follows it (Req 7.2).
-        h.model.editWord(WordSelection(choice: .own, ownWord: " visitor "))
+        h.model.chooseWord(.own)
+        h.model.editOwnWord(" visitor ")
         h.model.editName("  Morgan ")
         h.model.editPronouns("they/them")
         await h.model.flushText()
@@ -56,7 +58,7 @@ final class SettingsViewModelTests: XCTestCase {
         XCTAssertEqual(h.model.content?.savedCount(.you), 4)
 
         // "Your own word" with nothing typed keeps the stored word; an empty name is nil.
-        h.model.editWord(WordSelection(choice: .own, ownWord: ""))
+        h.model.editOwnWord("")
         h.model.editName("   ")
         await h.model.flushText()
         let cleared = try await h.base.snapshot().settings
@@ -81,6 +83,80 @@ final class SettingsViewModelTests: XCTestCase {
         try await waitUntil("the saved name") { h.model.content?.savedCount(.you) == 1 }
         let value4 = try await h.base.snapshot()
         XCTAssertEqual(value4.settings.name, "Alex")
+    }
+
+    /// "Your own word", then "Bleed", one tap each: Bleed sticks on the first
+    /// tap, even when the own-word field writes its text again as it closes
+    /// (step 25c).
+    func testOwnWordThenBleedSticksOnTheFirstTap() async throws {
+        let h = try SettingsHarness(self)
+        try await h.start()
+        XCTAssertEqual(h.model.content?.word.choice, .bleed)
+
+        h.model.chooseWord(.own)
+        XCTAssertEqual(h.model.content?.word.choice, .own)
+        h.model.chooseWord(.bleed)
+        XCTAssertEqual(h.model.content?.word.choice, .bleed)
+        // The field leaving the screen writes what it holds.
+        h.model.editOwnWord("")
+        XCTAssertEqual(h.model.content?.word.choice, .bleed)
+        await h.model.flushText()
+        XCTAssertEqual(h.model.content?.word.choice, .bleed)
+        let stored = try await h.base.snapshot().settings.periodWord
+        XCTAssertEqual(stored, "bleed")
+
+        // The same with a word typed: Bleed saves at once and the typed word
+        // stays for "Your own word".
+        h.model.chooseWord(.own)
+        h.model.editOwnWord("visitor")
+        h.model.chooseWord(.bleed)
+        h.model.editOwnWord("visitor")
+        await h.model.flushText()
+        XCTAssertEqual(h.model.content?.word, WordSelection(choice: .bleed, ownWord: "visitor"))
+        let afterTyping = try await h.base.snapshot().settings.periodWord
+        XCTAssertEqual(afterTyping, "bleed")
+
+        // And after a stored own word: Bleed replaces it on the first tap.
+        h.model.chooseWord(.own)
+        await h.model.flushText()
+        let own = try await h.base.snapshot().settings.periodWord
+        XCTAssertEqual(own, "visitor")
+        h.model.chooseWord(.bleed)
+        h.model.editOwnWord("visitor")
+        await h.model.flushText()
+        let back = try await h.base.snapshot().settings.periodWord
+        XCTAssertEqual(back, "bleed")
+        XCTAssertEqual(h.model.content?.word.choice, .bleed)
+    }
+
+    /// The name and pronouns take at most 40 characters each; spaces at
+    /// either end are trimmed when stored (step 25c).
+    func testTheNameAndPronounsStopAtFortyCharacters() async throws {
+        let h = try SettingsHarness(self)
+        try await h.start()
+        let forty = String(repeating: "a", count: OwnerDisplayText.maximumCharacters)
+        XCTAssertEqual(OwnerDisplayText.maximumCharacters, 40)
+
+        h.model.editName(forty + "b")
+        XCTAssertEqual(h.model.content?.name, forty)
+        h.model.editPronouns("they/them" + String(repeating: "x", count: 40))
+        XCTAssertEqual(h.model.content?.pronouns.count, 40)
+        XCTAssertEqual(h.model.content?.pronouns.hasPrefix("they/them"), true)
+
+        // A keystroke past the limit changes nothing and starts no new save.
+        await h.model.flushText()
+        let saves = h.model.content?.savedCount(.you)
+        h.model.editName(forty + "c")
+        XCTAssertEqual(h.model.content?.name, forty)
+        await h.model.flushText()
+        XCTAssertEqual(h.model.content?.savedCount(.you), saves)
+
+        h.model.editName("  Morgan  ")
+        h.model.editPronouns(" she/her ")
+        await h.model.flushText()
+        let settings = try await h.base.snapshot().settings
+        XCTAssertEqual(settings.name, "Morgan")
+        XCTAssertEqual(settings.pronouns, "she/her")
     }
 
     // MARK: Theme

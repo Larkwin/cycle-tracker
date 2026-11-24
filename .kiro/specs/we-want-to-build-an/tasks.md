@@ -371,7 +371,6 @@ Scope follows the design's first version:
   - "Stop all sharing" confirmation (Req 8.15)
   - The Viewer's first run: open the link, enter the code, choose a display name, see the check code, wait for approval, and the "Couldn't connect yet" screen that lets the recipient enter the code again after a rejected bind. Both waiting screens have a "Remove this invite" button (Req 8.4, 8.12, 8.17)
   - Sex drive and sexual activity tracker cards (Req 3.5, 3.8), and adding a medication item
-  - The log button on Today once today is logged: its label and what it does (Req 11.1)
   - Dark appearance for all six themes (Req 11.6)
   - The Kiroween costume theme, with and without blood imagery (Req 7.9)
   - Error states from the "Error Handling" table

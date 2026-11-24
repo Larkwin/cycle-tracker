@@ -229,6 +229,27 @@ final class ProjectionTests: XCTestCase {
         XCTAssertEqual(projected(trackers: TrackerSettings())[.sexualActivityAndSexDrive], .empty)
     }
 
+    /// A "No" (step 25c) is not shared: the Viewer's copy has no way to say
+    /// it didn't happen, so the day looks as if nothing were logged. The
+    /// day's sex drive still goes.
+    func testANoForSexualActivityIsNotShared() throws {
+        let days: [LocalDay: DayEntry] = [
+            996: DayEntry(sexualActivity: .no),
+            997: DayEntry(sexDrive: .low, sexualActivity: .no),
+            998: DayEntry(sexualActivity: SexualActivity(tags: ["solo"])),
+        ]
+        let shared = projected(days, grant: [.sexualActivityAndSexDrive])[.sexualActivityAndSexDrive]
+        XCTAssertEqual(shared, .sexualActivityAndSexDrive(days: [
+            SharedSexualActivityDay(day: 997, sexDrive: .low),
+            SharedSexualActivityDay(day: 998, sexualActivity: SharedSexualActivity(tags: ["solo"])),
+        ]))
+
+        let onlyNo = projected([996: DayEntry(sexualActivity: .no)], grant: [.sexualActivityAndSexDrive])
+        let nothing = projected([:], state: emptyState, grant: [.sexualActivityAndSexDrive])
+        XCTAssertEqual(onlyNo[.sexualActivityAndSexDrive], .empty)
+        XCTAssertEqual(try encoded(onlyNo[.sexualActivityAndSexDrive]), try encoded(nothing[.sexualActivityAndSexDrive]))
+    }
+
     // MARK: Withheld looks the same as empty (Req 8.10)
 
     func testAWithheldSlotEncodesExactlyLikeAnEmptySlot() throws {
@@ -372,6 +393,8 @@ final class ProjectionTests: XCTestCase {
             DayEntry(discharge: .noDischarge),
             DayEntry(sexDrive: .low),
             DayEntry(sexualActivity: SexualActivity()),
+            // A "No" is an entry too: the calendar marks the day.
+            DayEntry(sexualActivity: .no),
             DayEntry(medicationsTaken: [iron]),
             DayEntry(notes: [Note(id: uuid(40), text: "x")]),
         ]

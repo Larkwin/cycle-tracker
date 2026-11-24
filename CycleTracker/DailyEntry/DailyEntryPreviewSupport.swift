@@ -44,6 +44,12 @@ enum DailyEntryPreviewFixture {
         notes: [EntryNote(id: noteID, text: "Shared with the group chat", shareable: true, isSaved: true)],
         otherDays: [today - 6: DayEntry(sexualActivity: SexualActivity(tags: ["morning", "solo"]))])
 
+    /// Every tracker on, with "No" for sexual activity: it didn't happen.
+    static let allOnNo = content(
+        trackers: TrackerSettings(enabled: Set(BuiltinTracker.allCases)),
+        entry: DayEntry(sexDrive: .low, sexualActivity: .no),
+        otherDays: [today - 6: DayEntry(sexualActivity: SexualActivity(tags: ["morning", "solo"]))])
+
     /// A past day from the Calendar, with the user's own word.
     static let pastDay = content(
         day: LocalDayCalendar.day(year: 2026, month: 11, day: 2),
@@ -64,6 +70,7 @@ enum DailyEntryPreviewFixture {
         ("empty", empty),
         ("filled", filled),
         ("all-on", allOn),
+        ("all-on-no", allOnNo),
         ("past-day", pastDay),
         ("flow-off", flowOff),
         ("failed", failed),

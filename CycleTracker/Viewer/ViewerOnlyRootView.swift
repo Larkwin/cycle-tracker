@@ -17,8 +17,10 @@ import SwiftUI
 struct ViewerOnlyRootView: View {
     let models: ViewerOnlyModels
     let composition: AppComposition
-    /// `.viewerOnly` is saved: there is something to go back to.
-    let isModeSaved: Bool
+    /// Read for `isModeSaved` (`.viewerOnly` is saved: there is something to
+    /// go back to). It is observable, so an invite opened after the first
+    /// connection offers Close at once, not only after a relaunch.
+    let session: ViewerOnlySession
     let lock: AppLock
 
     @State private var settings: ViewerSettingsRequest?
@@ -40,7 +42,7 @@ struct ViewerOnlyRootView: View {
         if let route = composition.recipientInvite {
             RecipientInviteHost(model: models.makeRecipientInvite(route), actions: RecipientInviteActions(
                 remove: { Task { await composition.removeRecipientInvite() } },
-                close: isModeSaved ? { composition.dismissRecipientInvite() } : nil
+                close: session.isModeSaved ? { composition.dismissRecipientInvite() } : nil
             ))
             .id(route)
         } else {

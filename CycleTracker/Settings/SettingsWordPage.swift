@@ -22,8 +22,8 @@ struct SettingsWordPage: View {
                            savedTitle: text(.commonSaved), savedCount: content?.savedCount(.you) ?? 0,
                            scrolls: scrolls) {
             if let content {
-                WordPicker(selection: Binding(get: { content.word }, set: { actions.editWord($0) }),
-                           label: text(.settingsWordRow))
+                WordPicker(selection: content.word, label: text(.settingsWordRow),
+                           onChoose: actions.chooseWord, onType: actions.editOwnWord)
                 if content.failedSection == .you {
                     SettingsNote(text(.commonSaveFailed), symbol: .info)
                 }

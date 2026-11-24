@@ -13,17 +13,18 @@ enum TodayPreviewFixture {
 
     static func content(_ state: TodayState,
                         chips: TodayChips? = TodayChips(cycleDay: 11, lastBleed: (today - 10)...(today - 6)),
-                        todayBleed: Bleed? = nil, showsUndo: Bool = false, savedCount: Int = 0,
+                        todayBleed: Bleed? = nil, undo: UndoKind? = nil, savedCount: Int = 0,
                         lexicon: Lexicon = Lexicon()) -> TodayContent {
         TodayContent(today: today, lexicon: lexicon, state: state, chips: chips, todayBleed: todayBleed,
-                     showsUndo: showsUndo, savedCount: savedCount)
+                     undo: undo, savedCount: savedCount)
     }
 
     private static func estimate(_ range: ClosedRange<LocalDay>, early: Bool = false, irregular: Bool = false,
-                                 lengths: [Int]) -> TodayContent {
+                                 lengths: [Int], undo: UndoKind? = nil) -> TodayContent {
         content(.estimate(TodayEstimate(range: range,
                                         daysAway: (range.lowerBound - today)...(range.upperBound - today),
-                                        early: early, irregular: irregular, recentLengths: lengths)))
+                                        early: early, irregular: irregular, recentLengths: lengths)),
+                undo: undo)
     }
 
     static let noPrediction = content(.noPrediction(seed: nil), chips: nil)
@@ -37,14 +38,16 @@ enum TodayPreviewFixture {
     static let earlyIrregular = estimate((today + 10)...(today + 25), early: true, irregular: true, lengths: [22, 35])
     static let justLogged = content(.logged(TodayLogged(cycleDay: 1, nextRange: (today + 26)...(today + 28))),
                                     chips: TodayChips(cycleDay: 1, lastBleed: today...today),
-                                    todayBleed: Bleed(origin: .user), showsUndo: true)
+                                    todayBleed: Bleed(origin: .user), undo: .logged)
+    /// Just after "Tap again to remove": today is no longer a bleed day,
+    /// with the undo message for the removal.
+    static let justRemoved = estimate((today + 16)...(today + 18), lengths: [26, 28, 27], undo: .removed)
     static let loggedWithFlow = content(.logged(TodayLogged(cycleDay: 1, nextRange: (today + 26)...(today + 28))),
                                         chips: TodayChips(cycleDay: 1, lastBleed: today...today),
                                         todayBleed: Bleed(flow: .medium, origin: .user), savedCount: 1)
     private static let laterChips = TodayChips(cycleDay: 43, lastBleed: (today - 42)...(today - 38))
     static let later = content(.later(TodayLater(range: (today - 9)...(today - 5), recentLengths: 26...41, cycleDay: 43)),
                                chips: laterChips)
-    static let laterHidden = content(.laterHidden(cycleDay: 43), chips: laterChips)
     static let paused = content(.paused)
     static let pauseOffer = content(.pauseOffer(daysSinceBleed: 92),
                                     chips: TodayChips(cycleDay: 96, lastBleed: (today - 95)...(today - 92)))
@@ -63,9 +66,9 @@ enum TodayPreviewFixture {
         ("irregular", irregular),
         ("early-irregular", earlyIrregular),
         ("just-logged", justLogged),
+        ("just-removed", justRemoved),
         ("logged-with-flow", loggedWithFlow),
         ("later", later),
-        ("later-hidden", laterHidden),
         ("paused", paused),
         ("pause-offer", pauseOffer),
         ("own-word", estimateWithOwnWord),

@@ -144,6 +144,20 @@ public struct WordSelection: Hashable, Sendable {
     public var lexicon: Lexicon { Lexicon(periodWord: outcome.periodWord) }
 }
 
+/// The owner's name and pronouns (Req 1.7), as onboarding's "About you" and
+/// Settings' "You" take them: at most 40 characters each, like the Viewer's
+/// display name (`ViewerDisplayName`). The fields stop taking input there, and
+/// spaces at either end are trimmed when the text is stored. A Viewer sees
+/// both on the owner's card, as "Sam · they/them".
+public enum OwnerDisplayText {
+    public static let maximumCharacters = 40
+
+    /// The longest start of `typed` that fits.
+    public static func limited(_ typed: String) -> String {
+        String(typed.prefix(maximumCharacters))
+    }
+}
+
 // MARK: - Answers
 
 /// What finishing onboarding writes. nil fields are skipped or "I'm not sure".
@@ -214,9 +228,10 @@ public final class OnboardingViewModel {
     /// "I'm not sure" for the typical length.
     public var lengthNotSure = false
 
-    // About you (Req 1.2, 1.7)
-    public var name = ""
-    public var pronouns = ""
+    // About you (Req 1.2, 1.7). At most `OwnerDisplayText.maximumCharacters`
+    // each; change them with `editName(_:)` and `editPronouns(_:)`.
+    public private(set) var name = ""
+    public private(set) var pronouns = ""
 
     /// Steps left with Skip. Continue on a step takes it out again.
     public private(set) var skipped: Set<OnboardingStep> = []
@@ -251,6 +266,19 @@ public final class OnboardingViewModel {
     public func goBack() {
         guard let previous = OnboardingStep(rawValue: step.rawValue - 1) else { return }
         step = previous
+    }
+
+    /// A tap on one of the word picker's choices. It changes only the choice,
+    /// so the typed word stays for when "Your own word" is chosen again.
+    public func chooseWord(_ choice: WordChoice) {
+        if word.choice != choice { word.choice = choice }
+    }
+
+    /// Typing in the "Your own word" field. It changes only the typed word,
+    /// never the choice, so a late write from a field that is closing can't
+    /// move the selection back to "Your own word" (step 25c).
+    public func editOwnWord(_ text: String) {
+        if word.ownWord != text { word.ownWord = text }
     }
 
     /// "Continue" on the word screen. Refuses a reserved word in any letter
@@ -331,6 +359,21 @@ public final class OnboardingViewModel {
     private static func freeText(_ text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
+    }
+
+    // MARK: About you
+
+    /// The name field changed. Text past `OwnerDisplayText.maximumCharacters`
+    /// is not taken; spaces at either end are trimmed when it is stored.
+    public func editName(_ typed: String) {
+        // Set even when the limited text is unchanged, so a field that showed
+        // one character too many shows the limited text again.
+        name = OwnerDisplayText.limited(typed)
+    }
+
+    /// The pronouns field changed, with the same limit as the name.
+    public func editPronouns(_ typed: String) {
+        pronouns = OwnerDisplayText.limited(typed)
     }
 
     // MARK: Finishing

@@ -53,7 +53,8 @@ public enum DailyEntryCard: String, CaseIterable, Hashable, Sendable {
     case discharge
     /// Off by default (Req 3.8).
     case sexDrive
-    /// Off by default (Req 3.8). A yes, plus optional tags (Req 3.5).
+    /// Off by default (Req 3.8). Yes or no, plus optional tags with a yes
+    /// (Req 3.5).
     case sexualActivity
     /// Medication and hormones (Req 3.6).
     case medication
@@ -342,16 +343,26 @@ public final class DailyEntryViewModel {
         await saveTracker(.mood, moods.isEmpty ? nil : .mood(moods))
     }
 
-    // MARK: Sexual activity: a yes and optional tags (Req 3.5)
+    // MARK: Sexual activity: yes or no, and optional tags (Req 3.5)
 
-    /// "Yes": records that activity happened, or clears it, tags included.
+    /// "Yes": records that activity happened, or clears it when it is the
+    /// chosen answer, tags included. After "No" it records the yes.
     public func toggleSexualActivity() async {
         guard let current = editableEntry(for: .sexualActivity) else { return }
-        await saveTracker(.sexualActivity, current.sexualActivity == nil ? .sexualActivity(SexualActivity()) : nil)
+        let isYes = current.sexualActivity?.happened == true
+        await saveTracker(.sexualActivity, isYes ? nil : .sexualActivity(SexualActivity()))
     }
 
-    /// Adds or removes a tag on the day. Adding one also records the yes;
-    /// removing the last one keeps the yes.
+    /// "No": records that activity didn't happen (step 25c), or clears it when
+    /// it is the chosen answer. After a yes it records the no, and the day's
+    /// tags go.
+    public func toggleNoSexualActivity() async {
+        guard let current = editableEntry(for: .sexualActivity) else { return }
+        await saveTracker(.sexualActivity, current.sexualActivity == .no ? nil : .sexualActivity(.no))
+    }
+
+    /// Adds or removes a tag on the day. Adding one also records the yes, also
+    /// after "No"; removing the last one keeps the yes.
     public func toggleActivityTag(_ tag: String) async {
         guard let current = editableEntry(for: .sexualActivity) else { return }
         var activity = current.sexualActivity ?? SexualActivity()

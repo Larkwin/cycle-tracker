@@ -195,7 +195,7 @@ canRead(viewer, grant) =
 
 The Viewer app must also delete its local copy. The one-minute target "while online" is met by three triggers:
 
-1. Foreground: poll every 15 seconds while "Shared with me" is open, in either mode. When the device has a network path, the app never renders cached data before a sync completes. It shows a neutral waiting state, "Checking for changes…", on each card and retries (Req 12.4). Cached data is shown without a sync only when there is no network path (Req 12.3).
+1. Foreground: poll every 15 seconds while "Shared with me" is open, in either mode. When the device has a network path, the app never renders cached data before a sync completes. It shows a neutral waiting state, "Checking for changes…", on each card and retries (Req 12.4). Cached data is shown without a sync only when there is no network path (Req 12.3). When the network path comes back, a fetch still in flight from before is cancelled and a fresh check starts at once, instead of waiting out the 30-second request timeout and then the next poll.
 2. Background: a background refresh task. iOS decides when it runs, so it is best effort. The first version has no push.
 3. Offline: nothing can be learned, so the last snapshot stays visible with its last-synced time (Req 12.3). The next successful sync wipes it if access was revoked.
 
@@ -285,7 +285,7 @@ Prediction algorithm, with `S` the latest bleed start and `L` the valid lengths 
 7. Clamp the low end to at least `S + 1`.
 8. If today is after the high end and no bleed start exists after `S`, return `.later(range, min(L)...max(L))`. With `n == 0` there are no lengths, and the message omits that clause.
 
-The `.later` message is neutral in wording and style (no warning colour or icon, dismissible per range). Pregnancy appears only on the "More reasons" screen, which lists several reasons (Req 4.5, 7.5). Because Req 7.6 forbids warning states for users with absent cycles, `.later` is shown as information, and the 90-day pause offer is the follow-up for long gaps.
+The `.later` message is neutral in wording and style (no warning colour or icon). It always shows while the state holds, with "More reasons", and can't be hidden. Pregnancy appears only on the "More reasons" screen, which lists several reasons (Req 4.5, 7.5). Because Req 7.6 forbids warning states for users with absent cycles, `.later` is shown as information, and the 90-day pause offer is the follow-up for long gaps.
 
 Pause handling: `PauseSpan { from, to? }`. Resuming sets `to = today`. A cycle that intersects any span is excluded from `L` (Req 4.8). While a span is open, logging still works but prediction and the "expected soon" reminder are off. The daily log and medication reminders keep working (Req 10.6).
 
@@ -339,7 +339,7 @@ Category mapping (assumption 4 and the tracker-to-category choices):
 | Bleed days | bleed days and flow levels |
 | Mood and energy | mood, energy, sleep |
 | Pain and symptoms | pain, discharge |
-| Sexual activity and sex drive | both trackers |
+| Sexual activity and sex drive | both trackers; for sexual activity only days it happened, with their tags (a No is left out, as if nothing were logged) |
 | Medication and hormones | items taken |
 | Notes | only notes with `shareable == true` (Req 8.7) |
 
@@ -568,7 +568,7 @@ Each item names the artboard on the canvas, what the screen shows, how it behave
 ##### About you (artboard "4 · About you") — Req 1.2, 1.7
 
 - "Step 3 of 3". Heading "Anything else?" Body "Both are optional, and you can change them any time in Settings."
-- Free-text fields "Your name" (placeholder "What should we call you?") and "Pronouns" (placeholder "Type them however you like").
+- Free-text fields "Your name" (placeholder "What should we call you?") and "Pronouns" (placeholder "Type them however you like"). Each takes at most 40 characters, like the Viewer's display name, and stops taking input there; spaces at either end are trimmed when it is stored. Settings' "You" uses the same limit.
 - Panel with a lock icon: "No account, no email. Nothing leaves this phone unless you add someone to your Circle."
 - "Finish" and "Skip" both go to Today in its no-prediction state.
 
@@ -578,7 +578,7 @@ Layout, top to bottom:
 
 1. Date line (muted) and the title "Today". Settings button (label "Settings") on the right.
 2. Hero blob. Default content: "Your next {word} is", "16–18", "days away", and a pill "27 to 29 November".
-3. Chips: "Cycle day 11" and "{Word} 1–5 Nov" with a bleed-colour dot.
+3. Chips: "Cycle day 11" and "Last {word} 1–5 Nov" with a bleed-colour dot, in the user's word. During a bleed it reads the same, with the bleed so far ("Last {word} 11 Nov" on its first day).
 4. Primary button "Log {word} today".
 5. Row link "Fill in today / Mood, pain, sleep and more" to the daily entry.
 6. Floating tab bar.
@@ -591,13 +591,15 @@ States (all on the "Today states" board):
 | Early estimate (Req 4.3) | Default content with an "Early estimate" pill above it. | "Based on your first full cycle. The range narrows after three." Chips. Log button. |
 | Irregular (Req 4.4) | Default content with an "Irregular cycles" pill and a wider range. | "Your recent cycles ran 21 to 36 days, so the range is wide." |
 | Early and irregular | Both pills. | "Based on two cycles, 22 and 35 days long. It narrows as you log more." |
-| Just logged (Req 2.1, 2.3, 2.7) | "{Word} logged today", "Day 1", pill "Next {word} around 7–9 Dec". | Flow card "How heavy? Optional" with Spotting, Light, Medium, Heavy; one tap saves and shows "Saved"; tap again clears. The log button stays visible, because the user may want to log more (Req 11.1). The mockup hides it, and the button's label and action once today is logged are not designed yet. A toast above the tab bar: "{Word} logged for today" with an "Undo" button, shown for at least five seconds (`LogViewModel` keeps the undo for six). |
+| Just logged (Req 2.1, 2.3, 2.7) | "{Word} logged today", "Day 1", pill "Next {word} around 7–9 Dec". | Flow card "How heavy? Optional" with Spotting, Light, Medium, Heavy; one tap saves and shows "Saved"; tap again clears. The log button stays in its place (Req 11.1); the mockup hides it. A toast above the tab bar: "{Word} logged for today" with an "Undo" button, shown for at least five seconds (`LogViewModel` keeps the undo for six). |
 | Later than usual (Req 4.5, 7.6) | "Day", "43", "Later than usual", "Your recent cycles ran 26 to 41 days; today is day 43." No warning colour or icon. | An outline button "More reasons". |
 | More reasons (Req 4.5, 7.5) | — | Bottom sheet: "Some reasons a cycle runs long", "Cycles change for lots of reasons. A few common ones:", then a list: stress or a big change in your life; travel, shift work or a new routine; being unwell; changes in sleep, eating or exercise; pregnancy; starting, stopping or changing hormones or medication; cycles naturally shifting over the years. Closing line: "Sometimes there's no clear reason. If something feels off, a health professional can help." Button "Close". No pregnancy test prompt. |
 | Predictions paused (Req 4.7, 10.6) | Pause icon, "Predictions are paused", "You can still log anything. Turn predictions back on in Settings whenever you like." | "The "expected soon" reminder is off while paused. Other reminders carry on." Chips and log button stay. |
 | One-time offer to pause (Req 7.7, 7.8) | "Day", "92", "since your last logged {word}". | Card "Pause predictions?" with "It's been a while since a {word} was logged. Pausing hides predicted dates and the "expected soon" reminder.", buttons "Pause predictions" and "Not now", and "We'll only ask this once. You can pause or resume any time in Settings." "Not now", dismissing or ignoring all count as declined. |
 
-The later-than-usual state is dismissible per range (see the prediction algorithm). The mockup does not show the dismiss control yet.
+The later-than-usual message and "More reasons" always show while the state holds; there is no control to hide them. `StoredSettings.hiddenLaterRange`, which an earlier build wrote when the message was hidden, stays in the schema and is no longer read, so no migration is needed.
+
+The log button once today is logged (Req 2.1, 2.7, 11.1): it keeps the log button's place and look, not dimmed, and reads "✓ Logged today" with a smaller line under it, "Tap again to remove". It stays tappable all day. A tap removes today's bleed day, exactly as turning off "{Word} on this day" in the daily entry does: the flow level goes with it and the day's other values stay. The same kind of toast then says "{Word} removed for today" with "Undo", for the same six seconds, in case of a mis-tap; Undo puts back exactly what was there, flow level included. VoiceOver reads "Logged today", a button, with the hint "Removes today's {word}. You can undo it for a few seconds."; the smaller line is not read on its own.
 
 ##### Daily entry (artboard "Daily entry (full scroll)") — Req 3.1, 3.2, 3.5 to 3.8, 8.7, 11.2
 
@@ -617,6 +619,7 @@ The later-than-usual state is dismissible per range (see the prediction algorith
 - Medication and hormones: a list of the user's named items (the sample shows "Testosterone gel" and "Iron tablet"), each with a "Mark taken" / "Taken" toggle, and "Add an item".
 - Note: a text field and a switch "Share this note", described as "Only people who can see notes will see it" (Req 8.7).
 - Footer: "Sex drive and sexual activity are switched off. You can turn them on, or switch any tracker off, in Settings." and a "Manage trackers" link. The sex drive and sexual activity cards are not mocked yet.
+- Sexual activity, as built: "Yes" and "No", then optional tags of the user's own. "No" records that it didn't happen; tapping the chosen answer clears it, as on the other cards. Tags belong to a yes: tapping or adding one records the yes, and choosing "No" removes the day's tags. A No counts as an entry on the Calendar, is exported ("no" in CSV, `"happened": false` in JSON) and is not shared (see "Sharing categories").
 - The same screen opens for any past day from the Calendar, titled with that date.
 
 ##### Calendar (artboard "Calendar") — Req 2.4, 2.5, 5.1 to 5.4
@@ -672,6 +675,7 @@ The later-than-usual state is dismissible per range (see the prediction algorith
 - Step 2, "Tell them this code another way": "Say it out loud, or send it in a different app from the link." The code is shown large, in two groups of four (the mockup shows "K7QM 2XRD", matching the 8-character code in the invite flow). VoiceOver reads it one character at a time.
 - Panel: "Then you approve them. When {label} joins, you'll see the name they chose and a short check code. Nothing is shared until you approve."
 - "Done" returns to Circle, where the person shows as invited.
+- While the screen is open and the app is active, the invite is polled every 5 seconds, as on the Circle tab. Once it is redeemed, the Circle's approval card shows at the top, above step 1, with Approve and Decline (or "Couldn't confirm this person" with Reject), so an owner who stays on this screen sees that the person accepted.
 
 ##### Shared with me (artboard "Shared with me (viewer)") — Req 8.10 to 8.13, 8.16, 12.3, 12.4
 
@@ -717,7 +721,6 @@ Each of these still needs a design before or during the build:
 - "Stop all sharing" confirmation (Req 8.15).
 - The Viewer's first run: open the link, enter the code, choose a display name, see the check code, wait for approval, and the "Couldn't connect yet" screen that lets the recipient enter the code again after a rejected bind. Both waiting screens have a "Remove this invite" button (Req 8.4, 8.12, 8.17).
 - Sex drive and sexual activity tracker cards (Req 3.5, 3.8), and adding a medication item.
-- The log button on Today once today is logged: its label and what it does (Req 11.1).
 - Dark appearance for all six themes (Req 11.6).
 - The Kiroween costume theme, with and without blood imagery (Req 7.9).
 - Error states from the "Error Handling" table.
@@ -862,7 +865,7 @@ Once a build with sharing reaches testers, the service must keep accepting the r
 |---|---|
 | `day_entry` | `day` (PK), `bleed_flow` (null, spotting, light, medium, heavy; null means not a bleed day), `has_bleed` bool, `origin` (user, onboarding), `updated_at` |
 | `tracker_def` | `id`, `builtin_kind`, `name`, `icon`, `enabled` |
-| `tracker_value` | `(tracker_id, day)` PK, `value` (for sexual activity: a yes flag plus optional user-defined tags, Req 3.5) |
+| `tracker_value` | `(tracker_id, day)` PK, `value` (for sexual activity: the row is a yes, `{"tags":[...]}` with optional user-defined tags, or a No, `{"happened":false,"tags":[]}`, which records that it didn't happen; Req 3.5) |
 | `medication_item` / `medication_taken` | item name; `(item_id, day)` |
 | `note` | `id`, `day`, `text`, `shareable` bool (default false) |
 | `pause_span` | `from_day`, `to_day` (null while open) |

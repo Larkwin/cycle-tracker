@@ -18,7 +18,10 @@ enum SettingsPage: Hashable {
 struct SettingsActions {
     var close: () -> Void = {}
     var open: (SettingsPage) -> Void = { _ in }
-    var editWord: (WordSelection) -> Void = { _ in }
+    /// A tap on a choice in the word picker.
+    var chooseWord: (WordChoice) -> Void = { _ in }
+    /// Typing in the word picker's "Your own word" field.
+    var editOwnWord: (String) -> Void = { _ in }
     var editName: (String) -> Void = { _ in }
     var editPronouns: (String) -> Void = { _ in }
     /// Saves typed text now: a field was submitted or a page closed.

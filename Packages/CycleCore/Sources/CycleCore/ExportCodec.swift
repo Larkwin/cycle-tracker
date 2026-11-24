@@ -288,8 +288,9 @@ public enum ExportCodec {
     ///   "yes" on a bleed day; `flow` is the flow level and `bleedOrigin` "user" or
     ///   "onboarding" (both empty when there is no bleed). Single-choice trackers hold
     ///   the option's raw value. `mood` is a list of raw values in declaration order.
-    ///   `sexualActivity` is "yes" when activity was logged, and `sexualActivityTags`
-    ///   its tags, sorted. `medication` and `medicationIds` are parallel lists of the
+    ///   `sexualActivity` is "yes" when activity was logged and "no" for a "No" (it
+    ///   didn't happen), and `sexualActivityTags` the tags of a yes, sorted.
+    ///   `medication` and `medicationIds` are parallel lists of the
     ///   names and ids of the items taken, sorted by name then id. `notes`,
     ///   `noteShareable` ("yes" or "no") and `noteIds` are parallel lists, in the day's
     ///   note order.
@@ -611,7 +612,12 @@ private struct JSONCircleMember: Codable {
     var categories: [ShareCategory]
 }
 
+/// `{ "tags": [...] }` when it happened, and `{ "happened": false, "tags": [] }`
+/// for "No". A file written before "No" existed has no `happened` and reads as
+/// a yes.
 private struct JSONSexualActivity: Codable {
+    /// Present only for "No", as false.
+    var happened: Bool?
     var tags: [String]
 }
 
@@ -641,7 +647,8 @@ private struct JSONTrackerValue: Codable {
         case .discharge(let discharge): try container.encode(discharge, forKey: .value)
         case .sexDrive(let level): try container.encode(level, forKey: .value)
         case .sexualActivity(let activity):
-            try container.encode(JSONSexualActivity(tags: activity.tags.sorted()), forKey: .value)
+            try container.encode(JSONSexualActivity(happened: activity.happened ? nil : false,
+                                                    tags: activity.tags.sorted()), forKey: .value)
         case .medication(let items): try container.encode(ExportCodec.ordered(items), forKey: .value)
         }
     }
@@ -661,7 +668,15 @@ private struct JSONTrackerValue: Codable {
         case .sexDrive: value = .sexDrive(try container.decode(SexDriveLevel.self, forKey: .value))
         case .sexualActivity:
             let activity = try container.decode(JSONSexualActivity.self, forKey: .value)
-            value = .sexualActivity(SexualActivity(tags: Set(activity.tags)))
+            if activity.happened == false {
+                guard activity.tags.isEmpty else {
+                    throw DecodingError.dataCorruptedError(forKey: .value, in: container,
+                                                           debugDescription: "A \"No\" for sexual activity has no tags")
+                }
+                value = .sexualActivity(.no)
+            } else {
+                value = .sexualActivity(SexualActivity(tags: Set(activity.tags)))
+            }
         case .medication: value = .medication(Set(try container.decode([MedicationItem].self, forKey: .value)))
         }
     }
@@ -728,7 +743,7 @@ extension ExportCodec {
         row[.discharge] = entry.discharge?.rawValue
         row[.sexDrive] = entry.sexDrive?.rawValue
         if let activity = entry.sexualActivity {
-            row[.sexualActivity] = yesNo(true)
+            row[.sexualActivity] = yesNo(activity.happened)
             row[.sexualActivityTags] = csvList(activity.tags.sorted())
         }
         let items = ordered(entry.medicationsTaken)
@@ -1106,10 +1121,16 @@ private struct CSVBundleBuilder {
         entry.sleep = try row.option(.sleep)
         entry.discharge = try row.option(.discharge)
         entry.sexDrive = try row.option(.sexDrive)
-        if try row.isMarked(.sexualActivity) {
-            entry.sexualActivity = SexualActivity(tags: Set(try row.list(.sexualActivityTags)))
-        } else {
+        switch row[.sexualActivity] {
+        case "":
             try row.requireEmpty([.sexualActivityTags])
+        case ExportCodec.yesNo(false):
+            // "No": it didn't happen, so there are no tags.
+            try row.requireEmpty([.sexualActivityTags])
+            entry.sexualActivity = .no
+        default:
+            _ = try row.flag(.sexualActivity)
+            entry.sexualActivity = SexualActivity(tags: Set(try row.list(.sexualActivityTags)))
         }
 
         let names = try row.list(.medication)

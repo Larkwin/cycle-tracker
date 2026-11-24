@@ -56,6 +56,30 @@ final class CircleRenderTests: XCTestCase {
         try await snapshot(nothing.padding().modifier(CirclePreviewChrome()), name: "viewer-card-empty")
     }
 
+    /// Once the invite is redeemed, the invite screen shows the Circle's
+    /// approval card above the steps, with Approve and Decline and the check
+    /// code (step 25c). Before that there is no card.
+    func testARedeemedInviteShowsTheApprovalCardAtTheTop() async throws {
+        _ = Self.accessibilityAutomation
+        let invite = CirclePreviewFixture.invite
+        let redeemed = CircleInviteView(invite: invite, lexicon: Lexicon(), request: CirclePreviewFixture.inviteRequest,
+                                        onDone: {})
+        try await snapshot(redeemed.modifier(CirclePreviewChrome()), name: "invite-redeemed")
+        try writeWithImageRenderer(redeemed, name: "invite-redeemed")
+        var labels = try readLabels()
+        let card = try XCTUnwrap(labels.firstIndex(of: "Sam accepted your invite"), "\(labels)")
+        let firstStep = try XCTUnwrap(labels.firstIndex(of: "Send the link"), "\(labels)")
+        XCTAssertLessThan(card, firstStep, "the card is above the steps")
+        XCTAssertTrue(labels.contains { $0.contains("Approve") }, "\(labels)")
+        XCTAssertTrue(labels.contains { $0.contains("Decline") }, "\(labels)")
+        try assertSpelledOut("4815")
+
+        try await show(CircleInviteView(invite: invite, lexicon: Lexicon(), onDone: {}).modifier(CirclePreviewChrome()))
+        labels = try readLabels()
+        XCTAssertFalse(labels.contains("Sam accepted your invite"), "\(labels)")
+        XCTAssertFalse(labels.contains { $0.contains("Approve") }, "\(labels)")
+    }
+
     /// The screens that take the view model, on a real store with no Sharing
     /// Service: Add a person, the preview before the invite, person detail
     /// and its remove confirmation.

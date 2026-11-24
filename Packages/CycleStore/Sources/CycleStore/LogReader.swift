@@ -187,11 +187,15 @@ enum LogReader {
 /// `tracker_value.value` for each tracker:
 /// - pain, energy, sleep, discharge, sex drive: the option's raw value, such as `mild`.
 /// - mood: a JSON array of raw values in `Mood.allCases` order, never empty.
-/// - sexual activity: `{"tags":[...]}` with the tags sorted. The row is the yes flag.
+/// - sexual activity: `{"tags":[...]}` with the tags sorted when it happened,
+///   and `{"happened":false,"tags":[]}` for "No". A yes has no `happened` key,
+///   as before "No" existed, so no migration is needed.
 /// Medication taken is rows in `medication_taken`, and flow and notes have
 /// their own tables, so none of them is stored here.
 enum TrackerValueCoding {
     private struct StoredSexualActivity: Codable {
+        /// Present only for "No", as false.
+        var happened: Bool?
         var tags: [String]
     }
 
@@ -208,7 +212,7 @@ enum TrackerValueCoding {
             guard !moods.isEmpty else { return nil }
             return try json(Mood.allCases.filter(moods.contains).map(\.rawValue))
         case .sexualActivity(let activity):
-            return try json(StoredSexualActivity(tags: activity.tags.sorted()))
+            return try json(StoredSexualActivity(happened: activity.happened ? nil : false, tags: activity.tags.sorted()))
         case .medication(let items):
             // Not stored in tracker_value; `setTracker` writes medication_taken rows.
             guard !items.isEmpty else { return nil }
@@ -234,7 +238,13 @@ enum TrackerValueCoding {
                 return mood
             })
         case .sexualActivity:
-            entry.sexualActivity = SexualActivity(tags: Set(try decodeJSON(StoredSexualActivity.self, text, tracker).tags))
+            let stored = try decodeJSON(StoredSexualActivity.self, text, tracker)
+            if stored.happened == false {
+                guard stored.tags.isEmpty else { throw unreadable(tracker) }
+                entry.sexualActivity = .no
+            } else {
+                entry.sexualActivity = SexualActivity(tags: Set(stored.tags))
+            }
         case .flow, .medication, .notes:
             throw unreadable(tracker)
         }

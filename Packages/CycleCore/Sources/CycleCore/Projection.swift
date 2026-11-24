@@ -113,8 +113,11 @@ private func payload(
     case .sexualActivityAndSexDrive:
         return .sexualActivityAndSexDrive(days: entries.compactMap { day, entry in
             let sexDrive = on(.sexDrive) ? entry.sexDrive : nil
+            // Only activity that happened is shared. A "No" is left out, as
+            // if nothing were logged: `SharedSexualActivity` means it happened,
+            // and a Viewer's copy has no way to say no.
             let activity = on(.sexualActivity)
-                ? entry.sexualActivity.map { SharedSexualActivity(tags: $0.tags.sorted()) }
+                ? entry.sexualActivity.flatMap { $0.happened ? SharedSexualActivity(tags: $0.tags.sorted()) : nil }
                 : nil
             guard sexDrive != nil || activity != nil else { return nil }
             return SharedSexualActivityDay(day: day, sexDrive: sexDrive, sexualActivity: activity)

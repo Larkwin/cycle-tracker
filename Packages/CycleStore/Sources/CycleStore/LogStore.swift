@@ -34,7 +34,8 @@ public enum TrackerValue: Hashable, Sendable {
     case sleep(SleepQuality)
     case discharge(Discharge)
     case sexDrive(SexDriveLevel)
-    /// Activity happened, with optional tags (Req 3.5).
+    /// Activity happened, with optional tags, or "No" (`SexualActivity.no`)
+    /// (Req 3.5).
     case sexualActivity(SexualActivity)
     /// Replaces the set of medication items taken that day, by
     /// `MedicationItem.id`. An empty set is the same as clearing the tracker.
@@ -83,10 +84,11 @@ public struct StoredSettings: Hashable, Sendable {
     /// The local day onboarding finished, for `PauseOfferPolicy`. nil until then.
     public var onboardingCompletedDay: LocalDay?
     public var appMode: AppMode
-    /// The predicted range (`PredictionState.later`) whose "later than usual"
-    /// message the user hid on Today. The message shows again for any other
-    /// range (design.md, prediction algorithm: "dismissible per range").
-    /// nil when nothing is hidden.
+    /// The predicted range whose "later than usual" message an earlier version
+    /// let the user hide on Today. Since step 25c the message always shows
+    /// and the app neither reads nor writes this; it stays in the schema
+    /// (`settings.later_hidden_from` and `later_hidden_to`) so that no
+    /// migration is needed, and keeps whatever an earlier version stored.
     public var hiddenLaterRange: ClosedRange<LocalDay>?
 
     public init(

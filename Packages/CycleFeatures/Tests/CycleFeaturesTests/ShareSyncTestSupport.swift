@@ -162,6 +162,10 @@ final class ScriptedFetcher: SnapshotFetching, @unchecked Sendable {
     enum Answer {
         case outcome(SnapshotFetchOutcome)
         case fail
+        /// Never answers: waits until the fetch's task is cancelled, then
+        /// throws `CancellationError`, like a request sent as the network
+        /// went.
+        case stall
     }
 
     struct Unreachable: Error {}
@@ -172,6 +176,13 @@ final class ScriptedFetcher: SnapshotFetching, @unchecked Sendable {
     private var etags: [SnapshotETag?] = []
     private var held: [CheckedContinuation<Void, Never>] = []
     private var holding = false
+    private var stalled: [UUID: CheckedContinuation<Void, Never>] = [:]
+    private var cancelled = 0
+
+    /// Fetches waiting in `.stall`.
+    var stalling: Int { lock.withLock { stalled.count } }
+    /// Stalled fetches that ended because their task was cancelled.
+    var cancellations: Int { lock.withLock { cancelled } }
 
     /// The answer for every fetch of `grant` from now on.
     func answer(_ grant: GrantID, with answer: Answer) {
@@ -214,7 +225,28 @@ final class ScriptedFetcher: SnapshotFetching, @unchecked Sendable {
         switch lock.withLock({ answers[grant] }) {
         case .outcome(let outcome): return outcome
         case .fail, nil: throw Unreachable()
+        case .stall: try await stall()
         }
+    }
+
+    /// Waits until the calling task is cancelled, then throws.
+    private func stall() async throws -> Never {
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                // Cancelled before this point: the handler found nothing to resume.
+                let alreadyCancelled = lock.withLock { () -> Bool in
+                    if Task.isCancelled { return true }
+                    stalled[id] = continuation
+                    return false
+                }
+                if alreadyCancelled { continuation.resume() }
+            }
+        } onCancel: {
+            lock.withLock { stalled.removeValue(forKey: id) }?.resume()
+        }
+        lock.withLock { cancelled += 1 }
+        throw CancellationError()
     }
 }
 

@@ -95,15 +95,56 @@ public enum SexDriveLevel: String, Codable, CaseIterable, Hashable, Sendable {
     case low, okay, high
 }
 
-/// Sexual activity happened on a day (Req 3.5). Having a value is the yes flag;
-/// there is no "no". It has user-defined tags only: no partner and no protection
-/// fields.
+/// Sexual activity on a day (Req 3.5): whether it happened, and user-defined
+/// tags when it did. No partner and no protection fields. A day with no value
+/// has nothing logged; `.no` records that it didn't happen.
 public struct SexualActivity: Hashable, Codable, Sendable {
-    /// Tags as the user typed them. Order carries no meaning.
-    public var tags: Set<String>
+    /// false for "No": the user recorded that it didn't happen.
+    public private(set) var happened: Bool
+    /// Tags as the user typed them, only when it happened. Order carries no
+    /// meaning. Setting tags on a "No" makes it a yes.
+    public var tags: Set<String> {
+        didSet { if !tags.isEmpty { happened = true } }
+    }
 
+    /// It happened, with these tags.
     public init(tags: Set<String> = []) {
+        happened = true
         self.tags = tags
+    }
+
+    private init(didNotHappen: Void) {
+        happened = false
+        tags = []
+    }
+
+    /// "No": it didn't happen. It has no tags.
+    public static let no = SexualActivity(didNotHappen: ())
+
+    private enum CodingKeys: String, CodingKey {
+        case happened, tags
+    }
+
+    /// `happened` is written only for a "No", and read as true when absent,
+    /// so a yes keeps the form it had before "No" existed.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let tags = try container.decode(Set<String>.self, forKey: .tags)
+        if try container.decodeIfPresent(Bool.self, forKey: .happened) == false {
+            guard tags.isEmpty else {
+                throw DecodingError.dataCorruptedError(forKey: .tags, in: container,
+                                                       debugDescription: "A \"No\" has no tags")
+            }
+            self = .no
+        } else {
+            self.init(tags: tags)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        if !happened { try container.encode(false, forKey: .happened) }
+        try container.encode(tags, forKey: .tags)
     }
 }
 

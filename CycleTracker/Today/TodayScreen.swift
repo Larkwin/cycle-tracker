@@ -34,9 +34,9 @@ struct TodayScreen: View {
         let model = self.model
         return TodayActions(
             logToday: { Task { await model.logToday() } },
+            removeToday: { Task { await model.removeToday() } },
             toggleFlow: { level in Task { await model.toggleFlow(level) } },
             undo: { Task { await model.undo() } },
-            hideLater: { Task { await model.hideLaterMessage() } },
             acceptOffer: { Task { await model.acceptPauseOffer() } },
             declineOffer: { model.declinePauseOffer() },
             openSettings: onOpenSettings,

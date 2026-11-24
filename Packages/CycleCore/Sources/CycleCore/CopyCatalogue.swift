@@ -55,9 +55,9 @@ public enum Copy: String, CaseIterable, Sendable {
     case todayEarlyPill, todayEarlyNoCycles, todayEarlyOneCycle, todayEarlyTwoCycles
     case todayIrregularPill, todayIrregularBody, todayEarlyIrregularBody
     case todayLoggedTitle, todayDayNumber, todayNextAroundPill, todayFlowQuestion, todayLoggedToast
-    case todayLogButtonDone
+    case todayLogButtonDone, todayLogButtonRemoveLine, todayLogButtonRemoveHint, todayRemovedToast
     case todayLaterDayLabel, todayLaterTitle, todayLaterBody, todayLaterBodyNoLengths, todayLaterBodySame
-    case todayMoreReasonsButton, todayLaterHide, todayLaterHiddenSubline
+    case todayMoreReasonsButton
     case todayPausedTitle, todayPausedBody, todayPausedReminderNote
     case todayOfferDaysLabel, todayOfferTitle, todayOfferBody, todayOfferAccept
     case todayOfferDecline, todayOfferFootnote
@@ -85,7 +85,7 @@ public enum Copy: String, CaseIterable, Sendable {
     case entryFooter, entryManageTrackers
     case entryBleedDaySwitch, entryAdd, entryFooterManage
     case sexDriveLow, sexDriveOkay, sexDriveHigh
-    case sexualActivityYes, sexualActivityTags, sexualActivityAddTag, sexualActivityTagPlaceholder
+    case sexualActivityYes, sexualActivityNo, sexualActivityTags, sexualActivityAddTag, sexualActivityTagPlaceholder
     case medicationEmpty, medicationNameLabel, medicationNamePlaceholder
     case noteFieldLabel, notePlaceholder, noteAddAnother, noteDelete
     case noteDeleteConfirmTitle, noteDeleteConfirmBody
@@ -261,7 +261,9 @@ public enum Copy: String, CaseIterable, Sendable {
         case .todayHeroLead: (.today, "Your next {bleed} is")
         case .todayHeroDaysAway: (.today, "days away")
         case .todayCycleDayChip: (.today, "Cycle day {day}")
-        case .todayLastBleedChip: (.today, "{Bleed} {dates}")
+        // Diya's wording (step 25c), the same during a bleed. Draft: listed in
+        // docs/end-of-cycle-checks.md, "Draft copy needs a review".
+        case .todayLastBleedChip: (.today, "Last {bleed} {dates}")
         case .todayLogButton: (.today, "Log {bleed} today")
         case .todayFillInTitle: (.today, "Fill in today")
         case .todayFillInSubtitle: (.today, "Mood, pain, sleep and more")
@@ -288,8 +290,15 @@ public enum Copy: String, CaseIterable, Sendable {
         case .todayNextAroundPill: (.today, "Next {bleed} around {dates}")
         case .todayFlowQuestion: (.today, "How heavy? Optional")
         case .todayLoggedToast: (.today, "{Bleed} logged for today")
-        // The log button once today is logged: it stays in place, confirmed and not tappable.
+        // The log button once today is logged: it stays in place, confirmed,
+        // and tapping it removes today's bleed day with an undo (step 25c).
         case .todayLogButtonDone: (.today, "Logged today")
+        // Added at step 25c. "Tap again to remove" is Diya's wording; the
+        // VoiceOver hint and the toast are draft, listed in
+        // docs/end-of-cycle-checks.md, "Draft copy needs a review".
+        case .todayLogButtonRemoveLine: (.today, "Tap again to remove")
+        case .todayLogButtonRemoveHint: (.today, "Removes today’s {bleed}. You can undo it for a few seconds.")
+        case .todayRemovedToast: (.today, "{Bleed} removed for today")
 
         // Today: later than usual (Req 4.5, 7.6). No pregnancy wording here.
         case .todayLaterDayLabel: (.today, "Day")
@@ -299,10 +308,9 @@ public enum Copy: String, CaseIterable, Sendable {
         // Added at step 25b: the recent cycles all had the same length. Draft:
         // listed in docs/end-of-cycle-checks.md, "Draft copy needs a review".
         case .todayLaterBodySame: (.today, "Your recent cycles ran {length} days; today is day {day}.")
+        // The message and "More reasons" always show (step 25c: "Hide this
+        // message" is gone).
         case .todayMoreReasonsButton: (.today, "More reasons")
-        // Hides the message for this predicted range only; the hero then reads "Day 43 of this cycle".
-        case .todayLaterHide: (.today, "Hide this message")
-        case .todayLaterHiddenSubline: (.today, "of this cycle")
 
         // Today: paused and the one-time pause offer (Req 4.7, 7.7, 7.8, 10.6)
         case .todayPausedTitle: (.today, "Predictions are paused")
@@ -382,6 +390,9 @@ public enum Copy: String, CaseIterable, Sendable {
         case .sexDriveOkay: (.dailyEntry, "Okay")
         case .sexDriveHigh: (.dailyEntry, "High")
         case .sexualActivityYes: (.dailyEntry, "Yes")
+        // Added at step 25c: records that it didn't happen. Draft: listed in
+        // docs/end-of-cycle-checks.md, "Draft copy needs a review".
+        case .sexualActivityNo: (.dailyEntry, "No")
         case .sexualActivityTags: (.dailyEntry, "Tags (optional)")
         case .sexualActivityAddTag: (.dailyEntry, "Add a tag")
         case .sexualActivityTagPlaceholder: (.dailyEntry, "Any word you like")

@@ -27,7 +27,9 @@ import SwiftUI
 ///   Preview, Invite and person detail. They all share `models.circle`. "Done"
 ///   on an invite made from "Add a person" returns to Circle; from person
 ///   detail it returns there. The Circle tab polls the open invites only
-///   while it is selected and the app is active.
+///   while it is selected and the app is active; the invite screen does the
+///   same while it is open, so its approval card shows once the invite is
+///   redeemed.
 /// - "Shared with me" (task 8.15) is pushed from the row at the bottom of
 ///   the Circle, with a back link to it. Its view model is made when it
 ///   opens, and it syncs only while it is open and the app is active.
@@ -134,8 +136,9 @@ struct TrackerRootView: View {
             CirclePreviewScreen(model: circle, source: source, onBack: { close(route) },
                                 onCreated: { path.append(.invite($0, returnsToCircle: true)) })
         case .invite(let invite, let returnsToCircle):
-            CircleInviteView(invite: invite, lexicon: circle.content?.lexicon ?? Lexicon(),
-                             onDone: { returnsToCircle ? path.removeAll() : close(route) })
+            // Polls the invite only while it is open and the app is active.
+            CircleInviteScreen(model: circle, invite: invite, isActive: scenePhase == .active,
+                               onDone: { returnsToCircle ? path.removeAll() : close(route) })
         case .person(let id):
             PersonDetailScreen(model: circle, memberID: id, onBack: { close(route) },
                                onPreview: { path.append(.preview(.person(id))) },

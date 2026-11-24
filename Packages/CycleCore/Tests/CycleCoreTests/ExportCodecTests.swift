@@ -124,6 +124,58 @@ final class ExportCodecTests: XCTestCase {
         }
     }
 
+    // MARK: - Sexual activity "No" (step 25c)
+
+    /// A "No" is `{"happened": false, "tags": []}` in JSON and "no" in CSV, and
+    /// both read back as a No. A yes keeps the form it had before "No" existed.
+    func testANoForSexualActivityRoundTripsInJSONAndCSV() throws {
+        let bundle = ExportBundle(days: [
+            day(2026, 11, 1): DayEntry(sexualActivity: .no),
+            day(2026, 11, 2): DayEntry(sexualActivity: SexualActivity(tags: ["a"])),
+            day(2026, 11, 3): DayEntry(sexualActivity: SexualActivity()),
+        ])
+
+        let json = try ExportCodec.encodeJSON(bundle)
+        XCTAssertEqual(try ExportCodec.decodeJSON(json), bundle)
+        let values = try XCTUnwrap(try jsonObject(json)["trackerValues"] as? [[String: Any]])
+        let byDate = Dictionary(uniqueKeysWithValues: values.compactMap { value -> (String, [String: Any])? in
+            guard let date = value["date"] as? String, let body = value["value"] as? [String: Any] else { return nil }
+            return (date, body)
+        })
+        XCTAssertEqual(byDate["2026-11-01"]?["happened"] as? Bool, false)
+        XCTAssertEqual(byDate["2026-11-01"]?["tags"] as? [String], [])
+        XCTAssertNil(byDate["2026-11-02"]?["happened"], "a yes is written as before")
+        XCTAssertEqual(byDate["2026-11-02"]?["tags"] as? [String], ["a"])
+        XCTAssertNil(byDate["2026-11-03"]?["happened"])
+
+        let csv = ExportCodec.encodeCSV(bundle)
+        let lines = csv.components(separatedBy: "\r\n")
+        XCTAssertEqual(lines[2], "day,2026-11-01" + commas(10) + "no" + commas(8))
+        XCTAssertEqual(lines[3], "day,2026-11-02" + commas(10) + "yes,a" + commas(7))
+        XCTAssertEqual(lines[4], "day,2026-11-03" + commas(10) + "yes" + commas(8))
+        XCTAssertEqual(try ExportCodec.decodeCSV(csv), bundle)
+    }
+
+    /// A JSON "No" with tags is refused: a No has none.
+    func testAJSONNoWithTagsIsRefused() throws {
+        let bundle = ExportBundle(days: [day(2026, 11, 2): DayEntry(sexualActivity: SexualActivity(tags: ["a"]))])
+        var object = try jsonObject(try ExportCodec.encodeJSON(bundle))
+        var values = try XCTUnwrap(object["trackerValues"] as? [[String: Any]])
+        let index = try XCTUnwrap(values.firstIndex { $0["tracker"] as? String == "sexualActivity" })
+        var body = try XCTUnwrap(values[index]["value"] as? [String: Any])
+        body["happened"] = false
+        values[index]["value"] = body
+        object["trackerValues"] = values
+        let edited = try JSONSerialization.data(withJSONObject: object)
+        XCTAssertThrowsError(try ExportCodec.decodeJSON(edited))
+
+        body["tags"] = [String]()
+        values[index]["value"] = body
+        object["trackerValues"] = values
+        let no = try ExportCodec.decodeJSON(try JSONSerialization.data(withJSONObject: object))
+        XCTAssertEqual(no.days[day(2026, 11, 2)]?.sexualActivity, .no)
+    }
+
     // MARK: - CSV
 
     func testCSVHasAHeaderAndOneRowPerDayWithAColumnPerTracker() {

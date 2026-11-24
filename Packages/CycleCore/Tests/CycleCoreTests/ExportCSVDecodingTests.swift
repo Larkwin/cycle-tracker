@@ -251,8 +251,12 @@ final class ExportCSVDecodingTests: XCTestCase {
             ([.sleep: " good"], .invalidValue(row: 3, column: "sleep", value: " good")),
             ([.discharge: "noDischarge"], .invalidValue(row: 3, column: "discharge", value: "noDischarge")),
             ([.sexDrive: "none"], .invalidValue(row: 3, column: "sexDrive", value: "none")),
-            ([.sexualActivity: "no"], .invalidValue(row: 3, column: "sexualActivity", value: "no")),
+            ([.sexualActivity: "maybe"], .invalidValue(row: 3, column: "sexualActivity", value: "maybe")),
+            ([.sexualActivity: "No"], .invalidValue(row: 3, column: "sexualActivity", value: "No")),
             ([.sexualActivityTags: "a"], .invalidValue(row: 3, column: "sexualActivityTags", value: "a")),
+            // A "No" has no tags.
+            ([.sexualActivity: "no", .sexualActivityTags: "a"],
+             .invalidValue(row: 3, column: "sexualActivityTags", value: "a")),
             ([.medication: "A", .medicationIds: "not-a-uuid"], .invalidValue(row: 3, column: "medicationIds", value: "not-a-uuid")),
             ([.notes: "x", .noteShareable: "maybe", .noteIds: uuid(1).uuidString],
              .invalidValue(row: 3, column: "noteShareable", value: "maybe")),

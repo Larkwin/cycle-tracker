@@ -30,14 +30,17 @@ struct OnboardingAboutView: View {
                 OnboardingStepHeader(number: 3, total: OnboardingStep.questionCount, text: text,
                                      onBack: model.goBack)
                 OnboardingHeading(title: text(.aboutHeading), message: text(.aboutBody))
+                // At most 40 characters each: the model takes no more.
                 OnboardingTextField(label: text(.aboutNameLabel), placeholder: text(.aboutNamePlaceholder),
-                                    text: $model.name, focus: $focus, field: .name)
+                                    text: Binding(get: { model.name }, set: { model.editName($0) }),
+                                    focus: $focus, field: .name)
                     .textContentType(.nickname)
                     .textInputAutocapitalization(.words)
                     .submitLabel(.next)
                     .onSubmit { focus = .pronouns }
                 OnboardingTextField(label: text(.aboutPronounsLabel), placeholder: text(.aboutPronounsPlaceholder),
-                                    text: $model.pronouns, focus: $focus, field: .pronouns)
+                                    text: Binding(get: { model.pronouns }, set: { model.editPronouns($0) }),
+                                    focus: $focus, field: .pronouns)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .submitLabel(.done)

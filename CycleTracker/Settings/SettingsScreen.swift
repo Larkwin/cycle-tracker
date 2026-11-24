@@ -144,7 +144,8 @@ struct SettingsScreen: View {
                 onClose()
             },
             open: { page in path.append(page) },
-            editWord: { model.editWord($0) },
+            chooseWord: { model.chooseWord($0) },
+            editOwnWord: { model.editOwnWord($0) },
             editName: { model.editName($0) },
             editPronouns: { model.editPronouns($0) },
             flushText: { Task { await model.flushText() } },
