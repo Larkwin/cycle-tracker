@@ -28,6 +28,9 @@ import SwiftUI
 ///   on an invite made from "Add a person" returns to Circle; from person
 ///   detail it returns there. The Circle tab polls the open invites only
 ///   while it is selected and the app is active.
+/// - "Shared with me" (task 8.15) is pushed from the row at the bottom of
+///   the Circle, with a back link to it. Its view model is made when it
+///   opens, and it syncs only while it is open and the app is active.
 ///
 /// Everything here is under the lock gate, so locking drops this view, its
 /// navigation state and every view model it holds.
@@ -108,7 +111,8 @@ struct TrackerRootView: View {
                              isWatching: selection == .circle && scenePhase == .active,
                              onAddPerson: openAddPerson,
                              onOpenPerson: { path.append(.person($0)) },
-                             onInvite: { path.append(.invite($0, returnsToCircle: false)) })
+                             onInvite: { path.append(.invite($0, returnsToCircle: false)) },
+                             onOpenSharedWithMe: openSharedWithMe)
             }
         }
     }
@@ -136,6 +140,10 @@ struct TrackerRootView: View {
                                onPreview: { path.append(.preview(.person(id))) },
                                onInvite: { path.append(.invite($0, returnsToCircle: false)) },
                                onRemoved: { close(route) })
+        case .sharedWithMe(let shared):
+            // Syncs only while it is open and the app is active.
+            SharedWithMeScreen(model: shared.model, isActive: scenePhase == .active,
+                               placement: .circle(onBack: { close(route) }))
         }
     }
 
@@ -157,6 +165,13 @@ struct TrackerRootView: View {
     private func openAddPerson() {
         models.circle.startDraft()
         path.append(.addPerson)
+    }
+
+    /// "Shared with me" from the Circle's row (task 8.15), with a view model
+    /// of its own for as long as it is open.
+    private func openSharedWithMe() {
+        guard let model = models.makeSharedWithMe() else { return }
+        path.append(.sharedWithMe(SharedWithMeRoute(model: model)))
     }
 
     /// Takes `route` and everything above it off the stack.
@@ -206,6 +221,20 @@ private enum TrackerRoute: Hashable {
     /// person"; otherwise to the screen below.
     case invite(CircleInvite, returnsToCircle: Bool)
     case person(UUID)
+    case sharedWithMe(SharedWithMeRoute)
+}
+
+/// "Shared with me" on the navigation stack. The view model is made once,
+/// when the screen opens, and lives as long as the route.
+private struct SharedWithMeRoute: Hashable {
+    let id = UUID()
+    let model: SharedWithMeViewModel
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+    }
 }
 
 /// A daily entry on the navigation stack. The view model is made once, when

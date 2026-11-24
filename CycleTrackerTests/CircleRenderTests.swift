@@ -11,15 +11,17 @@ import XCTest
 /// window, and checks how VoiceOver reads the codes (task 8.8; Req 8.4, 8.8,
 /// 8.17, 8.18; design.md, "Invite" and "Accessibility").
 ///
-/// To keep the pictures, run with `TEST_RUNNER_CIRCLE_RENDERS_DIR=/tmp/circle-renders`
-/// set for `xcodebuild`; each screen is written there as a PNG, from the
-/// window and, at full length, from `ImageRenderer`. Without it nothing is
-/// written.
+/// To keep the pictures, create the folder `/tmp/cycletracker-renders` on the
+/// Mac before the run: each screen is written there as a PNG, from the window
+/// and, at full length, from `ImageRenderer`, with names starting `circle-`.
+/// Without it nothing is written. (A folder, not an environment variable, so
+/// the run needs no setting on the command line.)
 @MainActor
 final class CircleRenderTests: XCTestCase {
     private var window: UIWindow?
     private var outputFolder: URL? {
-        ProcessInfo.processInfo.environment["CIRCLE_RENDERS_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        let folder = URL(fileURLWithPath: "/tmp/cycletracker-renders", isDirectory: true)
+        return FileManager.default.fileExists(atPath: folder.path) ? folder : nil
     }
 
     override func tearDown() async throws {
@@ -98,6 +100,38 @@ final class CircleRenderTests: XCTestCase {
         try assertSpelledOut("K7QM2XRD")
         try await show(CircleView(content: CirclePreviewFixture.everyState).modifier(CirclePreviewChrome()))
         try assertSpelledOut("4815")
+    }
+
+    /// "Shared with me" at the bottom of the Circle (task 8.15): only while
+    /// the phone has a connection, below "Stop all sharing", as a heading and
+    /// one row naming who shares.
+    func testTheSharedWithMeRowShowsOnlyWithAConnectionBelowStopAllSharing() async throws {
+        _ = Self.accessibilityAutomation
+        var withPeople = CirclePreviewFixture.stopAllPending
+        withPeople.stopAllPending = false
+        try await show(CircleView(content: withPeople).modifier(CirclePreviewChrome()))
+        var labels = try readLabels()
+        XCTAssertTrue(labels.contains("Stop all sharing"), "\(labels)")
+        XCTAssertFalse(labels.contains("Shared with me"), "no connection: no section. \(labels)")
+        XCTAssertFalse(labels.contains { $0.contains("with you") }, "\(labels)")
+
+        withPeople.sharedWithMe = CircleSharedWithMe(owners: [OwnerDisplay(name: "Alex"), OwnerDisplay(name: "Jo")])
+        try await snapshot(CircleView(content: withPeople).modifier(CirclePreviewChrome()), name: "shared-with-me-row")
+        labels = try readLabels()
+        let stopAll = try XCTUnwrap(labels.firstIndex(of: "Stop all sharing"), "\(labels)")
+        let heading = try XCTUnwrap(labels.firstIndex(of: "Shared with me"), "\(labels)")
+        let row = try XCTUnwrap(labels.firstIndex(of: "Alex and Jo share with you"), "\(labels)")
+        XCTAssertLessThan(stopAll, heading, "below Stop all sharing")
+        XCTAssertLessThan(heading, row)
+        XCTAssertEqual(labels.filter { $0.contains("with you") }.count, 1, "one row: \(labels)")
+
+        // A Viewer who chose "Start tracking": nobody in the Circle, so no
+        // "Stop all sharing", and the row under "Add a person".
+        try await show(CircleView(content: CirclePreviewFixture.onlySharedWithMe).modifier(CirclePreviewChrome()))
+        labels = try readLabels()
+        XCTAssertFalse(labels.contains("Stop all sharing"), "\(labels)")
+        XCTAssertTrue(labels.contains("Shared with me"), "\(labels)")
+        XCTAssertTrue(labels.contains("Morgan shares with you"), "\(labels)")
     }
 
     // MARK: - Helpers
@@ -182,9 +216,14 @@ final class CircleRenderTests: XCTestCase {
 
     private func write(_ image: UIImage, name: String) throws {
         guard let folder = outputFolder else { return }
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let data = try XCTUnwrap(image.pngData())
-        try data.write(to: folder.appendingPathComponent("\(name).png"))
+        try data.write(to: folder.appendingPathComponent("circle-\(name).png"))
+    }
+
+    private func readLabels() throws -> [String] {
+        let labels = accessibilityElements(in: try XCTUnwrap(window)).compactMap(\.accessibilityLabel)
+        guard !labels.isEmpty else { throw XCTSkip("SwiftUI exposed no accessibility elements in this run") }
+        return labels
     }
 
     /// Every accessibility element under `root`, as UIKit sees them.

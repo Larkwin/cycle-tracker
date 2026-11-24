@@ -114,6 +114,8 @@ public enum CopyArgument: String, CaseIterable, Sendable {
     case label
     /// A display name: the name a Viewer chose, or an owner's name on a Viewer card.
     case name
+    /// A formatted list of names, such as "Alex and Jo".
+    case names
     /// An owner's pronouns as they typed them.
     case pronouns
     /// A formatted relative time, such as "2 hours ago".

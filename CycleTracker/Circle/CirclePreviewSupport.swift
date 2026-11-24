@@ -30,8 +30,26 @@ enum CirclePreviewFixture {
         return content
     }
 
+    /// Two people share with this phone (task 8.15): the row at the bottom.
+    static var sharedWithMe: CircleContent {
+        var content = everyState
+        content.sharedWithMe = CircleSharedWithMe(owners: [
+            OwnerDisplay(name: "Alex", pronouns: "they/them"), OwnerDisplay(name: "Jo"),
+        ])
+        return content
+    }
+
+    /// A Viewer who chose "Start tracking": nobody in the Circle yet, and
+    /// their connection waiting at the bottom.
+    static var onlySharedWithMe: CircleContent {
+        var content = empty
+        content.sharedWithMe = CircleSharedWithMe(owners: [OwnerDisplay(name: "Morgan")])
+        return content
+    }
+
     static let all: [(name: String, content: CircleContent)] = [
         ("empty", empty), ("every-state", everyState), ("stop-all-pending", stopAllPending),
+        ("shared-with-me", sharedWithMe), ("only-shared-with-me", onlySharedWithMe),
     ]
 
     static let invite: CircleInvite = {
@@ -96,6 +114,10 @@ enum CircleLivePreview {
 
 #Preview("Every state") {
     CircleView(content: CirclePreviewFixture.everyState).modifier(CirclePreviewChrome())
+}
+
+#Preview("Shared with me row") {
+    CircleView(content: CirclePreviewFixture.sharedWithMe).modifier(CirclePreviewChrome())
 }
 
 #Preview("Viewer card") {

@@ -50,6 +50,39 @@ final class ViewerRenderTests: XCTestCase {
         }
     }
 
+    /// Pushed from the Circle in tracker mode (task 8.15): the same cards in
+    /// the same states, with a back link to the Circle, and neither the
+    /// Settings button nor "Start tracking".
+    func testFromTheCircleTheScreenHasABackLinkAndNoSettingsOrStartTracking() async throws {
+        let cards = [ViewerPreviewFixture.current, ViewerPreviewFixture.nothing]
+        let image = try await snapshot(SharedWithMeView(cards: cards, placement: .circle(onBack: {}))
+            .modifier(ViewerPreviewChrome()), name: "shared-from-circle")
+        XCTAssertGreaterThan(image.size.height, 0)
+        try writeWithImageRenderer(SharedWithMeView(cards: cards, placement: .circle(onBack: {}), scrolls: false),
+                                   name: "shared-from-circle")
+        try await snapshot(SharedWithMeView(cards: [ViewerPreviewFixture.current], placement: .circle(onBack: {}))
+            .modifier(ViewerPreviewChrome()).environment(\.dynamicTypeSize, .accessibility3),
+                           name: "shared-from-circle-large-text")
+
+        _ = Self.accessibilityAutomation
+        let states: [(card: SharedWithMeCard, says: String)] = [
+            (ViewerPreviewFixture.checking, "Checking for changes…"),
+            (ViewerPreviewFixture.offline, "You’re offline. This is what Alex last shared."),
+            (ViewerPreviewFixture.nothing, "Nothing to show right now."),
+        ]
+        for (card, says) in states {
+            try await show(SharedWithMeView(cards: [card], placement: .circle(onBack: {}))
+                .modifier(ViewerPreviewChrome()))
+            let labels = try readLabels()
+            XCTAssertTrue(labels.contains { $0.contains(says) }, "\(says): \(labels)")
+            XCTAssertTrue(labels.contains("Shared with me"), "\(labels)")
+            XCTAssertTrue(labels.contains { $0.contains("Circle") }, "the back link: \(labels)")
+            XCTAssertFalse(labels.contains { $0.contains("Settings") }, "Settings is on Today: \(labels)")
+            XCTAssertFalse(labels.contains("Start tracking"), "\(labels)")
+            XCTAssertFalse(labels.contains { $0.contains("track your own cycle") }, "\(labels)")
+        }
+    }
+
     /// The card says what state it is in, in words: checking with no data
     /// (Req 12.4), the offline banner with the last data (Req 12.3), and the
     /// same "Nothing to show right now." with its time for an empty card

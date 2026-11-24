@@ -317,6 +317,16 @@ public final class TrackerModels {
         session.sharing.map { RecipientInviteViewModel(inviteID: route.inviteID, sharing: $0) }
     }
 
+    /// "Shared with me" in tracker mode (task 8.15), opened from the row at
+    /// the bottom of the Circle: the connections this phone has as someone's
+    /// Viewer (Req 8.13), on the same `ViewerStore` as viewer-only mode. Nil
+    /// when the build has no Sharing Service. Each call makes a new one; the
+    /// screen keeps it, and runs it only while it is open and the app is
+    /// active.
+    public func makeSharedWithMe() -> SharedWithMeViewModel? {
+        session.sharing.map { SharedWithMeViewModel(engine: $0.viewerSync, pathMonitor: $0.pathMonitor) }
+    }
+
     /// Settings, on the session's store, lock and scheduler.
     public func makeSettings() -> SettingsViewModel {
         SettingsViewModel(store: session.store, appLock: session.lock, scheduler: session.scheduler,

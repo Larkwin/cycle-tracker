@@ -298,6 +298,143 @@ final class SharingWiringTests: XCTestCase {
         XCTAssertEqual(device.storesMade, 1)
     }
 
+    // MARK: "Shared with me" in tracker mode (task 8.15)
+
+    /// A Viewer who chooses "Start tracking" keeps their connections. Once
+    /// onboarding is done, the Circle's row names who shares, without
+    /// fetching anything; "Shared with me" syncs once it is opened, and stops
+    /// when it closes.
+    func testStartTrackingKeepsTheConnectionsAndShowsThemUnderCircle() async throws {
+        let device = try Device(self)
+        let grant = GrantID(rawValue: UUID().uuidString)
+        let key = ShareCrypto.makeGrantKey()
+        let copy = ViewerSnapshot(seq: 2, owner: OwnerDisplay(name: "Morgan", pronouns: "they/them"),
+                                  slots: [.bleedDays: .bleedDays(days: [SharedBleedDay(day: Self.today - 3,
+                                                                                       flow: .light)])])
+        let blob = try ShareCrypto.seal(copy, grantKey: key, grantId: try grant.sealingUUID())
+        try await device.previousRunDatabase { database in
+            // A viewer-only phone that redeemed an invite, made its keys then,
+            // and has synced its one connection since.
+            _ = try SharingIdentity.loadOrCreate(in: device.secrets)
+            let store = try ViewerStore(database: database, secrets: device.secrets)
+            let connection = try await store.addConnection(grantID: grant, grantKey: key)
+            try await store.apply(.snapshot(blob: blob, etag: nil), to: connection, at: Date())
+            try database.saveAppMode(.viewerOnly)
+        }
+        let snapshot = "GET /grants/\(grant.rawValue.lowercased())/snapshot"
+        let service = SharingStubService { request in
+            request.line == snapshot ? .json(200, ["blob": base64urlString(blob)]) : .noContent
+        }
+        let composition = device.makeComposition(sharing: device.sharing(service))
+        await composition.launch()
+        XCTAssertEqual(composition.phase.kind, .viewerOnly)
+
+        await composition.startTracking()
+        guard case .onboarding(_, let scope) = composition.phase, let onboarding = scope.content else {
+            return XCTFail("expected onboarding, got \(composition.phase.kind)")
+        }
+        try await onboarding.skipAndFinish()
+        composition.finishOnboarding()
+
+        guard case .tracker(let session, let tabs) = composition.phase, let models = tabs.content else {
+            return XCTFail("expected the tabs, got \(composition.phase.kind)")
+        }
+        let sharing = try XCTUnwrap(session.sharing)
+        let connections = await sharing.viewerStore.connections
+        XCTAssertEqual(connections.map(\.grantID), [grant], "the connection stays")
+        let circle = Task { await models.circle.run() }
+        defer { circle.cancel() }
+        try await waitUntil("the Circle's row") { models.circle.content?.sharedWithMe != nil }
+        XCTAssertEqual(models.circle.content?.sharedWithMe?.title(locale: Locale(identifier: "en_GB")),
+                       "Morgan shares with you")
+        XCTAssertEqual(models.circle.content?.people, [], "nobody in the Circle yet")
+        XCTAssertFalse(service.lines.contains(snapshot), "the Circle fetches nothing")
+
+        // The row opens "Shared with me".
+        let shared = try XCTUnwrap(models.makeSharedWithMe())
+        let open = Task { await shared.run() }
+        try await waitUntil("the first sync") { shared.cards.first?.card.freshness == .current }
+        XCTAssertTrue(service.lines.contains(snapshot))
+        XCTAssertEqual(shared.cards.map(\.owner?.name), ["Morgan"])
+        XCTAssertEqual(shared.cards.first?.card.slots, copy.slots)
+        open.cancel()
+        await open.value
+    }
+
+    /// A tracker who accepts someone's invite finds the connection at the
+    /// bottom of the Circle. Until its first copy arrives the row can't name
+    /// the owner; once "Shared with me" has synced, it does.
+    func testATrackerWhoAcceptsAnInviteFindsTheConnectionUnderCircle() async throws {
+        let device = try Device(self)
+        try await device.finishedOnboarding()
+        let invite = UUID(), grant = UUID()
+        var agreementKey: Curve25519.KeyAgreement.PrivateKey?
+        try await device.previousRunDatabase { database in
+            // This tracker redeemed someone's invite, and the owner approved since.
+            let invites = InviteSecrets(database: database, secrets: device.secrets)
+            try invites.addRecipientInvite(invite, token: token)
+            try invites.setCode(code, for: invite)
+            try invites.setDisplayName("Robin", for: invite)
+            try invites.markRedeemAccepted(invite)
+            agreementKey = try SharingIdentity.loadOrCreate(in: device.secrets).agreementKey
+        }
+        let grantKey = ShareCrypto.makeGrantKey()
+        let ownerKeys = try ShareCrypto.deriveInviteKeys(token: token, code: code, iterations: 1000)
+        let wrapped = try ShareCrypto.wrapGrantKey(grantKey, to: try XCTUnwrap(agreementKey).publicKey)
+        let mac = ShareCrypto.grantKeyMac(keys: ownerKeys, inviteId: invite, grantId: grant, wrappedKey: wrapped)
+        let blob = try ShareCrypto.seal(ViewerSnapshot(seq: 1, owner: OwnerDisplay(name: "Alex")),
+                                        grantKey: grantKey, grantId: grant)
+        let snapshot = "GET /grants/\(grant.uuidString.lowercased())/snapshot"
+        let service = SharingStubService { request in
+            if request.line == snapshot { return .json(200, ["blob": base64urlString(blob)]) }
+            guard request.method == "GET" else { return .noContent }
+            return .json(200, ["state": "active", "grantId": grant.uuidString.lowercased(),
+                               "wrappedKey": base64urlString(wrapped), "grantKeyMac": base64urlString(mac)])
+        }
+        let composition = device.makeComposition(sharing: device.sharing(service))
+
+        await composition.launch()
+
+        guard case .tracker(let session, let tabs) = composition.phase, let models = tabs.content else {
+            return XCTFail("expected the tabs, got \(composition.phase.kind)")
+        }
+        let circle = Task { await models.circle.run() }
+        defer { circle.cancel() }
+        // The connection reaches the Circle's row a moment before the poll's
+        // result is recorded in `inviteStatuses`, so wait for both.
+        try await waitUntil("the poll at app open to connect") {
+            guard case .recipient(.connected)? = session.sharing?.inviteStatuses[invite] else { return false }
+            return models.circle.content?.sharedWithMe != nil
+        }
+        XCTAssertEqual(try session.database.appModeRecord().appMode, .tracker, "still a tracker")
+        XCTAssertEqual(models.circle.content?.sharedWithMe?.title(locale: Locale(identifier: "en_GB")),
+                       "Someone shares with you", "no copy yet")
+        XCTAssertFalse(service.lines.contains(snapshot), "the Circle fetches nothing")
+
+        let shared = try XCTUnwrap(models.makeSharedWithMe())
+        let open = Task { await shared.run() }
+        try await waitUntil("the first sync") { shared.cards.first?.card.freshness == .current }
+        try await waitUntil("the row to name the owner") { models.circle.content?.sharedWithMe?.names == ["Alex"] }
+        XCTAssertEqual(models.circle.content?.sharedWithMe?.title(locale: Locale(identifier: "en_GB")),
+                       "Alex shares with you")
+        open.cancel()
+        await open.value
+    }
+
+    func testWithoutASharingServiceTheCircleHasNoSharedWithMeRow() async throws {
+        let device = try Device(self)
+        let composition = device.makeComposition()
+        try await device.launchToTabs(composition)
+        guard case .tracker(_, let tabs) = composition.phase, let models = tabs.content else {
+            return XCTFail("expected the tabs, got \(composition.phase.kind)")
+        }
+        let circle = Task { await models.circle.run() }
+        defer { circle.cancel() }
+        try await waitUntil("the Circle") { models.circle.content != nil }
+        XCTAssertNil(models.circle.content?.sharedWithMe)
+        XCTAssertNil(models.makeSharedWithMe())
+    }
+
     // MARK: Background and delete everything
 
     func testTheBackgroundRunIsScheduledAndDeleteEverythingStopsSharing() async throws {

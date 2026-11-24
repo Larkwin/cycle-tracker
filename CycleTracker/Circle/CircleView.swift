@@ -14,12 +14,16 @@ struct CircleActions {
     /// "Try again" and "Make a new invite".
     var sendInvite: (UUID) -> Void = { _ in }
     var stopAll: () -> Void = {}
+    /// The "Shared with me" row.
+    var openSharedWithMe: () -> Void = {}
 }
 
-/// The Circle tab (artboard "Circle"; Req 8.1, 8.2, 8.14, 8.15, 8.18): the
-/// intro, an approval card for each redeemed invite, a card per person with
-/// their status and a chip for each category that is on, "Add a person", and
-/// "Stop all sharing".
+/// The Circle tab (artboard "Circle"; Req 8.1, 8.2, 8.13, 8.14, 8.15, 8.18):
+/// the intro, an approval card for each redeemed invite, a card per person
+/// with their status and a chip for each category that is on, "Add a person",
+/// and "Stop all sharing". At the bottom, while the phone has a connection as
+/// someone's Viewer, a "Shared with me" section with one row naming who
+/// shares, which opens "Shared with me" (task 8.15).
 ///
 /// A person's card opens person detail. When their invite didn't go out or
 /// has ended, the card also carries "Try again" or "Make a new invite".
@@ -58,6 +62,11 @@ struct CircleView: View {
                     }
                     .padding(.top, 8)
                 }
+                if let shared = content.sharedWithMe {
+                    CircleSharedWithMeSection(heading: text(.viewerTitle), row: shared.title(locale: locale),
+                                              action: actions.openSharedWithMe)
+                        .padding(.top, 16)
+                }
             }
         }
     }
@@ -70,6 +79,29 @@ struct CircleView: View {
     /// A request card shows its own failure, so the person's card doesn't.
     private func personFailure(_ person: CirclePerson, in content: CircleContent) -> String? {
         content.requests.contains { $0.id == person.id } ? nil : failure(for: person, in: content)
+    }
+}
+
+/// "Shared with me" at the bottom of the Circle (task 8.15): the heading and
+/// one row naming who shares with this phone, which opens "Shared with me".
+/// It shows only what can be read, kept apart from the Circle's controls.
+struct CircleSharedWithMeSection: View {
+    let heading: String
+    /// "Alex and Jo share with you".
+    let row: String
+    let action: () -> Void
+
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(heading)
+                .themeFont(.sectionTitle)
+                .foregroundStyle(theme.colors.ink)
+                .accessibilityAddTraits(.isHeader)
+                .fixedSize(horizontal: false, vertical: true)
+            NavigationRow(row, action: action)
+        }
     }
 }
 

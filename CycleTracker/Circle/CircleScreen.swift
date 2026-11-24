@@ -19,6 +19,8 @@ struct CircleScreen: View {
     let onOpenPerson: (UUID) -> Void
     /// After "Try again" or "Make a new invite" made the invite.
     let onInvite: (CircleInvite) -> Void
+    /// The "Shared with me" row (task 8.15).
+    let onOpenSharedWithMe: () -> Void
 
     @State private var confirmingStopAll = false
     @Environment(\.locale) private var locale
@@ -52,7 +54,8 @@ struct CircleScreen: View {
             stopAll: {
                 model.dismissFailure()
                 confirmingStopAll = true
-            }
+            },
+            openSharedWithMe: onOpenSharedWithMe
         )
     }
 

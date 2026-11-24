@@ -310,6 +310,26 @@ extension SharingSession: CircleSharing {
     public func flushUploads() {
         uploads?.flushNow()
     }
+
+    /// `ViewerStore.updates()`, reduced to each connection's owner. A change
+    /// that leaves every owner the same, such as a card going to checking, is
+    /// not passed on.
+    public func sharedWithMeOwners() async -> AsyncStream<[OwnerDisplay?]> {
+        let updates = await viewerStore.updates()
+        return AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            let task = Task {
+                var last: [OwnerDisplay?]?
+                for await list in updates {
+                    let owners = list.map(\.card.owner)
+                    guard owners != last else { continue }
+                    last = owners
+                    continuation.yield(owners)
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
 }
 
 // MARK: - The recipient's calls

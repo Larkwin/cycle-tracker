@@ -3,18 +3,19 @@ import CycleFeatures
 import CycleTheme
 import SwiftUI
 
-/// "Shared with me" connected to its view model (task 8.9). It syncs only
-/// while the app is active (`isActive`), and every sync starts with each card
-/// checking, so cached data is never shown as current (Req 12.4). Pull to
-/// refresh checks again at once.
+/// "Shared with me" connected to its view model (task 8.9, and task 8.15 in
+/// tracker mode). It syncs only while it is open and the app is active
+/// (`isActive`), and every run starts with each card checking, so cached data
+/// is never shown as current (Req 12.4). Pull to refresh checks again at once.
 struct SharedWithMeScreen: View {
     let model: SharedWithMeViewModel
+    /// The app is active. The model runs only while this screen is open and
+    /// this is true.
     let isActive: Bool
-    let onOpenSettings: () -> Void
-    let onStartTracking: () -> Void
+    let placement: SharedWithMePlacement
 
     var body: some View {
-        SharedWithMeView(cards: model.cards, onOpenSettings: onOpenSettings, onStartTracking: onStartTracking)
+        SharedWithMeView(cards: model.cards, placement: placement)
             .refreshable { await model.refresh() }
             .task(id: isActive) {
                 guard isActive else { return }
@@ -23,16 +24,28 @@ struct SharedWithMeScreen: View {
     }
 }
 
-/// "Shared with me" (artboard "Shared with me (viewer)"; Req 8.10 to 8.12,
-/// 8.16, 12.3, 12.4): the one destination in viewer-only mode, with no tab
-/// bar. The title with a Settings button, the intro, one card per connection
-/// in the order they were made, then "Want to track your own cycle?" and
-/// "Start tracking". Nothing here can change another person's data
-/// (Req 8.11).
+/// Where "Shared with me" is shown. The cards, the checking state, the offline
+/// banner and the empty card are the same in both.
+enum SharedWithMePlacement {
+    /// Viewer-only mode's one destination: a Settings button by the title, and
+    /// "Start tracking" at the end.
+    case viewerOnly(onOpenSettings: () -> Void, onStartTracking: () -> Void)
+    /// Tracker mode (task 8.15): pushed from the row at the bottom of the
+    /// Circle, with a back link to the Circle. No Settings button, because
+    /// Settings is on Today, and no "Start tracking".
+    case circle(onBack: () -> Void)
+}
+
+/// "Shared with me" (artboard "Shared with me (viewer)"; Req 8.10 to 8.13,
+/// 8.16, 12.3, 12.4). In viewer-only mode it is the one destination, with no
+/// tab bar: the title with a Settings button, the intro, one card per
+/// connection in the order they were made, then "Want to track your own
+/// cycle?" and "Start tracking". In tracker mode it is pushed from the Circle,
+/// with a back link instead of the Settings button and no footer. Nothing here
+/// can change another person's data (Req 8.11).
 struct SharedWithMeView: View {
     let cards: [SharedWithMeCard]
-    var onOpenSettings: () -> Void = {}
-    var onStartTracking: () -> Void = {}
+    var placement: SharedWithMePlacement = .viewerOnly(onOpenSettings: {}, onStartTracking: {})
     /// false lays the screen out without its scroll view, for render tests.
     var scrolls = true
 
@@ -45,9 +58,7 @@ struct SharedWithMeView: View {
     var body: some View {
         container {
             VStack(alignment: .leading, spacing: 16) {
-                ScreenHeader(title: text(.viewerTitle)) {
-                    HeaderButton(text(.navSettings), symbol: .settings, action: onOpenSettings)
-                }
+                header
                 Text(text(.viewerIntro))
                     .themeFont(.body)
                     .foregroundStyle(theme.colors.muted)
@@ -67,8 +78,10 @@ struct SharedWithMeView: View {
                         }
                     }
                 }
-                footer
-                    .padding(.top, 8)
+                if case .viewerOnly(_, let onStartTracking) = placement {
+                    footer(onStartTracking)
+                        .padding(.top, 8)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, theme.shapes.screenPadding)
@@ -78,7 +91,25 @@ struct SharedWithMeView: View {
         .background(theme.colors.ground.ignoresSafeArea())
     }
 
-    private var footer: some View {
+    /// The title, with the Settings button in viewer-only mode, or the back
+    /// link to the Circle above it in tracker mode, as on the Circle's pushed
+    /// screens.
+    @ViewBuilder
+    private var header: some View {
+        switch placement {
+        case .viewerOnly(let onOpenSettings, _):
+            ScreenHeader(title: text(.viewerTitle)) {
+                HeaderButton(text(.navSettings), symbol: .settings, action: onOpenSettings)
+            }
+        case .circle(let onBack):
+            VStack(alignment: .leading, spacing: 6) {
+                CircleBackLink(title: text(.tabCircle), action: onBack)
+                ScreenHeader(title: text(.viewerTitle))
+            }
+        }
+    }
+
+    private func footer(_ onStartTracking: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(text(.viewerTrackPrompt))
                 .themeFont(.bodyStrong)

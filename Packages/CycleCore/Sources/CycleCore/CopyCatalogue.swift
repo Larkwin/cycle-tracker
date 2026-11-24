@@ -146,6 +146,8 @@ public enum Copy: String, CaseIterable, Sendable {
     case personRemove, personRemoveConfirmTitle, personRemoveConfirmBody
     case circleStatusAwaitingApproval, circleInviteNotSent, circleTryAgain, circleNewInvite, circleShowInvite
     case circleActionFailed, circleStopAllPending
+    case circleSharedWithMeOne, circleSharedWithMeMany, circleSharedWithMeSomeone, circleSharedWithMePeople
+    case circleSharedWithMeSomeoneElse, circleSharedWithMeOthers
 
     // MARK: Viewer
     case viewerTitle, viewerIntro, viewerNameWithPronouns, viewerUpdatedJustNow
@@ -566,6 +568,17 @@ public enum Copy: String, CaseIterable, Sendable {
         case .circleActionFailed: (.circle, "Couldn’t do that right now. Check your connection and try again.")
         case .circleStopAllPending:
             (.circle, "Sharing hasn’t stopped yet because the app couldn’t reach our server. It stops for everyone the next time the app is open and online.")
+        // Added in task 8.15: the "Shared with me" row at the bottom of Circle,
+        // under the heading "Shared with me", naming who shares with this
+        // phone. `{names}` is a list such as "Alex and Jo", which can end in
+        // "someone else" or "{count} others" for connections with no name yet.
+        // Draft: listed in docs/end-of-cycle-checks.md, "Draft copy needs a review".
+        case .circleSharedWithMeOne: (.circle, "{name} shares with you")
+        case .circleSharedWithMeMany: (.circle, "{names} share with you")
+        case .circleSharedWithMeSomeone: (.circle, "Someone shares with you")
+        case .circleSharedWithMePeople: (.circle, "{count} people share with you")
+        case .circleSharedWithMeSomeoneElse: (.circle, "someone else")
+        case .circleSharedWithMeOthers: (.circle, "{count} others")
 
         // Viewer (Req 8.10, 8.11, 8.12, 8.16, 12.3, 12.4). `{bleed}` is the owner's word.
         case .viewerTitle: (.viewer, "Shared with me")

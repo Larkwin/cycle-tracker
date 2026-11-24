@@ -529,7 +529,65 @@ final class CircleViewModelTests: XCTestCase {
         try await waitUntil("the changed copy") { service.lines.filter { $0 == "PUT \(snapshotPath)" }.count == 2 }
     }
 
+    // MARK: Shared with me (task 8.15)
+
+    /// The row at the bottom of the Circle shows only while the phone has a
+    /// connection as someone's Viewer, names who shares, and follows each
+    /// change. It asks the service for nothing.
+    func testTheSharedWithMeRowShowsOnlyWithAConnectionAndFollowsWhoShares() async throws {
+        let h = try await CircleHarness(self)
+        XCTAssertNil(h.model.content?.sharedWithMe, "no connection: no row")
+
+        h.sharing.sharers = [OwnerDisplay(name: "Alex"), OwnerDisplay(name: "Jo")]
+        try await waitUntil("the row") { h.model.content?.sharedWithMe != nil }
+        XCTAssertEqual(h.model.content?.sharedWithMe?.names, ["Alex", "Jo"])
+        XCTAssertEqual(h.model.content?.sharedWithMe?.title(locale: Self.britishEnglish), "Alex and Jo share with you")
+        XCTAssertEqual(h.model.content?.people, [], "the row is not a person in the Circle")
+
+        // A tracker who accepts another invite: the new connection has no copy yet.
+        h.sharing.sharers.append(nil)
+        try await waitUntil("the new connection") { h.model.content?.sharedWithMe?.unnamed == 1 }
+        XCTAssertEqual(h.model.content?.sharedWithMe?.title(locale: Self.britishEnglish),
+                       "Alex, Jo and someone else share with you")
+
+        h.sharing.sharers = []
+        try await waitUntil("the row to go") { h.model.content?.sharedWithMe == nil }
+        XCTAssertEqual(h.sharing.calls, [], "nothing was sent for the row")
+        XCTAssertEqual(h.sharing.polls, [])
+    }
+
+    /// A relaunched Circle reads the connections at once.
+    func testARelaunchedCircleShowsTheRowAtOnce() async throws {
+        let h = try await CircleHarness(self)
+        h.sharing.sharers = [OwnerDisplay(name: "Morgan", pronouns: "they/them")]
+        let next = try await h.relaunched()
+        try await waitUntil("the row") { next.content?.sharedWithMe != nil }
+        XCTAssertEqual(next.content?.sharedWithMe?.title(locale: Self.britishEnglish), "Morgan shares with you")
+    }
+
+    func testTheRowSaysWhoSharesInEachCase() throws {
+        func title(_ names: [String?], _ locale: Locale = Self.britishEnglish) throws -> String {
+            let owners = names.map { name in name.map { OwnerDisplay(name: $0) } }
+            return try XCTUnwrap(CircleSharedWithMe(owners: owners)).title(locale: locale)
+        }
+        XCTAssertNil(CircleSharedWithMe(owners: []), "no connection: no row")
+        XCTAssertEqual(try title(["Alex"]), "Alex shares with you")
+        XCTAssertEqual(try title(["Alex", "Jo"]), "Alex and Jo share with you")
+        XCTAssertEqual(try title(["Alex", "Jo", "Sam"]), "Alex, Jo and Sam share with you")
+        XCTAssertEqual(try title(["Alex", "Jo", "Sam"], Locale(identifier: "en_US")),
+                       "Alex, Jo, and Sam share with you", "listed in the phone's style")
+        XCTAssertEqual(try title(["  Alex ", "Alex"]), "Alex shares with you", "one owner sharing twice, trimmed")
+        // No copy yet, or an owner who gave no name.
+        XCTAssertEqual(try title([nil]), "Someone shares with you")
+        XCTAssertEqual(try title([nil, " "]), "2 people share with you")
+        XCTAssertEqual(try title(["Alex", nil]), "Alex and someone else share with you")
+        XCTAssertEqual(try title(["Alex", nil, ""]), "Alex and 2 others share with you")
+        XCTAssertEqual(CircleSharedWithMe(owners: [OwnerDisplay(name: "Alex"), nil])?.names, ["Alex"])
+    }
+
     // MARK: Helpers
+
+    private static let britishEnglish = Locale(identifier: "en_GB")
 
     static func bind(_ inviteID: UUID, mac: UInt8 = 2) -> BindForApproval {
         BindForApproval(inviteID: inviteID, displayName: "Alex", checkCode: "4815",
@@ -732,6 +790,25 @@ final class FakeCircleSharing: CircleSharing {
 
     func flushUploads() {
         flushes += 1
+    }
+
+    /// Who shares with this phone, as the test sets it. Each change goes to
+    /// every open stream.
+    var sharers: [OwnerDisplay?] = [] {
+        didSet { for continuation in ownerStreams.values { continuation.yield(sharers) } }
+    }
+    private var ownerStreams: [UUID: AsyncStream<[OwnerDisplay?]>.Continuation] = [:]
+
+    func sharedWithMeOwners() async -> AsyncStream<[OwnerDisplay?]> {
+        let (stream, continuation) = AsyncStream.makeStream(of: [OwnerDisplay?].self,
+                                                            bufferingPolicy: .bufferingNewest(1))
+        let id = UUID()
+        ownerStreams[id] = continuation
+        continuation.yield(sharers)
+        continuation.onTermination = { [weak self] _ in
+            Task { @MainActor in self?.ownerStreams[id] = nil }
+        }
+        return stream
     }
 
     private func end(_ inviteID: UUID) {

@@ -111,6 +111,12 @@ struct ViewerPreviewChrome: ViewModifier {
     SharedWithMeView(cards: [ViewerPreviewFixture.checking]).modifier(ViewerPreviewChrome())
 }
 
+#Preview("From Circle") {
+    SharedWithMeView(cards: [ViewerPreviewFixture.current, ViewerPreviewFixture.nothing],
+                     placement: .circle(onBack: {}))
+        .modifier(ViewerPreviewChrome())
+}
+
 #Preview("Enter the code") {
     RecipientInviteView(model: RecipientPreviewFixture.enterCode, actions: RecipientInviteActions(close: {}))
         .modifier(ViewerPreviewChrome())

@@ -64,6 +64,16 @@ import Observation
 //   app open and the next poll here, and until it has, the Circle says sharing
 //   hasn't stopped yet.
 //
+// Shared with me (task 8.15)
+// - `CircleContent.sharedWithMe` names who shares with this phone, read from
+//   the stored connections through `CircleSharing.sharedWithMeOwners()`. A
+//   tracker who accepted someone's invite, and a Viewer who chose "Start
+//   tracking", find their connections in a row at the bottom of the Circle,
+//   which opens "Shared with me". It is nil while there is no connection.
+// - Nothing is fetched for the row: "Shared with me" syncs only while it is
+//   open. Until a connection's first copy arrives, the row can't name its
+//   owner and says "Someone shares with you".
+//
 // A person whose approved grant is never collected (the recipient removed the
 // invite, or didn't open the app within 30 days of approval) shows as active.
 // This is accepted: the owner can remove them and invite them again.
@@ -99,6 +109,12 @@ public protocol CircleSharing: AnyObject {
     func discardGrant(_ grant: GrantID)
     /// `ShareUploadCoordinator.flushNow()`.
     func flushUploads()
+    /// Who shares with this phone, as their Viewer (Req 8.13): the owner of
+    /// each connection, in the order the connections were made, at once and
+    /// after each change, until the iterating task is cancelled. nil for a
+    /// connection whose first copy hasn't arrived. Reads what is stored and
+    /// fetches nothing.
+    func sharedWithMeOwners() async -> AsyncStream<[OwnerDisplay?]>
 }
 
 /// A person's state in the Circle.
@@ -199,6 +215,57 @@ public struct CircleInvite: Hashable, Sendable, Identifiable {
     }
 }
 
+/// The "Shared with me" row at the bottom of the Circle (task 8.15; Req 8.13):
+/// who shares with this phone, as their Viewer. The Circle shows it only while
+/// the phone has at least one connection, and the row opens "Shared with me".
+public struct CircleSharedWithMe: Hashable, Sendable {
+    /// Each owner's name once, trimmed, in the order the connections were made.
+    public let names: [String]
+    /// Connections with no name to show: their first copy hasn't arrived, or
+    /// the owner gave no name.
+    public let unnamed: Int
+
+    /// nil when there are no connections.
+    public init?(owners: [OwnerDisplay?]) {
+        guard !owners.isEmpty else { return nil }
+        var names: [String] = []
+        var unnamed = 0
+        for owner in owners {
+            let name = owner?.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if name.isEmpty {
+                unnamed += 1
+            } else if !names.contains(name) {
+                names.append(name)
+            }
+        }
+        self.names = names
+        self.unnamed = unnamed
+    }
+
+    /// The row: "Alex shares with you", "Alex and Jo share with you", "Alex
+    /// and someone else share with you", "Someone shares with you" or "2
+    /// people share with you". Names are listed in `locale`'s style.
+    public func title(locale: Locale) -> String {
+        let lexicon = Lexicon()
+        guard !names.isEmpty else {
+            return unnamed == 1
+                ? render(.circleSharedWithMeSomeone, lexicon: lexicon)
+                : render(.circleSharedWithMePeople, lexicon: lexicon, values: [.count: String(unnamed)])
+        }
+        var items = names
+        switch unnamed {
+        case 0: break
+        case 1: items.append(render(.circleSharedWithMeSomeoneElse, lexicon: lexicon))
+        default: items.append(render(.circleSharedWithMeOthers, lexicon: lexicon, values: [.count: String(unnamed)]))
+        }
+        guard items.count > 1 else {
+            return render(.circleSharedWithMeOne, lexicon: lexicon, values: [.name: items[0]])
+        }
+        return render(.circleSharedWithMeMany, lexicon: lexicon,
+                      values: [.names: items.formatted(.list(type: .and).locale(locale))])
+    }
+}
+
 /// Everything the Circle screen shows.
 public struct CircleContent: Hashable, Sendable {
     public var people: [CirclePerson]
@@ -210,15 +277,18 @@ public struct CircleContent: Hashable, Sendable {
     public var stopAllPending: Bool
     public var isStoppingAll: Bool
     public var failure: CircleFailure?
+    /// The "Shared with me" row: nil while the phone has no connection.
+    public var sharedWithMe: CircleSharedWithMe?
 
     public init(people: [CirclePerson], lexicon: Lexicon, today: LocalDay, stopAllPending: Bool = false,
-                isStoppingAll: Bool = false, failure: CircleFailure? = nil) {
+                isStoppingAll: Bool = false, failure: CircleFailure? = nil, sharedWithMe: CircleSharedWithMe? = nil) {
         self.people = people
         self.lexicon = lexicon
         self.today = today
         self.stopAllPending = stopAllPending
         self.isStoppingAll = isStoppingAll
         self.failure = failure
+        self.sharedWithMe = sharedWithMe
     }
 
     /// The approval cards and "Couldn't confirm this person" cards, above the
@@ -267,6 +337,9 @@ public final class CircleViewModel {
     private var busy: Set<UUID> = []
     private var pending: [UUID: PendingCategories] = [:]
     private var savedCounts: [UUID: Int] = [:]
+    /// The owner of each connection this phone has as a Viewer, followed
+    /// while `run()` runs.
+    private var sharers: [OwnerDisplay?] = []
     @ObservationIgnored private var writeChain: Task<Void, Never>?
 
     /// - Parameters:
@@ -296,7 +369,7 @@ public final class CircleViewModel {
         }
         return CircleContent(people: people, lexicon: Lexicon(periodWord: latest.settings.periodWord),
                              today: clock.today(), stopAllPending: stopAllPending, isStoppingAll: isStoppingAll,
-                             failure: failure)
+                             failure: failure, sharedWithMe: CircleSharedWithMe(owners: sharers))
     }
 
     /// Exactly what a Viewer with `categories` would get now, built by the
@@ -321,15 +394,30 @@ public final class CircleViewModel {
 
     // MARK: Running
 
-    /// Follows the store until the calling task is cancelled or the store's
-    /// stream finishes.
+    /// Follows the store, and who shares with this phone for the "Shared with
+    /// me" row, until the calling task is cancelled or the store's stream
+    /// finishes. The row reads the stored connections and fetches nothing:
+    /// "Shared with me" syncs only while it is open.
     public func run() async {
         await refreshStopAllPending()
-        for await value in store.observe() {
-            latest = value
-            prune(countingNewValue: true)
-            refreshInvites()
+        let owners = await sharing?.sharedWithMeOwners()
+        await withTaskGroup(of: Void.self) { group in
+            if let owners {
+                group.addTask {
+                    for await list in owners { await self.sharersChanged(list) }
+                }
+            }
+            for await value in store.observe() {
+                latest = value
+                prune(countingNewValue: true)
+                refreshInvites()
+            }
+            group.cancelAll()
         }
+    }
+
+    private func sharersChanged(_ owners: [OwnerDisplay?]) {
+        if owners != sharers { sharers = owners }
     }
 
     /// Polls the open invites now and every 5 seconds, until the calling task

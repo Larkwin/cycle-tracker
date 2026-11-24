@@ -195,7 +195,7 @@ canRead(viewer, grant) =
 
 The Viewer app must also delete its local copy. The one-minute target "while online" is met by three triggers:
 
-1. Foreground: poll every 15 seconds. When the device has a network path, the app never renders cached data before a sync completes. It shows a neutral waiting state, "Checking for changes…", on each card and retries (Req 12.4). Cached data is shown without a sync only when there is no network path (Req 12.3).
+1. Foreground: poll every 15 seconds while "Shared with me" is open, in either mode. When the device has a network path, the app never renders cached data before a sync completes. It shows a neutral waiting state, "Checking for changes…", on each card and retries (Req 12.4). Cached data is shown without a sync only when there is no network path (Req 12.3).
 2. Background: a background refresh task. iOS decides when it runs, so it is best effort. The first version has no push.
 3. Offline: nothing can be learned, so the last snapshot stays visible with its last-synced time (Req 12.3). The next successful sync wipes it if access was revoked.
 
@@ -236,7 +236,7 @@ stateDiagram-v2
 - Settings in viewer-only mode has the theme, the app lock, the privacy summary and delete everything, and no export. Its theme is stored in the `settings` row, which the app reads and writes without a `LogStore`. Delete everything runs the same saga as in tracker mode; the server step deletes the account, which purges the grants made to it and the invites it redeemed.
 - A `ViewerStore` exposes read-only access to cached snapshots. No write API for another person's data exists in the client at all.
 - The service enforces it too: `PUT snapshot` is allowed only for the grant's owner. A Viewer's attempt returns 403.
-- A viewer-only user can later choose "Start tracking" to move to `.tracker`. Mutual sharing (Req 8.13) is two independent grants, one in each direction, each with its own key and categories.
+- A viewer-only user can later choose "Start tracking" to move to `.tracker`. Their connections stay, and once onboarding is done they show in the "Shared with me" row at the bottom of Circle. Mutual sharing (Req 8.13) is two independent grants, one in each direction, each with its own key and categories. A tracker who accepts someone's invite finds that connection in the same row.
 - What a Viewer sees follows the owner's chosen word and optional name and pronouns, which travel inside the encrypted snapshot (Req 1.7, 7.2).
 
 ## Components and Interfaces
@@ -477,8 +477,9 @@ Tracker mode (a person tracking their own cycle):
 - Calendar → Daily entry for a tapped day, today or earlier only (Req 2.5, 5.3).
 - Circle → Add a person → Preview → Invite → back to Circle, where the person shows as invited.
 - Circle → a person (person detail, not designed yet).
+- Circle → "Shared with me" (the row at the bottom of Circle, shown only while the phone has a connection as someone's Viewer) → back to Circle (Req 8.13).
 
-Viewer-only mode: one screen, "Shared with me", with no tab bar (Req 8.12).
+Viewer-only mode: one screen, "Shared with me", with no tab bar (Req 8.12). It is the same screen tracker mode opens from Circle.
 
 #### Visual system
 
@@ -632,13 +633,14 @@ The later-than-usual state is dismissible per range (see the prediction algorith
 - "Past cycles": one row per cycle with the start date on the left, then "26 days · {word} 5 days" on the right, and a bar under it: a bleed-colour segment for the bleed days and an `edge` segment for the rest, about 10.7 pt per day. The current cycle reads "1 Nov · this cycle" and "day 11 · {word} 5 days", and its bar ends in a dashed segment up to the predicted start.
 - VoiceOver label pattern for a day: "Today, 11 November, {word} logged, other entries".
 
-##### Circle (artboard "Circle") — Req 8.1, 8.2, 8.14, 8.15, 8.18
+##### Circle (artboard "Circle") — Req 8.1, 8.2, 8.13, 8.14, 8.15, 8.18
 
 - Title "Circle". Intro: "Nothing is shared until you switch it on, one person and one category at a time."
 - Approval card, shown when someone redeems an invite: "{label} accepted your invite", "They chose the name {display name}. Check their screen shows the same code before you approve.", the check code in large type, and buttons "Approve" and "Decline" (Req 8.18). The check code is four digits; the mockup shows three. "Decline" ends the invite at once.
 - A card per person: a round avatar with their initial, the label, a status ("Active" or "Invited · waiting for them to accept"), and a chip for each category that is switched on, in that category's colour. Tapping a card opens person detail (not designed yet).
 - Primary button "Add a person".
 - Text button "Stop all sharing" with "Removes everyone at once. Nobody is told." It needs a confirmation (not designed yet).
+- A "Shared with me" section at the bottom, below "Stop all sharing", shown only while the phone has at least one connection as someone's Viewer (Req 8.13). It is not in the mockup. Under the heading "Shared with me", one row names who shares, for example "Alex and Jo share with you", and opens "Shared with me" (below). The names are the owners' names from the last copies received. Before a connection's first copy arrives, or when its owner gave no name, the row can't name them and says "Someone shares with you" (or "Alex and someone else share with you" with other names). The row reads what the phone has stored and fetches nothing. The section keeps what can only be read apart from the Circle's controls. It covers a tracker who accepted someone's invite and a Viewer who chose "Start tracking", whose connections show there once onboarding is done. In tracker mode Settings stays on Today.
 
 ##### Add a person (artboard "Add a person") — Req 8.2, 8.3, 8.5, 8.6
 
@@ -671,15 +673,16 @@ The later-than-usual state is dismissible per range (see the prediction algorith
 - Panel: "Then you approve them. When {label} joins, you'll see the name they chose and a short check code. Nothing is shared until you approve."
 - "Done" returns to Circle, where the person shows as invited.
 
-##### Shared with me (artboard "Shared with me (viewer)") — Req 8.10 to 8.12, 8.16, 12.3, 12.4
+##### Shared with me (artboard "Shared with me (viewer)") — Req 8.10 to 8.13, 8.16, 12.3, 12.4
 
-- No tab bar. Title "Shared with me", a Settings button, and "What people choose to share with you. Nothing here can be changed from your phone."
+- One screen, shown two ways. In viewer-only mode it is the only destination, with no tab bar, a Settings button by the title and the footer below. In tracker mode it is pushed from the row at the bottom of Circle, with the back link "Circle" in place of the Settings button (Settings is on Today) and no footer. The cards, their states and the syncing are the same both ways: it syncs only while it is open and the app is active.
+- Title "Shared with me", and "What people choose to share with you. Nothing here can be changed from your phone."
 - One card per person who shares, in the order the connections were made: avatar, the owner's name with their pronouns after it if they gave any (for example "Morgan · they/them"; not in the mockup), and "Updated just now" or "Last updated 2 hours ago" (the time of the Viewer's last sync).
 - Each shared category is a panel in its category colour, written with the owner's word (the sample owner Alex uses "visitor": "Next visitor in 5–8 days").
 - Offline: a banner inside the card, "You're offline. This is what {name} last shared." (Req 12.3)
 - Checking: "Checking for changes…" in place of the time, with grey placeholder lines (Req 12.4).
 - Nothing to show: "Nothing to show right now." The mockup gives this card the same "Updated" line as any other card, which is not required in the first version. This one card covers a category switched off, nothing logged, and the Viewer having been removed (Req 8.10, 8.16).
-- Footer: "Want to track your own cycle?" and "Start tracking".
+- Footer, in viewer-only mode only: "Want to track your own cycle?" and "Start tracking".
 
 #### Accessibility
 

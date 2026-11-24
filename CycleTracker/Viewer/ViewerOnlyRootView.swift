@@ -45,8 +45,8 @@ struct ViewerOnlyRootView: View {
             .id(route)
         } else {
             SharedWithMeScreen(model: models.sharedWithMe, isActive: scenePhase == .active,
-                               onOpenSettings: openSettings,
-                               onStartTracking: { Task { await composition.startTracking() } })
+                               placement: .viewerOnly(onOpenSettings: openSettings,
+                                                      onStartTracking: { Task { await composition.startTracking() } }))
         }
     }
 

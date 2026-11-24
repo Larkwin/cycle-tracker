@@ -316,6 +316,12 @@ Scope follows the design's first version:
   - [ ]* 8.14 Write UI and copy unit tests
     - Copy lint for banned terms, four navigation destinations, Circle within two taps of Today, defaults (themes at least four, sexual trackers off), onboarding at most four screens with skips, calendar mark shapes distinct, 600 ms animation cap
     - _Requirements: 1.1, 3.8, 5.2, 7.1, 7.3, 8.14, 11.3, 11.4, 11.5, 11.9_
+  - [x] 8.15 Build "Shared with me" in tracker mode
+    - A "Shared with me" section at the bottom of Circle, below "Stop all sharing", shown only while the phone has at least one connection. Its one row names who shares, for example "Alex and Jo share with you", and opens "Shared with me". Showing the row fetches nothing
+    - The same "Shared with me" screen viewer-only mode uses, pushed from Circle with a back link to Circle, without its Settings button and without the "Start tracking" footer. It syncs only while it is open and the app is active, with the same checking state, offline banner and empty card as in viewer-only mode
+    - Both ways in: a tracker who accepts an invite, and a Viewer who chooses "Start tracking", whose connections show there once onboarding is done
+    - The new wording goes in `CopyCatalogue` with the other Circle strings, and `CopyLintTests` pass
+    - _Requirements: 8.10, 8.11, 8.13, 8.16, 12.3, 12.4_
 
 - [ ] 9. Checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
@@ -386,7 +392,7 @@ Scope follows the design's first version:
     { "id": 7, "tasks": ["7.3"] },
     { "id": 8, "tasks": ["7.9"] },
     { "id": 9, "tasks": ["8.8", "8.9"] },
-    { "id": 10, "tasks": ["8.14"] },
+    { "id": 10, "tasks": ["8.14", "8.15"] },
     { "id": 11, "tasks": ["9"] },
     { "id": 12, "tasks": ["10.1", "11.1"] },
     { "id": 13, "tasks": ["10.2", "11.2"] },
