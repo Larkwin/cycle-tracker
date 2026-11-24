@@ -23,7 +23,15 @@ import UserNotifications
 //   been answered (for example from imported settings) sends nothing.
 // - Each pass makes the pending `reminder.*` requests match the plan exactly. Those not in
 //   the plan are removed, and the planned ones are added, which replaces a pending request
-//   with the same identifier. Requests with any other identifier are never touched.
+//   with the same identifier. Requests with any other identifier are never touched by a
+//   pass.
+// - `removeAllReminders()` removes every pending request at once
+//   (`removeAllPendingNotificationRequests`) without listing them first, since all of the
+//   app's notification requests are reminders. On a phone where the app has never asked
+//   iOS anything about notifications, the list can go unanswered for a long time (more
+//   than 40 seconds on a new simulator), and delete everything must not wait for it. A
+//   pass that is still running is cancelled first, so it neither holds the removal up nor
+//   adds a reminder after it.
 // - The user word passed to `planReminders` is `StoredSettings.periodWord` as typed, not
 //   `Lexicon.word`. They differ only when the stored word is blank or reserved, and then
 //   `Lexicon.word` is "bleed", which the default text never contains anyway. So the typed
@@ -168,9 +176,16 @@ public final class ReminderScheduler {
         await runPass(toward: .plan(state))
     }
 
-    /// Removes every pending `reminder.*` notification, whatever the settings say, for
-    /// example while deleting everything. A later `reschedule(for:)` plans again.
+    /// Removes every pending notification, whatever the settings say, for example while
+    /// deleting everything. All of the app's notification requests are reminders, so
+    /// they all go at once, without asking iOS for the list (see the decisions above).
+    /// A pass that is still running is cancelled and awaited first; it gives up any
+    /// question iOS hasn't answered. A later `reschedule(for:)` plans again.
     public func removeAllReminders() async {
+        while let running = pass {
+            running.cancel()
+            await running.value
+        }
         await runPass(toward: .nothing)
     }
 
@@ -258,7 +273,9 @@ public final class ReminderScheduler {
         let wanted: [ReminderRequest]
         switch target {
         case .nothing:
-            wanted = []
+            center.removeAllPendingRequests()
+            applied = Applied(requests: [], timeZone: timeZone.identifier)
+            return
         case let .plan(state):
             let plan = Self.plan(for: state, now: clock.now(), timeZone: timeZone)
             if plan.isEmpty {

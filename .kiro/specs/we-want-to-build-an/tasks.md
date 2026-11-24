@@ -326,10 +326,16 @@ Scope follows the design's first version:
     - Invite wiring: an invite link, which task 7.9 hands on to the app composition, opens the recipient's screens, each open invite in `invite_local` is polled once at app open, and `SyncClient` invite outcomes reach the owner's approval card, the recipient's waiting screens and the invite secret rules (task 7.7). Removing the only invite on a phone with nothing else on it returns the app to the start screen a new install shows. The stored app mode becomes `.viewerOnly` only when the first connection is added after a passing grant key check, so removing the invite before then leaves the phone exactly as a new install
     - Confirm the app contacts only the Sharing Service host and links no analytics or advertising SDK
     - _Requirements: 8.4, 8.12, 9.3, 12.1, 12.2_
-  - [ ]* 10.2 Write integration tests
-    - Two simulators against a local service: invite, approve, share, remove, cache cleared within one minute in the foreground
-    - Offline Viewer keeps data then clears on reconnect; delete in airplane mode, with server failure, with local failure and with kills at each step; viewer-only install creates no `LogStore`; airplane-mode logging, calendar, insights and predictions
-    - _Requirements: 8.4, 8.9, 8.12, 9.7, 9.10, 12.1, 12.3_
+  - [x]* 10.2 Write integration tests
+    - A Swift test with two `SyncClient`s, each with its own keys, against the deployed dev stack `SharingDev`: invite, redeem and approve, with the same check code on both phones and the owner opening the sealed name; upload and fetch a snapshot; remove the person and expect the empty result; stop all sharing; and delete both accounts. Both accounts are deleted at the end even when a step fails, so nothing is left on `SharingDev`. It is skipped unless `SHARING_DEV_URL` is set, so routine `swift test` runs stay offline
+    - The service's own tests replay every fixture scenario in `fixtures/transitions/` whose `appliesTo` includes `service` against the handler with DynamoDB Local, including the concurrent steps and the injected faults, and include the test that a Viewer's `PUT /grants/{id}/snapshot` returns `403`
+    - Revocation of an offline Viewer: data stays visible with the last-synced time, then clears on reconnect. Revocation with the app in the background, through the background refresh task, is best effort and not a pass criterion
+    - Delete in airplane mode makes the data unreadable at once and ends sharing after reconnecting; with a forced server failure it shows no data and retries; with a forced local cleanup failure it retries on relaunch; and a kill at each step resumes from the delete intent
+    - Network allow-list: the app contacts only the Sharing Service host, and no analytics or advertising SDK is linked
+    - A fresh install in viewer-only mode shows no tracking screens and creates no `LogStore`
+    - Airplane mode: logging, calendar, insights and predictions all work
+    - The two-phone test on the Release build is one of design.md's "Manual checks", not part of this task
+    - _Requirements: 8.4, 8.9, 8.11, 8.12, 9.3, 9.7, 9.10, 12.1, 12.3_
 
 - [ ] 11. Deferrable: CSV decoding
   - [x] 11.1 Implement CSV decoding in `ExportCodec`

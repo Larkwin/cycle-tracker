@@ -321,6 +321,88 @@ final class SharingWiringTests: XCTestCase {
         XCTAssertNil(background.viewer)
     }
 
+    // MARK: Airplane mode (Req 12.1)
+
+    /// Airplane mode: no network path, and every request fails as it does
+    /// with no connection. A tracker who shares with someone logs today's
+    /// bleed, and Today, the calendar, insights and the prediction all follow.
+    /// The share waits in the outbox, and no upload is sent.
+    func testInAirplaneModeLoggingTheCalendarInsightsAndPredictionsAllWork() async throws {
+        let today = Self.today
+        let device = try Device(self)
+        try await device.finishedOnboarding()
+        let grant = GrantID(rawValue: UUID().uuidString)
+        try await device.previousRun { store in
+            // Three bleeds 28 days apart: two full cycles, one short of insights.
+            for start in [today - 84, today - 56, today - 28] {
+                for offset in 0..<5 { try await store.setBleed(start + offset, flow: .medium) }
+            }
+            // Shared with someone, so each change has an upload to wait for.
+            let member = try await store.addCircleMember(label: "Robin", categories: [.cycleAndPrediction, .bleedDays])
+            try await store.setCircleMemberState(.active, grantID: grant, grantBindMac: Data(repeating: 7, count: 32),
+                                                 for: member.id)
+        }
+        _ = try SharingIdentity.loadOrCreate(in: device.secrets)
+        try GrantKeys.store(SymmetricKey(size: .bits256), for: grant, in: device.secrets)
+        let offline = SharingStubService { _ in .failure(.notConnectedToInternet) }
+        let composition = device.makeComposition(sharing: device.sharing(offline, online: false))
+
+        await composition.launch()
+
+        guard case .tracker(let session, let scope) = composition.phase, let models = scope.content else {
+            return XCTFail("expected the tabs, got \(composition.phase.kind)")
+        }
+        try await waitUntil("the tabs' first content") {
+            models.today.content != nil && models.calendar.content != nil && models.insights.content != nil
+        }
+        XCTAssertEqual(models.log.state?.cycle.currentCycleDay, 29)
+        guard case .notYet? = models.insights.content?.summary else {
+            return XCTFail("two full cycles: insights need one more")
+        }
+
+        // Logging.
+        await models.today.logToday()
+
+        XCTAssertEqual(models.today.content?.todayBleed?.origin, .user)
+        XCTAssertEqual(models.today.content?.saveFailed, false)
+        try await waitUntil("the change to reach every tab") { models.log.state?.log.days[today]?.bleed != nil }
+        let stored = try await session.store.snapshot()
+        XCTAssertEqual(stored.days[today]?.bleed?.origin, .user, "saved on the phone")
+
+        // Predictions: a new cycle starts today, and the next bleed moves about four weeks ahead.
+        XCTAssertEqual(models.log.state?.cycle.currentCycleDay, 1)
+        guard case .estimate(let range, _, _)? = models.log.state?.cycle.prediction else {
+            return XCTFail("expected a prediction, got \(String(describing: models.log.state?.cycle.prediction))")
+        }
+        XCTAssertGreaterThan(range.lowerBound, today + 20)
+
+        // The calendar marks today's bleed, and the predicted days next month.
+        let thisMonth = try XCTUnwrap(models.calendar.content)
+        XCTAssertEqual(thisMonth.grid.days.first { $0.day == today }?.marks.contains(.loggedBleed), true)
+        models.calendar.showNextMonth()
+        let nextMonth = try XCTUnwrap(models.calendar.content)
+        let predicted = nextMonth.grid.days.filter { $0.marks.contains(.predictedBleed) }.map(\.day)
+        XCTAssertFalse(predicted.isEmpty, "predicted days in \(nextMonth.grid.title)")
+        XCTAssertTrue(predicted.allSatisfy { range.contains($0) }, "\(predicted) inside \(range)")
+
+        // Insights: the third full cycle makes them appear.
+        XCTAssertEqual(models.insights.content?.cycleLengths, [28, 28, 28])
+        guard case .ready? = models.insights.content?.summary else {
+            return XCTFail("three full cycles: insights appear")
+        }
+
+        // The share waits for a network path.
+        let outbox = try XCTUnwrap(session.sharing?.outbox)
+        let deadline = ContinuousClock.now + .seconds(5)
+        var waiting = try await outbox.pendingCount()
+        while waiting == 0, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+            waiting = try await outbox.pendingCount()
+        }
+        XCTAssertEqual(waiting, 1, "one upload for the one grant, waiting")
+        XCTAssertEqual(offline.lines.filter { $0.hasPrefix("PUT") }, [], "no upload was sent")
+    }
+
     func testTheServiceHostComesFromTheSharingEnvironment() throws {
         let device = try Device(self)
         let service = SharingStubService()
@@ -340,12 +422,13 @@ private final class Counter {
 }
 
 extension Device {
-    /// Sharing against `service`, with the device's Keychain, a network path,
-    /// low PBKDF2 iterations and no waiting between retries.
-    func sharing(_ service: SharingStubService, backgroundSync: BackgroundShareSync? = nil,
+    /// Sharing against `service`, with the device's Keychain, a network path
+    /// unless `online` is false, low PBKDF2 iterations and no waiting between
+    /// retries.
+    func sharing(_ service: SharingStubService, online: Bool = true, backgroundSync: BackgroundShareSync? = nil,
                  onSchedule: @escaping @MainActor () -> Void = {}) -> SharingEnvironment {
         SharingEnvironment(baseURL: service.baseURL, session: service.session(), secrets: secrets,
-                           makePathMonitor: { FakePathMonitor(true) }, availability: AlwaysAvailableProtectedData(),
+                           makePathMonitor: { FakePathMonitor(online) }, availability: AlwaysAvailableProtectedData(),
                            backgroundSync: backgroundSync, scheduleBackgroundSync: onSchedule,
                            inviteIterations: 1000, sleeper: ImmediateSleeper())
     }

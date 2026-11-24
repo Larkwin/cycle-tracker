@@ -244,6 +244,10 @@ final class SilentNotificationCenter: UserNotificationCenter {
     func add(_ request: UNNotificationRequest) async throws {}
     func removePendingRequests(withIdentifiers identifiers: [String]) {}
 
+    /// How many times every pending request was removed, which needs no answer.
+    private(set) var removedAll = 0
+    func removeAllPendingRequests() { removedAll += 1 }
+
     private func silence<Value: Sendable>(_ fallback: Value) async -> Value {
         questions += 1
         let gate = CancelGate()

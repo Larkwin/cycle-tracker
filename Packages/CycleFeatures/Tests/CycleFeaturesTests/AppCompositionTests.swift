@@ -238,6 +238,36 @@ final class AppCompositionTests: XCTestCase {
         try await waitUntil("the data, still there") { models.log.state?.log.days[Self.today - 2] != nil }
     }
 
+    /// On a phone where the app has never asked iOS anything about notifications, iOS
+    /// can leave the reminders' first question unanswered for a long time (more than 40
+    /// seconds on a new simulator). Delete everything from Settings must still start at
+    /// once: it removes every pending request without asking for the list, and the
+    /// reminders' pass gives up the question it was waiting on.
+    func testDeleteEverythingInTrackerModeStartsAtOnceWhenTheSystemNeverAnswers() async throws {
+        let device = try Device(self)
+        let silent = SilentNotificationCenter()
+        device.otherCenter = silent
+        try await device.finishedOnboarding()
+        let composition = device.makeComposition()
+        await composition.launch()
+        guard case .tracker(_, let scope) = composition.phase, let models = scope.content else {
+            return XCTFail("expected the tabs, got \(composition.phase.kind)")
+        }
+        try await waitUntil("the reminders to ask the system") { silent.questions > 0 }
+        let settings = models.makeSettings()
+
+        let deleting = Task { await settings.deleteEverything() }
+        defer { deleting.cancel() }
+        try await waitUntil("the delete to start", timeout: .seconds(2)) { composition.phase.kind == .deleting }
+
+        let outcome = await deleting.value
+        XCTAssertEqual(outcome, .started)
+        XCTAssertGreaterThan(silent.removedAll, 0, "every pending request was removed")
+        XCTAssertEqual(silent.cancelled, silent.questions, "every unanswered question was given up")
+        try await waitUntil("the delete to finish") { composition.deleteStatus.phase == .erased }
+        XCTAssertFalse(AppDatabase.exists(at: device.databaseURL))
+    }
+
     // MARK: Keychain unavailable
 
     func testAKeychainThatCannotBeReadShowsUnavailableThenRetrySucceeds() async throws {

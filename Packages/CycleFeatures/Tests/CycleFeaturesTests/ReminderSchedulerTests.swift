@@ -293,14 +293,79 @@ final class ReminderSchedulerTests: XCTestCase {
         for other in others { try await h.center.add(other) }
 
         await h.scheduler.reschedule(for: F.state(F.allOn()))
-        await h.scheduler.reschedule(for: F.state(F.allOn(enabled: false)))
         await h.scheduler.reschedule(for: F.state(F.allOn(), paused: true))
-        await h.scheduler.removeAllReminders()
+        await h.scheduler.reschedule(for: F.state(F.allOn(enabled: false)))
 
         for other in others {
             XCTAssertTrue(h.center.pendingRequest(withIdentifier: other.identifier) === other, other.identifier)
         }
         XCTAssertEqual(h.center.reminderIdentifiers, [])
+        XCTAssertEqual(h.center.removeAllCount, 0, "a pass removes only reminders")
+    }
+
+    // MARK: - Removing all (delete everything)
+
+    func testRemoveAllRemindersRemovesEveryPendingRequestWithoutListingThem() async throws {
+        let h = try await makeHarness(.allowed)
+        try await h.center.add(F.otherRequest("other.ping"))
+        await h.scheduler.reschedule(for: F.state(F.allOn()))
+        XCTAssertEqual(h.center.reminderIdentifiers, F.allIdentifiers)
+        let lists = h.center.listCount
+
+        await h.scheduler.removeAllReminders()
+
+        XCTAssertEqual(h.center.pending.count, 0, "all of the app's requests are reminders, so all go")
+        XCTAssertEqual(h.center.removeAllCount, 1)
+        XCTAssertEqual(h.center.listCount, lists, "iOS was not asked for the list")
+
+        // Nothing is pending now, and the scheduler knows it: an empty plan asks nothing,
+        // and a plan with reminders adds them again.
+        await h.scheduler.reschedule(for: F.state(F.allOn(enabled: false)))
+        XCTAssertEqual(h.center.listCount, lists)
+        await h.scheduler.reschedule(for: F.state(F.allOn()))
+        XCTAssertEqual(h.center.reminderIdentifiers, F.allIdentifiers)
+    }
+
+    /// On a phone where the app has never asked iOS anything about notifications, iOS can
+    /// leave the list of pending requests unanswered for a long time (more than 40 seconds
+    /// on a new simulator). Removing all reminders, as delete everything does, must not
+    /// wait for it, even while a pass from the coordinator is waiting for that answer.
+    func testRemoveAllRemindersFinishesWhenTheSystemNeverAnswers() async throws {
+        let store = try makeEncryptedStore(self)
+        let silent = SilentNotificationCenter()
+        let scheduler = ReminderScheduler(store: store, center: silent,
+                                          clock: TestClock(day: F.today, hour: 12, timeZone: F.london).dayClock)
+
+        // Nothing running: nothing is asked.
+        try await finishes("remove all with no pass running") { await scheduler.removeAllReminders() }
+        XCTAssertEqual(silent.questions, 0)
+        XCTAssertEqual(silent.removedAll, 1)
+
+        // A pass waiting for an answer that never comes.
+        let waiting = Task { await scheduler.reschedule(for: F.state(F.allOn())) }
+        try await waitUntil("the pass to ask the system") { silent.questions > 0 }
+
+        try await finishes("remove all during a pass") { await scheduler.removeAllReminders() }
+        XCTAssertEqual(silent.removedAll, 2)
+        XCTAssertEqual(silent.cancelled, silent.questions, "the pass gave up its question")
+        try await finishes("the waiting reschedule") { await waiting.value }
+    }
+
+    /// Runs `work` and fails, instead of hanging, if it hasn't finished within `timeout`.
+    private func finishes(_ what: String, within timeout: Duration = .seconds(2),
+                          file: StaticString = #filePath, line: UInt = #line,
+                          _ work: @escaping @MainActor () async -> Void) async throws {
+        let finished = Finished()
+        let task = Task { @MainActor in
+            await work()
+            finished.value = true
+        }
+        do {
+            try await waitUntil(what, timeout: timeout, file: file, line: line) { finished.value }
+        } catch {
+            task.cancel()
+            throw error
+        }
     }
 
     func testReschedulingTwiceIsIdempotent() async throws {
@@ -374,6 +439,12 @@ final class ReminderSchedulerTests: XCTestCase {
     }
 }
 
+/// Whether some work has finished.
+@MainActor
+private final class Finished {
+    var value = false
+}
+
 /// Passes each call to an in-memory center after yielding the main actor a few times, so
 /// other calls can run while a pass is part done.
 @MainActor
@@ -416,5 +487,9 @@ private final class YieldingNotificationCenter: UserNotificationCenter {
 
     func removePendingRequests(withIdentifiers identifiers: [String]) {
         inner.removePendingRequests(withIdentifiers: identifiers)
+    }
+
+    func removeAllPendingRequests() {
+        inner.removeAllPendingRequests()
     }
 }

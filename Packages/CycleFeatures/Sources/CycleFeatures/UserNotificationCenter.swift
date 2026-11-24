@@ -59,6 +59,11 @@ public protocol UserNotificationCenter: AnyObject {
     /// Removes the pending requests with these identifiers. Unknown identifiers are
     /// ignored.
     func removePendingRequests(withIdentifiers identifiers: [String])
+
+    /// Removes every pending request, without asking for the list first. All of the
+    /// app's notification requests are reminders, so `ReminderScheduler` uses this to
+    /// remove them all.
+    func removeAllPendingRequests()
 }
 
 // MARK: - The real center
@@ -140,6 +145,11 @@ public final class SystemUserNotificationCenter: UserNotificationCenter {
     public func removePendingRequests(withIdentifiers identifiers: [String]) {
         center.removePendingNotificationRequests(withIdentifiers: identifiers)
     }
+
+    /// Returns at once: iOS removes the requests without an answer to wait for.
+    public func removeAllPendingRequests() {
+        center.removeAllPendingNotificationRequests()
+    }
 }
 
 /// Resumes one continuation with the first answer it gets, from the system or from
@@ -196,6 +206,10 @@ public final class InMemoryUserNotificationCenter: UserNotificationCenter {
     public private(set) var addCount = 0
     /// How many times `removePendingRequests(withIdentifiers:)` was called.
     public private(set) var removeCount = 0
+    /// How many times `removeAllPendingRequests()` was called.
+    public private(set) var removeAllCount = 0
+    /// How many times `pendingRequestIdentifiers()` was called.
+    public private(set) var listCount = 0
     /// Pending requests, oldest first. A replaced request moves to the end.
     public private(set) var pending: [UNNotificationRequest] = []
 
@@ -222,7 +236,8 @@ public final class InMemoryUserNotificationCenter: UserNotificationCenter {
     }
 
     public func pendingRequestIdentifiers() async -> [String] {
-        pending.map(\.identifier)
+        listCount += 1
+        return pending.map(\.identifier)
     }
 
     public func add(_ request: UNNotificationRequest) async throws {
@@ -235,5 +250,10 @@ public final class InMemoryUserNotificationCenter: UserNotificationCenter {
         removeCount += 1
         let removed = Set(identifiers)
         pending.removeAll { removed.contains($0.identifier) }
+    }
+
+    public func removeAllPendingRequests() {
+        removeAllCount += 1
+        pending.removeAll()
     }
 }
