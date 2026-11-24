@@ -240,6 +240,7 @@ These are left out of the first version and may be revisited later.
 - Backup, and recovery of data from a lost or replaced phone.
 - Editing the same data on two devices.
 - A protection field on the sexual activity tracker. The decision is deferred.
+- Sharing a "No" for sexual activity. The first version shares only the days when activity happened; a "No" is left out, so to the person it is shared with, that day looks the same as a day with nothing logged. The decision is deferred.
 - A summary export formatted for a doctor.
 - Showing the "last updated" time on every Viewer card in the same way, including a card with nothing to show.
 - A per-person pause for sharing. The first version uses the category switches and removal.
