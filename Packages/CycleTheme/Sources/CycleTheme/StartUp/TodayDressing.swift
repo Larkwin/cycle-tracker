@@ -173,8 +173,12 @@ private struct Layout {
         obstacles.filter { $0.maxX + gap > minX && $0.minX - gap < maxX }.map { $0.minY - gap }.min()
     }
 
+    /// The item, unless it covers an obstacle or its clip leaves nothing to
+    /// draw.
     private func keep(_ item: TodayDressingItem, clearOf obstacles: [CGRect]) -> TodayDressingItem? {
-        isClear(item.bounds, of: obstacles) ? item : nil
+        let bounds = item.bounds
+        guard !bounds.isNull, bounds.width > 0, bounds.height > 0 else { return nil }
+        return isClear(bounds, of: obstacles) ? item : nil
     }
 
     private func path(_ data: String) -> Path {
@@ -199,9 +203,12 @@ private struct Layout {
                        y: tabBar.minY + (y - reference.minY))
     }
 
-    /// Above the tab bar, so hero-attached items never draw over it.
+    /// Above the tab bar and the undo toast, so hero-attached items never draw
+    /// over either when Today is scrolled.
     private var aboveTabBar: CGRect {
-        CGRect(x: 0, y: 0, width: width, height: input.tabBar?.minY ?? input.screen.height)
+        var bottom = input.tabBar?.minY ?? input.screen.height
+        if let toast = input.toast { bottom = min(bottom, toast.minY - gap) }
+        return CGRect(x: 0, y: 0, width: width, height: max(0, bottom))
     }
 
     private func heroSpatter(_ spatter: ArraySlice<TimelineSpatter>, reference: CGRect,
@@ -344,8 +351,10 @@ private struct Layout {
         let strands = web.paths.map { path($0).applying(corner) }
         let webBounds = strands.map(\.boundingRect).reduce(CGRect.null) { $0.union($1) }
         var scale: CGFloat = 1
-        if let limit = limit(under: webBounds.minX, webBounds.maxX, of: topObstacles), webBounds.maxY > limit {
-            scale = max(0, limit) / webBounds.maxY
+        // The strands' round caps reach half a stroke past their paths.
+        let reach = webBounds.maxY + web.width / 2
+        if let limit = limit(under: webBounds.minX, webBounds.maxX, of: topObstacles), reach > limit {
+            scale = max(0, limit - web.width / 2) / webBounds.maxY
         }
         if scale >= 0.5 {
             let shrink = CGAffineTransform(translationX: -width, y: 0)
@@ -385,8 +394,10 @@ private struct Layout {
         let blood = timeline.colors["blood"] ?? RGB(0x3B3937)
         var items: [TodayDressingItem] = []
 
-        // The rod along the top edge, with its rings centred on it.
+        // The rod along the top edge, with its rings hanging from it as in the
+        // first shot (ring centres 8 pt below the rod there).
         let y = CGFloat(timeline.dressing.rod.y)
+        let hang = CGFloat(timeline.shot1.ringCentreY - timeline.shot1.rodY)
         var rod = Path()
         rod.move(to: CGPoint(x: -10, y: y))
         rod.addLine(to: CGPoint(x: width + 10, y: y))
@@ -397,7 +408,7 @@ private struct Layout {
             items.append(kept)
             let ring = path(timeline.shapes.ring.d)
             for (index, hook) in timeline.dressing.rings.enumerated() {
-                let shape = ring.applying(CGAffineTransform(translationX: hook.x * scaleX, y: y))
+                let shape = ring.applying(CGAffineTransform(translationX: hook.x * scaleX, y: y + hang))
                 let item = TodayDressingItem(part: .ring(index),
                                              layers: [.init(path: shape,
                                                             paint: .stroke(metal, width: timeline.shapes.ring.width))],

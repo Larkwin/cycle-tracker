@@ -253,11 +253,19 @@ public struct SlasherTimeline: Decodable, Sendable {
     public let lastFrame: Int
     public let todayInteractiveFrame: Int
     public let colors: TimelineColors
+    /// The first shot: the curtain on its rod.
+    public let shot1: Shot1
     /// The plughole that becomes the hero. Its last frame is the hero blob in
     /// the reference.
     public let dot: Dot
     public let dressing: Dressing
     public let shapes: Shapes
+
+    public struct Shot1: Decodable, Sendable {
+        public let rodY: Double
+        /// Where the rings' centres hang, below the rod.
+        public let ringCentreY: Double
+    }
 
     public struct Dot: Decodable, Sendable {
         public let grow: Grow
