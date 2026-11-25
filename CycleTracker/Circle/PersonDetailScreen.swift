@@ -32,6 +32,7 @@ struct PersonDetailScreen: View {
         }
         .sheet(isPresented: $confirmingRemove) {
             removeConfirmation(person, text: text)
+                .pinnedAppearance(theme)
         }
     }
 

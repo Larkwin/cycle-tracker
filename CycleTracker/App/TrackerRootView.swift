@@ -74,6 +74,7 @@ struct TrackerRootView: View {
         NavigationStack(path: $path) {
             tabs
                 .floatingTabBar(selection: $selection)
+                .todayDressing(isShown: selection == .today)
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: TrackerRoute.self) { route in
                     destination(route)

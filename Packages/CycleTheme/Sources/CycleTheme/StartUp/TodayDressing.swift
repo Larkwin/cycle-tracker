@@ -24,7 +24,9 @@ import SwiftUI
 // - On the tab bar: its icons and labels. The design puts drips in the gaps
 //   between tabs and the band over the bar's top edge, so the tab buttons'
 //   frames themselves are not obstacles; their contents are.
-// - Just above the tab bar: Today's content at rest and the undo toast.
+// - Just above the tab bar: Today's content at rest and the undo toast. The
+//   elevator's band over the bar's top edge keeps only its part on the bar
+//   when either rests there.
 // Nothing is drawn until the header is measured, and each group waits for
 // its own anchor.
 
@@ -275,9 +277,16 @@ private struct Layout {
             CGAffineTransform(translationX: -reference.minX, y: -reference.minY)
                 .concatenating(CGAffineTransform(scaleX: tabBar.width / reference.width, y: 1))
                 .concatenating(CGAffineTransform(translationX: tabBar.minX, y: tabBar.minY)))
-        // The band stops short of the tabs' icons and labels.
+        // The band stops short of the tabs' icons and labels. It rises above
+        // the bar's top edge only where nothing rests there; otherwise just
+        // the part on the bar is drawn. Unmeasured content counts as there.
         let contentTop = input.tabContents.map(\.minY).min() ?? tabBar.maxY
-        let bandClip = CGRect(x: 0, y: 0, width: width, height: max(0, contentTop - gap))
+        let rising = tabBand.boundingRect
+        let roomAbove = tabBarTopObstacles.map { isClear(rising.intersection(CGRect(x: 0, y: 0, width: width,
+                                                                                     height: tabBar.minY)),
+                                                         of: $0.filter { !input.tabContents.contains($0) }) } ?? false
+        let bandTop = roomAbove ? 0 : tabBar.minY
+        let bandClip = CGRect(x: 0, y: bandTop, width: width, height: max(0, contentTop - gap - bandTop))
         items.append(TodayDressingItem(part: .tabBarBand, layers: [.init(path: tabBand, paint: .fill(blood))],
                                        clip: bandClip, length: nil))
         if let obstacles = tabBarTopObstacles {
