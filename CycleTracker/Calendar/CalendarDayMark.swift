@@ -89,7 +89,7 @@ struct CalendarDayMark: View {
 
     /// The day number's colour. On a logged today the number sits on the bleed
     /// circle inside the square.
-    static func numberInk(isToday: Bool, logged: Bool, isLater: Bool) -> Ink {
+    nonisolated static func numberInk(isToday: Bool, logged: Bool, isLater: Bool) -> Ink {
         if logged { return .onBleed }
         if isToday { return .onToday }
         return isLater ? .muted : .ink
@@ -97,7 +97,7 @@ struct CalendarDayMark: View {
 
     /// The "other entries" square's colour. It sits inside the bleed circle on
     /// a logged day.
-    static func otherEntryInk(isToday: Bool, logged: Bool) -> Ink {
+    nonisolated static func otherEntryInk(isToday: Bool, logged: Bool) -> Ink {
         if logged { return .onBleed }
         return isToday ? .onToday : .muted
     }

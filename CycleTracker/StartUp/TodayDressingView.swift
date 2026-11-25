@@ -10,7 +10,15 @@ struct TodayDressingView: View {
     let input: TodayDressingInput
 
     var body: some View {
-        let items = TodayDressing.items(for: variant, in: input)
+        TodayDressingFrameView(items: TodayDressing.items(for: variant, in: input))
+    }
+}
+
+/// Dressing items, drawn in order.
+struct TodayDressingFrameView: View {
+    let items: [TodayDressingItem]
+
+    var body: some View {
         Canvas { context, _ in
             for item in items {
                 context.drawLayer { layer in
@@ -31,28 +39,49 @@ struct TodayDressingView: View {
 }
 
 extension View {
-    /// Draws the costume dressing over this view, which holds Today and the
-    /// floating tab bar, when the theme is a costume and `isShown`. Hidden
+    /// Today's stage, over this view, which holds Today and the floating tab
+    /// bar: the costume dressing when the theme is a costume and `isShown`,
+    /// and, while a start-up animation plays (`StartUpPlayback` in the
+    /// environment), its scene over everything (StartUpPlayer.swift). Hidden
     /// tabs stay built, so the caller shows it only while Today is selected.
     func todayDressing(isShown: Bool) -> some View {
-        modifier(TodayDressingOverlay(isShown: isShown))
+        modifier(TodayStage(isShown: isShown))
     }
 }
 
-private struct TodayDressingOverlay: ViewModifier {
+private struct TodayStage: ViewModifier {
     let isShown: Bool
     @Environment(\.theme) private var theme
+    @Environment(StartUpPlayback.self) private var playback: StartUpPlayback?
 
     func body(content: Content) -> some View {
-        content.overlayPreferenceValue(TodayAnchorsKey.self) { anchors in
-            if isShown, let variant = CostumeVariant(themeID: theme.id) {
-                GeometryReader { proxy in
-                    TodayDressingView(variant: variant, input: anchors.dressingInput(in: proxy))
+        let playing = playback.flatMap { $0.isFinished ? nil : $0 }
+        content
+            .modifier(StartUpTodayGate(playback: playing))
+            .overlayPreferenceValue(TodayAnchorsKey.self) { anchors in
+                if isShown {
+                    GeometryReader { proxy in
+                        let input = anchors.dressingInput(in: proxy)
+                        ZStack {
+                            dressing(input, playing: playing)
+                                .allowsHitTesting(false)
+                            if let playing {
+                                StartUpSceneView(playback: playing, anchors: input)
+                            }
+                        }
+                    }
+                    .ignoresSafeArea()
+                    .accessibilityHidden(true)
                 }
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
             }
+    }
+
+    @ViewBuilder
+    private func dressing(_ input: TodayDressingInput, playing: StartUpPlayback?) -> some View {
+        if let playing {
+            TodayDressingFrameView(items: playing.sequence.dressing(frame: playing.frame, in: input))
+        } else if let variant = CostumeVariant(themeID: theme.id) {
+            TodayDressingView(variant: variant, input: input)
         }
     }
 }

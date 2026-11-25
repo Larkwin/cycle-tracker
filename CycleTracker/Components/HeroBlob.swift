@@ -32,13 +32,20 @@ struct HeroBlob<Content: View, Pulse: Equatable>: View {
 
     @Environment(\.theme) private var theme
     @Environment(\.motionPolicy) private var motion
+    /// A start-up animation playing over Today hands over to the hero frame by
+    /// frame (StartUpPlayer.swift). Only Today's hero follows it.
+    @Environment(StartUpPlayback.self) private var playback: StartUpPlayback?
+    @Environment(\.publishesTodayAnchors) private var isToday
     @State private var scale: CGFloat = 1
     /// 1 at the default text size, growing with Dynamic Type, so larger text
     /// moves further in from the blob's curved edge.
     @ScaledMetric(relativeTo: .body) private var textScale: CGFloat = 1
 
     var body: some View {
+        let handover = isToday && playback?.isFinished == false ? playback?.heroOverride : nil
         content
+            .opacity(handover?.contentOpacity ?? 1)
+            .offset(y: handover?.contentOffsetY ?? 0)
             .foregroundStyle(theme.colors.onAccentPrimary)
             .multilineTextAlignment(.center)
             .todayAnchor(.heroContent)
@@ -52,8 +59,11 @@ struct HeroBlob<Content: View, Pulse: Equatable>: View {
                         .fill(theme.colors.soft)
                         .scaleEffect(x: 1.0, y: 0.97)
                         .rotationEffect(.degrees(-8))
-                    OrganicBlobShape.heroFront
+                        .opacity(handover?.backOpacity ?? 1)
+                    (handover?.front ?? .heroFront)
                         .fill(theme.colors.accent)
+                        .scaleEffect(x: handover?.frontScale.width ?? 1, y: handover?.frontScale.height ?? 1)
+                        .opacity(handover?.frontOpacity ?? 1)
                 }
                 .scaleEffect(scale)
                 .accessibilityHidden(true)

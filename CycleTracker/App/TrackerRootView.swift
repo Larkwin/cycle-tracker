@@ -37,6 +37,11 @@ import SwiftUI
 /// Everything here is under the lock gate, so locking drops this view, its
 /// navigation state and every view model it holds.
 ///
+/// Start-up: the first time the tabs show with the stored theme known, the
+/// launch's flag is consumed, and a costume's start-up animation plays over
+/// Today if `StartUpGate` allows it (StartUpPlayer.swift). It never plays again
+/// after a lock and unlock: the flag lives above the lock.
+///
 /// Theme: the stored theme (`Theme.resolved`, with Shuffle's pick) once the
 /// shared log has its first value, so a change in Settings shows everywhere at
 /// once. A costume variant pinned to one appearance also sets the preferred
@@ -45,15 +50,21 @@ struct TrackerRootView: View {
     let models: TrackerModels
     /// For the shield over the Settings sheet.
     let lock: AppLock
+    let startUp: StartUpLaunch
 
     @State private var selection: AppTab
     @State private var path: [TrackerRoute] = []
     @State private var settings: SettingsRequest?
+    /// The start-up animation, while it plays.
+    @State private var playback: StartUpPlayback?
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
-    init(models: TrackerModels, lock: AppLock, startTab: AppTab = .today) {
+    init(models: TrackerModels, lock: AppLock, startTab: AppTab = .today, startUp: StartUpLaunch = .none) {
         self.models = models
         self.lock = lock
+        self.startUp = startUp
         _selection = State(initialValue: startTab)
     }
 
@@ -63,6 +74,12 @@ struct TrackerRootView: View {
                                        costumePick: state.log.settings.costumeLastPick)
             stack.cycleTheme(theme)
                 .pinnedAppearance(theme)
+                .environment(playback)
+                .onAppear { beginStartUp(theme) }
+                // Reduce Motion or VoiceOver turning on ends it at once.
+                .onChange(of: reduceMotion) { _, on in if on { playback?.finish() } }
+                .onChange(of: voiceOver) { _, on in if on { playback?.finish() } }
+                .onChange(of: playback?.isFinished) { _, finished in if finished == true { playback = nil } }
         } else {
             // A moment at most, until the shared log's first value. Waiting
             // avoids showing the default theme and then the stored one.
@@ -164,6 +181,29 @@ struct TrackerRootView: View {
             .allowsHitTesting(isSelected)
             .accessibilityHidden(!isSelected)
             .zIndex(isSelected ? 1 : 0)
+    }
+
+    // MARK: Start-up
+
+    /// Consumes the launch's flag, whether or not the animation then plays,
+    /// and plays it if the gate allows.
+    private func beginStartUp(_ theme: Theme) {
+        let firstTime = startUp.consume()
+        var startUpSequence = theme.startUp
+        var destinationIsToday = selection == .today && startUp.nothingOverToday
+        #if DEBUG
+        if startUpSequence == nil, theme.isCostume { startUpSequence = DebugLaunchOptions.startUpStandIn(for: theme) }
+        if DebugLaunchOptions.hasOpenScreenRequest { destinationIsToday = false }
+        #endif
+        let conditions = StartUpGate.Conditions(
+            theme: theme, startUp: startUpSequence, isTrackerMode: true, destinationIsToday: destinationIsToday,
+            isUnlocked: true, isFirstTimeThisLaunch: firstTime, reduceMotion: reduceMotion, voiceOver: voiceOver)
+        guard StartUpGate.shouldPlay(conditions), let startUpSequence else { return }
+        var frozenFrame: Int?
+        #if DEBUG
+        frozenFrame = DebugLaunchOptions.startUpFrame
+        #endif
+        playback = StartUpPlayback(startUpSequence, frozenFrame: frozenFrame)
     }
 
     // MARK: Navigation
