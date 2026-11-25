@@ -120,7 +120,7 @@ extension Theme {
     /// The slasher, in film greys. Light only.
     public static let costumeSlasher = makeCostume(.costumeSlasher, name: "Shower", palette: .slasher,
                                                    typography: .slasher, fixedColors: .slasher, appearance: .light,
-                                                   startUp: nil)
+                                                   startUp: StartUp(SlasherSequence()))
 
     /// The six neutral themes, in the order Settings lists them.
     public static let neutral: [Theme] = [.dusk, .lagoon, .moss, .saffron, .sky, .plum]
