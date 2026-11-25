@@ -244,6 +244,36 @@ final class SettingsRenderTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(play.accessibilityFrame.height, 43.99)
     }
 
+    /// Shuffle and the three costumes sit on one line on every iPhone, the
+    /// SE (375 pt) included, up to the largest text size short of the
+    /// accessibility sizes (Ian, 25 November 2026), each a target of at least
+    /// 44 × 44 pt.
+    func testTheCostumeOptionsSitOnOneLine() async throws {
+        _ = Self.accessibilityAutomation
+        for width: CGFloat in [375, 402, 440] {
+            for size: DynamicTypeSize in [.large, .xxxLarge] {
+                let view = SettingsView(content: SettingsPreviewFixture.costumeShuffle,
+                                        actions: SettingsActions(playStartUp: {}), scrolls: false)
+                    .modifier(SettingsPreviewChrome(theme: .costumeVampire))
+                    .environment(\.colorScheme, .dark)
+                    .environment(\.dynamicTypeSize, size)
+                try await show(view, style: .dark, height: 2_600, width: width)
+                let elements = accessibilityElements(in: try XCTUnwrap(window))
+                guard !elements.isEmpty else { throw XCTSkip("SwiftUI exposed no accessibility elements in this run") }
+                let name = "\(Int(width)) pt, \(size)"
+                let frames = try ["Shuffle", "Elevator", "Coffin", "Shower"].map { label in
+                    try XCTUnwrap(elements.first { $0.accessibilityLabel == label }, "\(name): \(label)").accessibilityFrame
+                }
+                let tops = frames.map(\.minY)
+                XCTAssertLessThan((tops.max() ?? 0) - (tops.min() ?? 0), 1, "\(name): one line, \(frames)")
+                for frame in frames {
+                    XCTAssertGreaterThanOrEqual(frame.width, 43.99, name)
+                    XCTAssertGreaterThanOrEqual(frame.height, 43.99, name)
+                }
+            }
+        }
+    }
+
     /// Without a costume, Costume is a swatch like the others and its row is
     /// not shown.
     func testTheCostumeRowIsHiddenUntilCostumeIsChosen() async throws {

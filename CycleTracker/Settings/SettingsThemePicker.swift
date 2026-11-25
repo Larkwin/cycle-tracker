@@ -31,8 +31,8 @@ struct SettingsThemePicker: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .body) private var minimumWidth: CGFloat = 92
-    @ScaledMetric(relativeTo: .body) private var minimumOptionWidth: CGFloat = 68
 
     /// The colour of Shuffle's symbol, from the screen's palette, drawn on
     /// the screen's `ground`. Not `accent`: the Coffin's crimson is 2.4:1 on
@@ -83,9 +83,12 @@ struct SettingsThemePicker: View {
         .sensoryFeedback(.selection, trigger: selection)
     }
 
-    /// Shuffle, then each variant.
+    /// Shuffle, then each variant: four to a line, the SE included, as a
+    /// compact row of their own (Ian, 25 November 2026: "more vibes than
+    /// colours"); two to a line at the accessibility text sizes.
     private func costumeOptions(_ selection: ThemeSelection) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: minimumOptionWidth), spacing: 12)], spacing: 12) {
+        let columns = dynamicTypeSize.isAccessibilitySize ? 2 : ThemeSelection.costumeOptions.count
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 8) {
             ForEach(ThemeSelection.costumeOptions, id: \.self) { option in
                 switch option {
                 case .costumeShuffle:
@@ -139,14 +142,13 @@ private struct SettingsThemeSwatch: View {
                 markView(size: size)
                     .frame(width: size, height: size)
                     .accessibilityHidden(true)
-                Text(name)
+                name(Text(name)
                     .themeFont(.chip)
                     .foregroundStyle(colors.ink)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.center))
             }
             .padding(.vertical, isSmall ? 10 : 12)
-            .padding(.horizontal, isSmall ? 4 : 8)
+            .padding(.horizontal, isSmall ? 2 : 8)
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(
                 RoundedRectangle(cornerRadius: current.shapes.smallCardCornerRadius, style: .continuous)
@@ -173,6 +175,21 @@ private struct SettingsThemeSwatch: View {
         .accessibilityLabel(name)
         .accessibilityHint(hint ?? "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    /// A neutral swatch's name wraps; a costume option's stays on one line,
+    /// a little smaller if it must, to keep four to a line. A shrunk name
+    /// still takes a full line's height, so the four cards match.
+    @ViewBuilder
+    private func name(_ text: some View) -> some View {
+        if isSmall {
+            ZStack {
+                Text(verbatim: " ").themeFont(.chip).hidden()
+                text.lineLimit(1).minimumScaleFactor(0.7)
+            }
+        } else {
+            text.fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     @ViewBuilder
