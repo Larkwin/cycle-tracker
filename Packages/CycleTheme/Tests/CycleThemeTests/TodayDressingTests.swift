@@ -213,6 +213,41 @@ final class TodayDressingTests: XCTestCase {
         XCTAssertLessThan(roomy.bounds.minY, try XCTUnwrap(iPhone17.tabBar).minY - 5, "with room, it rises above the bar")
     }
 
+    /// With Settings a little higher, as on a notched iPhone, the cobweb
+    /// shrinks towards its corner rather than dropping out.
+    func testTheCobwebShrinksAboveSettings() throws {
+        var notched = iPhone17
+        notched.settingsButton = CGRect(x: 272, y: 55, width: 110, height: 44)
+        let web = try XCTUnwrap(TodayDressing.items(for: .vampire, in: notched).first { $0.part == .cobweb })
+        XCTAssertLessThanOrEqual(web.bounds.maxY, 55 - TodayDressing.clearance + 0.01)
+        XCTAssertGreaterThan(web.bounds.maxY, 30, "shrunk, not gone")
+        XCTAssertEqual(web.bounds.maxX, 402, accuracy: 0.6, "still in the corner")
+    }
+
+    /// The rings hang from the rod, as in the first shot: centred 8 pt below
+    /// it (timeline.json, `shot1`: rod at 64, ring centres at 72).
+    func testTheRingsHangFromTheRod() throws {
+        for (index, ring) in TodayDressing.items(for: .slasher, in: proMax).filter({
+            if case .ring = $0.part { return true } else { return false }
+        }).enumerated() {
+            XCTAssertEqual(ring.bounds.midY, 22 + 8, accuracy: 0.6, "ring \(index)")
+        }
+    }
+
+    /// While the undo toast shows, nothing attached to the hero draws over it,
+    /// even when Today is scrolled so that the hero sits behind it.
+    func testHeroItemsStayOffTheToast() {
+        var scrolled = iPhone17
+        scrolled.toast = CGRect(x: 20, y: 700, width: 362, height: 56)
+        scrolled.hero = CGRect(x: 20, y: 430, width: 362, height: 300)
+        scrolled.heroContent = CGRect(x: 56, y: 470, width: 290, height: 220)
+        for variant in CostumeVariant.allCases {
+            for item in TodayDressing.items(for: variant, in: scrolled) {
+                XCTAssertFalse(item.bounds.intersects(scrolled.toast!), "\(variant): \(item.part) at \(item.bounds)")
+            }
+        }
+    }
+
     /// On the SE the header starts 28 pt down: the bat over Settings drops
     /// out and the other stays.
     func testOnTheSEABatOverSettingsDropsOut() {
