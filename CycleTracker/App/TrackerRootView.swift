@@ -60,6 +60,9 @@ struct TrackerRootView: View {
     @State private var settings: SettingsRequest?
     /// The start-up animation, while it plays.
     @State private var playback: StartUpPlayback?
+    /// Its sounds and haptics. Kept apart from the playback, so sounds ring
+    /// out after its natural end (StartUpCuePlayer.swift).
+    @State private var cuePlayer = StartUpCuePlayer()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -232,7 +235,15 @@ struct TrackerRootView: View {
         #if DEBUG
         frozenFrame = DebugLaunchOptions.startUpFrame
         #endif
-        playback = StartUpPlayback(startUpSequence, frozenFrame: frozenFrame)
+        // A replay replaces one still playing: that one is skipped, so its
+        // sounds stop.
+        self.playback?.finish()
+        let playback = StartUpPlayback(startUpSequence, frozenFrame: frozenFrame)
+        let cuePlayer = self.cuePlayer
+        cuePlayer.start(startUpSequence.sequence)
+        playback.onCues = { cues, frame in cuePlayer.perform(cues, at: frame) }
+        playback.onSkip = { cuePlayer.stop() }
+        self.playback = playback
     }
 
     // MARK: Navigation

@@ -27,7 +27,10 @@ final class SlasherSequenceTests: XCTestCase {
             StartUpCue(frame: 15, kind: .sound("knifeSwish")),
             StartUpCue(frame: 16, kind: .sound("stringStab")), StartUpCue(frame: 16, kind: .haptic(.rigid)),
             StartUpCue(frame: 20, kind: .sound("drainGurgle")),
-            StartUpCue(frame: 46, kind: .haptic(.soft)),
+            // The gurgle fades over the last second of the drain and is
+            // silent by 46 (README section 4).
+            StartUpCue(frame: 34, kind: .fadeOut("drainGurgle", silentBy: 46)),
+            StartUpCue(frame: 46, kind: .stop("drainGurgle")), StartUpCue(frame: 46, kind: .haptic(.soft)),
         ])
         XCTAssertEqual(Theme.costumeSlasher.startUp, StartUp(SlasherSequence()))
     }

@@ -24,15 +24,21 @@ public struct SlasherSequence: StartUpSequence {
     public var todayAppearFrame: Int { scene.todayAppearFrame }
 
     /// The ring scrape, the knife's swish, a string stab and the drain's
-    /// gurgle, with light, rigid and soft haptics (timeline.json).
+    /// gurgle, with light, rigid and soft haptics (timeline.json). The gurgle
+    /// fades over the drain's last second and stops as the drain is removed,
+    /// "fades out by 46" (README section 4): the timeline gives the end, the
+    /// one-second fade is this port's choice.
     public var cues: [StartUpCue] {
+        let gurgleEnd = scene.drain.removedFrame
         let sounds = scene.sounds.flatMap { name, frames in frames.map { StartUpCue(frame: $0, kind: .sound(name)) } }
+            + [StartUpCue(frame: gurgleEnd - 12, kind: .fadeOut("drainGurgle", silentBy: gurgleEnd)),
+               StartUpCue(frame: gurgleEnd, kind: .stop("drainGurgle"))]
         let haptics = scene.haptics.flatMap { name, frames in
             frames.compactMap { frame in StartUpCue.Haptic(rawValue: name).map { StartUpCue(frame: frame, kind: .haptic($0)) } }
         }
         func order(_ cue: StartUpCue) -> (Int, Int, String) {
             switch cue.kind {
-            case .sound(let name): (cue.frame, 0, name)
+            case .sound(let name), .fadeOut(let name, _), .stop(let name): (cue.frame, 0, name)
             case .haptic(let haptic): (cue.frame, 1, haptic.rawValue)
             }
         }

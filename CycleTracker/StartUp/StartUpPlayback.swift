@@ -31,16 +31,24 @@ final class StartUpPlayback {
     /// The hero's look for the handover; nil once settled.
     private(set) var heroOverride: HeroOverride?
 
-    /// Called with the cues of each frame crossed, in order. Set before the
-    /// first frame shows (implementation plan, phase 7, adds sound and
-    /// haptics).
-    @ObservationIgnored var onCues: ([StartUpCue]) -> Void = { _ in }
+    /// Called with the cues of each frame crossed, in order, and the frame
+    /// reached. Set before the first frame shows (`StartUpCuePlayer`).
+    @ObservationIgnored var onCues: ([StartUpCue], Int) -> Void = { _, _ in }
+    /// Called once when it is skipped (a tap, Reduce Motion or VoiceOver
+    /// turning on, the app leaving the foreground), not at its natural end:
+    /// sounds stop on a skip and ring out at the end.
+    @ObservationIgnored var onSkip: () -> Void = {}
+    /// The sequence's cues, read once.
+    @ObservationIgnored private let cues: [StartUpCue]
+    /// The furthest frame whose cues have fired. It never goes back, so a
+    /// wall clock stepping backwards replays no cue.
     @ObservationIgnored private var lastCueFrame: Int?
 
     /// - Parameter start: when frame 0 showed; nil starts the clock at the
     ///   first `advance`.
     init(_ startUp: StartUp, start: Date? = nil, frozenFrame: Int? = nil) {
         sequence = startUp.sequence
+        cues = startUp.sequence.cues
         clock = start.map { StartUpClock(start: $0, lastFrame: startUp.sequence.lastFrame) }
         self.frozenFrame = frozenFrame.map { min(max($0, 0), startUp.sequence.lastFrame) }
         let first = self.frozenFrame ?? 0
@@ -62,16 +70,23 @@ final class StartUpPlayback {
         self.clock = clock
         if clock.isFinished(at: date) {
             show(sequence.lastFrame)
-            finish()
+            end()
             return
         }
         show(clock.frame(at: date))
     }
 
-    /// Skips to the end at once: Today in its final state, usable, and no
-    /// further cues. A tap, Reduce Motion or VoiceOver turning on, or the
-    /// clock running out all end here.
+    /// Skips to the end at once: Today in its final state, usable, no
+    /// further cues, and every sound stopped (`onSkip`). A tap, Reduce
+    /// Motion or VoiceOver turning on, and leaving the foreground end here.
     func finish() {
+        guard !isFinished else { return }
+        end()
+        onSkip()
+    }
+
+    /// The end, skipped or reached: Today in its final state and usable.
+    private func end() {
         guard !isFinished else { return }
         isFinished = true
         if frame != sequence.lastFrame { frame = sequence.lastFrame }
@@ -87,15 +102,16 @@ final class StartUpPlayback {
     }
 
     private func show(_ next: Int) {
-        let cues = StartUpCue.due(sequence.cues, after: lastCueFrame, through: next)
-        lastCueFrame = next
+        let due = lastCueFrame.map { next > $0 } ?? true
+        let cues = due ? StartUpCue.due(self.cues, after: lastCueFrame, through: next) : []
+        if due { lastCueFrame = next }
         if next != frame { frame = next }
         let state = sequence.state(at: next)
         if state.todayVisible != todayVisible { todayVisible = state.todayVisible }
         if state.todayInteractive != todayInteractive { todayInteractive = state.todayInteractive }
         let hero = Self.settledOrNil(sequence.hero(frame: next))
         if hero != heroOverride { heroOverride = hero }
-        if !cues.isEmpty { onCues(cues) }
+        if !cues.isEmpty { onCues(cues, next) }
     }
 
     private static func settledOrNil(_ hero: HeroOverride?) -> HeroOverride? {

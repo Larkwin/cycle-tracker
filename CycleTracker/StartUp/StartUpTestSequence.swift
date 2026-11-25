@@ -11,7 +11,8 @@ import SwiftUI
 /// - frame 18: the real hero takes over, jiggles and settles, and its text
 ///   comes in;
 /// - frame 24: the end, which is the real view.
-/// Cues: a sound named "test" at 3 and a light haptic at 6.
+/// Cues: the elevator's ding at 3 (any bundled sound would do) and a light
+/// haptic at 6.
 struct StartUpTestSequence: StartUpSequence {
     let variant: CostumeVariant?
 
@@ -19,7 +20,7 @@ struct StartUpTestSequence: StartUpSequence {
     let lastFrame = 24
     let interactiveFrame = 12
     let todayAppearFrame = 6
-    let cues = [StartUpCue(frame: 3, kind: .sound("test")), StartUpCue(frame: 6, kind: .haptic(.light))]
+    let cues = [StartUpCue(frame: 3, kind: .sound("ding")), StartUpCue(frame: 6, kind: .haptic(.light))]
 
     /// The real hero takes over here.
     static let handoverFrame = 18

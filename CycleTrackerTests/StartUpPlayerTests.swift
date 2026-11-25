@@ -49,7 +49,7 @@ final class StartUpPlaybackTests: XCTestCase {
     func testCuesFireOnceEachAcrossAHitch() {
         let playback = playback()
         var fired: [StartUpCue] = []
-        playback.onCues = { fired += $0 }
+        playback.onCues = { cues, _ in fired += cues }
         playback.advance(to: at(0))
         XCTAssertEqual(fired, [])
         // The main thread stalls until frame 10: both cues still fire.
@@ -64,7 +64,7 @@ final class StartUpPlaybackTests: XCTestCase {
     func testASkipJumpsToTheEndAndCancelsTheRest() {
         let playback = playback()
         var fired: [StartUpCue] = []
-        playback.onCues = { fired += $0 }
+        playback.onCues = { cues, _ in fired += cues }
         playback.advance(to: at(1.0 / 12))
         playback.finish()
         XCTAssertTrue(playback.isFinished)
@@ -94,7 +94,7 @@ final class StartUpPlaybackTests: XCTestCase {
     func testGoingToTheBackgroundFinishesIt() {
         let playback = playback()
         var fired: [StartUpCue] = []
-        playback.onCues = { fired += $0 }
+        playback.onCues = { cues, _ in fired += cues }
         playback.advance(to: at(1.0 / 12))
         playback.sceneEnteredBackground()
         XCTAssertTrue(playback.isFinished)
