@@ -60,6 +60,14 @@ final class SlasherSequenceTests: XCTestCase {
         XCTAssertEqual(sequence.armsScaleY(at: 11), 0.55)
     }
 
+    /// The figure is one solid silhouette: where the head and neck overlap
+    /// is shadow too, as in the reference, which fills each part on its own.
+    func testTheShadowIsSolidWhereTheHeadMeetsTheNeck() {
+        let front = SlasherScene.shared.victim.layers[1]
+        let parts = sequence.victimShapes(at: 9, layer: front)
+        XCTAssertTrue(parts.contains { $0.contains(CGPoint(x: 212, y: 456)) })
+    }
+
     func testFrame14TheKnife() {
         XCTAssertNil(sequence.knifeRotation(at: 13))
         XCTAssertEqual(sequence.knifeRotation(at: 14), 150)

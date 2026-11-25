@@ -141,4 +141,31 @@ final class ElevatorSequenceTests: XCTestCase {
         XCTAssertEqual(sequence.dressing(frame: 61, in: input).map(\.part),
                        TodayDressing.items(for: .elevator, in: input).map(\.part))
     }
+
+    /// Frames 0–3 are blank white: the closed doors overlap by 1 pt as in the
+    /// reference, and the blood wall behind them waits until they open.
+    func testTheClosedDoorsHideTheWall() {
+        let x = sequence.doorLeafX(at: 0)
+        XCTAssertEqual(x.left, 85)
+        XCTAssertEqual(x.right, 195, "the right leaf's origin in the reference")
+        XCTAssertFalse(sequence.bloodWallShows(at: 0))
+        XCTAssertFalse(sequence.bloodWallShows(at: 19), "the doors start opening at 20")
+        XCTAssertTrue(sequence.bloodWallShows(at: 20))
+        XCTAssertEqual(sequence.doorLeafX(at: 26).right, 195 + 111)
+    }
+
+    /// On the smallest iPhone, a line that runs to the design space's edges
+    /// still reaches the screen's while the elevator shudders.
+    func testEdgeLinesStayOnTheEdgesThroughTheShudder() {
+        let space = DesignSpace(screen: CGSize(width: 375, height: 667))
+        var floor = Path()
+        floor.move(to: CGPoint(x: 0, y: 700))
+        floor.addLine(to: CGPoint(x: 390, y: 700))
+        for frame in 13...18 {
+            let shake = sequence.shudder(at: frame)
+            let line = sequence.edgeLine(floor, shake: shake, space: space).boundingRect
+            XCTAssertEqual(line.minX, shake.x * space.scale, accuracy: 1e-6, "frame \(frame)")
+            XCTAssertEqual(line.maxX, 375 + shake.x * space.scale, accuracy: 1e-6, "frame \(frame)")
+        }
+    }
 }

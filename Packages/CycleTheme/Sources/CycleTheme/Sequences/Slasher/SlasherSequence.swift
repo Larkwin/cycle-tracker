@@ -197,6 +197,33 @@ public struct SlasherSequence: StartUpSequence {
         return RectMapping.map(dot.rect, from: first.rect, to: referenceHero, onFrom: start, onTo: hero)
     }
 
+    /// One layer of the shadow's figure in design points: its body and its
+    /// raised arms, wobbling and shrinking back. Each part is filled on its
+    /// own: merged into one path, the head and neck wind opposite ways and
+    /// cancel out under the chin.
+    func victimShapes(at frame: Int, layer: SlasherScene.Victim.Layer) -> [Path] {
+        let victim = scene.victim
+        let scale = victimScale(at: frame)
+        let origin = CGPoint(x: victim.scaleOrigin[0], y: victim.scaleOrigin[1])
+        let whole = CGAffineTransform(translationX: -origin.x, y: -origin.y)
+            .concatenating(CGAffineTransform(scaleX: scale, y: scale))
+            .concatenating(CGAffineTransform(translationX: origin.x, y: origin.y))
+        let shoulders = CGPoint(x: victim.armsOrigin[0], y: victim.armsOrigin[1])
+        let raise = CGAffineTransform(translationX: -shoulders.x, y: -shoulders.y)
+            .concatenating(CGAffineTransform(scaleX: 1, y: armsScaleY(at: frame)))
+            .concatenating(CGAffineTransform(translationX: shoulders.x, y: shoulders.y))
+        var extra = CGAffineTransform.identity
+        if let about = layer.scaleAbout, let by = layer.scale {
+            extra = CGAffineTransform(translationX: -about[0], y: -about[1])
+                .concatenating(CGAffineTransform(scaleX: by, y: by))
+                .concatenating(CGAffineTransform(translationX: about[0], y: about[1]))
+        }
+        let place = SlasherScene.boil(frame).concatenating(extra).concatenating(whole)
+        let body = SVGPathCache.shared.markup(scene.shapes.victim.body).map { $0.applying(place) }
+        let arms = SVGPathCache.shared.markup(scene.shapes.victim.arms).map { $0.applying(raise.concatenating(place)) }
+        return body + arms
+    }
+
     private func drawShots12(frame: Int, context: inout GraphicsContext, space: DesignSpace) {
         let colors = scene.colors
         let shapes = scene.shapes
@@ -220,30 +247,17 @@ public struct SlasherSequence: StartUpSequence {
         // The shadow on the tiles: two flat layers of the same figure, the
         // back one 5 % larger and fainter, its arms rising from the shoulders.
         if victimShows(at: frame) {
-            let victim = scene.victim
-            let scale = victimScale(at: frame)
-            let origin = CGPoint(x: victim.scaleOrigin[0], y: victim.scaleOrigin[1])
-            let whole = CGAffineTransform(translationX: -origin.x, y: -origin.y)
-                .concatenating(CGAffineTransform(scaleX: scale, y: scale))
-                .concatenating(CGAffineTransform(translationX: origin.x, y: origin.y))
-            let shoulders = CGPoint(x: victim.armsOrigin[0], y: victim.armsOrigin[1])
-            let raise = CGAffineTransform(translationX: -shoulders.x, y: -shoulders.y)
-                .concatenating(CGAffineTransform(scaleX: 1, y: armsScaleY(at: frame)))
-                .concatenating(CGAffineTransform(translationX: shoulders.x, y: shoulders.y))
-            let body = SVGPathCache.shared.markup(shapes.victim.body)
-            let arms = SVGPathCache.shared.markup(shapes.victim.arms)
-            for layer in victim.layers {
-                var extra = CGAffineTransform.identity
-                if let about = layer.scaleAbout, let by = layer.scale {
-                    extra = CGAffineTransform(translationX: -about[0], y: -about[1])
-                        .concatenating(CGAffineTransform(scaleX: by, y: by))
-                        .concatenating(CGAffineTransform(translationX: about[0], y: about[1]))
+            // Each layer's parts are filled solid in a layer at the layer's
+            // opacity, so where they overlap is no darker (the reference's
+            // group opacity).
+            let shadow = Color(colors, shapes.victim.fill)
+            for layer in scene.victim.layers {
+                context.drawLayer { figure in
+                    figure.opacity = layer.opacity
+                    for part in victimShapes(at: frame, layer: layer) {
+                        figure.fill(part.applying(design), with: .color(shadow))
+                    }
                 }
-                let place = boil.concatenating(extra).concatenating(whole).concatenating(design)
-                var figure = Path()
-                for part in body { figure.addPath(part.applying(place)) }
-                for part in arms { figure.addPath(part.applying(raise.concatenating(place))) }
-                context.fill(figure, with: .color(Color(colors, shapes.victim.fill).opacity(layer.opacity)))
             }
         }
 
