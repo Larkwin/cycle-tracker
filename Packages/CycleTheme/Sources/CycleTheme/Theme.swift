@@ -116,7 +116,7 @@ extension Theme {
     /// The gothic vampire: night, bone and crimson. Dark only.
     public static let costumeVampire = makeCostume(.costumeVampire, name: "Coffin", palette: .vampire,
                                                    typography: .vampire, fixedColors: .vampire, appearance: .dark,
-                                                   startUp: nil)
+                                                   startUp: StartUp(VampireSequence()))
     /// The slasher, in film greys. Light only.
     public static let costumeSlasher = makeCostume(.costumeSlasher, name: "Shower", palette: .slasher,
                                                    typography: .slasher, fixedColors: .slasher, appearance: .light,
