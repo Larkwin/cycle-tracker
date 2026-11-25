@@ -63,16 +63,18 @@ struct EntryBleedCard: View {
     }
 }
 
-/// Sexual activity (Req 3.5): "Yes" and "No", then optional tags of the
-/// user's own. "No" records that it didn't happen; tapping the chosen
-/// answer clears it. Tags used on any day are offered, so a repeat takes one
-/// tap; tapping a tag also records the yes. Nothing asks about anyone else
-/// or about protection.
+/// Sexual activity (Req 3.5): "Yes" and "No", then the built-in choices
+/// (Solo, Partnered, …) beside optional tags of the user's own, any number
+/// together. "No" records that it didn't happen; tapping the chosen answer
+/// clears it. Tags used on any day are offered, so a repeat takes one tap;
+/// tapping a choice or a tag also records the yes. Nothing asks about
+/// anyone's gender or about protection.
 struct EntrySexualActivityCard: View {
     let content: DailyEntryContent
     let text: DailyEntryText
     let onYes: () -> Void
     let onNo: () -> Void
+    let onChoice: (SexualActivityChoice) -> Void
     let onTag: (String) -> Void
     let onAddTag: (String) -> Void
 
@@ -96,6 +98,13 @@ struct EntrySexualActivityCard: View {
                 .foregroundStyle(theme.colors.muted)
                 .accessibilityAddTraits(.isHeader)
             WrapLayout(spacing: 8, lineSpacing: 8) {
+                // The built-in choices first, then the user's own tags.
+                ForEach(SexualActivityChoice.allCases, id: \.self) { choice in
+                    TrackerOptionButton(text.option(choice), family: family,
+                                        isSelected: activity?.choices.contains(choice) == true) {
+                        onChoice(choice)
+                    }
+                }
                 ForEach(content.activityTags, id: \.self) { tag in
                     TrackerOptionButton(tag, family: family, isSelected: activity?.tags.contains(tag) == true) {
                         onTag(tag)

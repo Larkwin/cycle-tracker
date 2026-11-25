@@ -72,10 +72,51 @@ final class SampleHistoryTests: XCTestCase {
         XCTAssertGreaterThan(log.days.values.filter { $0.pain != nil }.count, 30)
         XCTAssertGreaterThan(log.days.values.filter { $0.energy != nil }.count, 30)
         XCTAssertGreaterThan(log.days.values.filter { $0.sleep != nil }.count, 30)
-        XCTAssertGreaterThan(log.days.values.filter { $0.discharge != nil }.count, 5)
         XCTAssertGreaterThan(log.days.values.filter { !$0.mood.isEmpty }.count, 30)
         XCTAssertTrue(log.days.values.contains { $0.bleed?.flow == .heavy })
         XCTAssertTrue(log.days.values.allSatisfy { $0.bleed == nil || $0.bleed?.origin == .user })
+    }
+
+    /// Sam's trackers added at step 25e: digestion and physical activity on,
+    /// symptoms, digestion, physical activity and discharge with several
+    /// choices on a realistic share of days, stand-alone answers alone, and no
+    /// pregnancy test value in any scenario.
+    func testRegularHasTheNewTrackersAndNoPregnancyTest() async throws {
+        let s = try await seed(.regular)
+        let log = s.state.log
+        XCTAssertTrue(log.trackers.isEnabled(.digestion))
+        XCTAssertTrue(log.trackers.isEnabled(.physicalActivity))
+        XCTAssertFalse(log.trackers.isEnabled(.pregnancyTest))
+        let days = Array(log.days.values)
+        let count = Double(days.count)
+        func share(_ predicate: (DayEntry) -> Bool) -> Double { Double(days.filter(predicate).count) / count }
+
+        XCTAssertTrue((0.25...0.75).contains(share { !$0.symptoms.isEmpty }), "symptoms on some days")
+        XCTAssertTrue((0.35...0.85).contains(share { !$0.physicalActivity.isEmpty }), "activity on about half the days")
+        XCTAssertTrue((0.1...0.5).contains(share { !$0.discharge.isEmpty }), "discharge on some days")
+        XCTAssertTrue((0.15...0.6).contains(share { !$0.digestion.isEmpty }), "digestion on some days")
+        XCTAssertGreaterThan(days.filter { $0.discharge.count >= 2 }.count, 2, "discharge with several choices")
+        XCTAssertGreaterThan(days.filter { $0.physicalActivity.count >= 2 }.count, 2)
+        XCTAssertGreaterThan(days.filter { $0.symptoms.count >= 2 }.count, 2)
+        XCTAssertTrue(days.contains { $0.symptoms == [.noSymptoms] })
+        XCTAssertTrue(days.contains { $0.physicalActivity == [.restDay] })
+        XCTAssertTrue(days.contains { $0.digestion == [.allNormal] })
+        // Cramps come with the first bleed days.
+        XCTAssertTrue(days.contains { $0.isBleedDay && $0.symptoms.contains(.cramps) })
+        // A stand-alone choice is always alone.
+        func keepsStandAloneAlone<Option: SeveralChoiceOption>(_ choices: Set<Option>) -> Bool {
+            !choices.contains(where: \.standsAlone) || choices.count == 1
+        }
+        for day in days {
+            XCTAssertTrue(keepsStandAloneAlone(day.symptoms) && keepsStandAloneAlone(day.physicalActivity)
+                          && keepsStandAloneAlone(day.discharge) && keepsStandAloneAlone(day.digestion), "\(day)")
+        }
+
+        for scenario in SampleHistory.Scenario.allCases {
+            let other = try await seed(scenario)
+            XCTAssertFalse(other.state.log.days.values.contains { $0.pregnancyTest != nil }, "\(scenario)")
+            XCTAssertFalse(other.state.log.trackers.isEnabled(.pregnancyTest), "\(scenario)")
+        }
     }
 
     func testRegularPutsEveryKindOfMarkInTheCurrentMonth() async throws {

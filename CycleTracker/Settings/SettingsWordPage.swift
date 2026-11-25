@@ -38,10 +38,12 @@ struct SettingsWordPage: View {
     }
 }
 
-/// "Trackers" (Req 3.2, 3.3, 3.8): a switch for each built-in tracker, in the
-/// daily entry's order and colours. Switching one off hides it from the daily
-/// entry and insights and keeps what was logged; the help says so. Sex drive
-/// and sexual activity start off.
+/// "Trackers" (Req 3.1, 3.2, 3.3, 3.8): a switch for each built-in tracker, in
+/// the daily entry's order (`BuiltinTracker.allCases`) and colours. Switching
+/// one off hides it from the daily entry and insights and keeps what was
+/// logged; the help says so. Sex drive, sexual activity, digestion and stool,
+/// physical activity and the pregnancy test start off. The pregnancy test's
+/// row says it is never shared.
 struct SettingsTrackersPage: View {
     let content: SettingsContent?
     var actions = SettingsActions()
@@ -59,7 +61,8 @@ struct SettingsTrackersPage: View {
                 VStack(spacing: 0) {
                     ForEach(Array(BuiltinTracker.allCases.enumerated()), id: \.element) { index, tracker in
                         if index > 0 { SettingsDivider() }
-                        SettingsToggleRow(text.tracker(tracker), family: tracker.colorFamily,
+                        SettingsToggleRow(text.tracker(tracker), subtitle: text.trackerNote(tracker),
+                                          family: tracker.colorFamily,
                                           isOn: content.trackers.isEnabled(tracker)) { isOn in
                             actions.setTracker(tracker, isOn)
                         }

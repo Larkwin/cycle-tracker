@@ -322,6 +322,16 @@ Scope follows the design's first version:
     - Both ways in: a tracker who accepts an invite, and a Viewer who chooses "Start tracking", whose connections show there once onboarding is done
     - The new wording goes in `CopyCatalogue` with the other Circle strings, and `CopyLintTests` pass
     - _Requirements: 8.10, 8.11, 8.13, 8.16, 12.3, 12.4_
+  - [x] 8.16 Add the symptoms, physical activity, digestion and stool, and pregnancy test trackers, and choosing several options
+    - New built-in trackers: symptoms (on by default), physical activity, digestion and stool, and pregnancy test (off by default), with the options in design.md "Daily entry". All but the pregnancy test take several choices. Mood gets Confident, Stressed, Mood swings and Unmotivated; discharge takes several choices and gets Stretchy, Clumpy, Unusual colour and Unusual smell; sexual activity gets built-in choices beside the user's tags, recorded only with a yes
+    - "No symptoms", "All normal", "Rest day" and discharge's "None" stand alone: picking one clears the tracker's other choices, and picking any other choice clears it
+    - The daily entry and Settings > Trackers show the trackers in the order of Req 3.1. Each choice is a button with the selected trait, and the choices wrap at every text size
+    - Storage: a new migration adds the four `tracker_def` rows with their defaults, and never edits an old one. Several-choice values are JSON arrays; a stored single discharge value still loads as a one-item selection
+    - Sharing: no category is added or renamed, and `ShareCategory`'s raw values and the transition fixtures don't change. Pain and symptoms also carries symptoms and digestion, Mood and energy also carries physical activity, and sexual activity carries its choices. The pregnancy test is in no category and never reaches a projection, a shared copy or the Viewer card. The copy's schema goes to 2, and a Viewer still opens a schema 1 copy, whose missing fields read as empty
+    - The export (version 2), the Calendar's other-entry mark and the regular sample history include the new trackers; the sample has no pregnancy test values. Delete everything removes them with the rest of the database. Insights don't change
+    - Copy lint: "pregnan" only in the More reasons list and in the pregnancy test tracker's own strings, and nothing prompts anyone to take a test
+    - Tests: the stand-alone rules, each new tracker saving and clearing, reading a store written in the old format, the v8 migration, the export round trip, the projection (the pregnancy test never shared, schema 1 still opening), and render tests of the daily entry with the new trackers at the default and the largest text size
+    - _Requirements: 3.1, 3.2, 3.3, 3.5, 3.7, 3.8, 3.9, 5.1, 7.5, 8.5, 8.10, 9.6, 9.7_
 
 - [ ] 9. Checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
@@ -370,7 +380,7 @@ Scope follows the design's first version:
   - Person detail: switches, preview after the invite, and remove person (Req 8.8, 8.9, 8.16)
   - "Stop all sharing" confirmation (Req 8.15)
   - The Viewer's first run: open the link, enter the code, choose a display name, see the check code, wait for approval, and the "Couldn't connect yet" screen that lets the recipient enter the code again after a rejected bind. Both waiting screens have a "Remove this invite" button (Req 8.4, 8.12, 8.17)
-  - Sex drive and sexual activity tracker cards (Req 3.5, 3.8), and adding a medication item
+  - Sex drive, sexual activity, symptoms, physical activity, digestion and stool, and pregnancy test cards, with their colours (Req 3.1, 3.5, 3.8, 3.9), and adding a medication item
   - Dark appearance for all six themes (Req 11.6)
   - The Kiroween costume theme, with and without blood imagery (Req 7.9)
   - Error states from the "Error Handling" table

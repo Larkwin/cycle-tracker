@@ -35,6 +35,7 @@ enum Schema {
         migrator.registerMigration("v5", migrate: v5)
         migrator.registerMigration("v6", migrate: v6)
         migrator.registerMigration("v7", migrate: v7)
+        migrator.registerMigration("v8", migrate: v8)
         return migrator
     }
 
@@ -294,6 +295,26 @@ enum Schema {
         try db.execute(sql: """
             ALTER TABLE circle_member ADD COLUMN grant_bind_mac BLOB
                 CHECK (grant_bind_mac IS NULL OR (grant_id IS NOT NULL AND length(grant_bind_mac) = 32))
+            """)
+    }
+
+    /// The trackers added at step 25e (Req 3.1, 3.8): symptoms, on by default,
+    /// and physical activity, digestion and stool, and the pregnancy test, off.
+    /// `tracker_value.tracker_id` references `tracker_def(id)`, so each needs
+    /// its row before a value can be stored. Stores made before this migration
+    /// get the trackers with these defaults. `INSERT OR IGNORE` keeps a row
+    /// that already exists, and its switch.
+    ///
+    /// Nothing else changes. Discharge, which now takes several choices, keeps
+    /// its stored single values: `TrackerValueCoding` reads one as a one-item
+    /// set.
+    private static func v8(_ db: Database) throws {
+        try db.execute(sql: """
+            INSERT OR IGNORE INTO tracker_def (id, builtin_kind, enabled) VALUES
+                ('symptoms', 'symptoms', 1),
+                ('physicalActivity', 'physicalActivity', 0),
+                ('digestion', 'digestion', 0),
+                ('pregnancyTest', 'pregnancyTest', 0)
             """)
     }
 }

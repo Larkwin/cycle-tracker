@@ -97,16 +97,21 @@ public enum FixedColors {
 }
 
 extension BuiltinTracker {
-    /// The fixed colours that mark this tracker.
+    /// The fixed colours that mark this tracker. The trackers added at step 25e
+    /// borrow a family until they are designed: symptoms takes pain's and
+    /// digestion takes discharge's, in the same category, and physical activity
+    /// takes energy's. The pregnancy test, in no category, takes the neutral
+    /// notes family.
     public var colorFamily: ColorFamily {
         switch self {
         case .flow: .flow
-        case .pain: .pain
+        case .pain, .symptoms: .pain
         case .mood: .mood
-        case .energy: .energy
+        case .energy, .physicalActivity: .energy
         case .sleep: .sleep
-        case .discharge: .discharge
+        case .discharge, .digestion: .discharge
         case .sexDrive, .sexualActivity: .sexual
+        case .pregnancyTest: .notes
         case .medication: .medication
         case .notes: .notes
         }

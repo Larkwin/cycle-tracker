@@ -25,12 +25,12 @@ private let gel = MedicationItem(id: uuid(2), name: "Testosterone gel")
 /// that started on day 990.
 private let richDays: [LocalDay: DayEntry] = [
     990: DayEntry(bleed: Bleed(flow: .heavy)),
-    991: DayEntry(bleed: Bleed(flow: .medium), pain: .moderate),
+    991: DayEntry(bleed: Bleed(flow: .medium), pain: .moderate, symptoms: [.fatigue, .cramps]),
     992: DayEntry(bleed: Bleed()),
-    996: DayEntry(mood: [.low, .calm], energy: .low, sleep: .poor),
-    997: DayEntry(discharge: .creamy, sexDrive: .high,
-                  sexualActivity: SexualActivity(tags: ["relaxed", "morning"])),
-    998: DayEntry(medicationsTaken: [gel, iron], notes: [
+    996: DayEntry(mood: [.low, .calm], energy: .low, sleep: .poor, physicalActivity: [.yogaOrStretching, .walking]),
+    997: DayEntry(discharge: [.stretchy, .creamy], digestion: [.bloating], sexDrive: .high,
+                  sexualActivity: SexualActivity(choices: [.orgasm, .solo], tags: ["relaxed", "morning"])),
+    998: DayEntry(pregnancyTest: .negative, medicationsTaken: [gel, iron], notes: [
         Note(id: uuid(10), text: "Felt fine", shareable: true),
         Note(id: uuid(11), text: "Private thought"),
     ]),
@@ -81,12 +81,16 @@ private func removing(_ tracker: BuiltinTracker, from days: [LocalDay: DayEntry]
         switch tracker {
         case .flow: entry.bleed?.flow = nil
         case .pain: entry.pain = nil
+        case .symptoms: entry.symptoms = []
         case .mood: entry.mood = []
         case .energy: entry.energy = nil
         case .sleep: entry.sleep = nil
-        case .discharge: entry.discharge = nil
+        case .physicalActivity: entry.physicalActivity = []
+        case .discharge: entry.discharge = []
+        case .digestion: entry.digestion = []
         case .sexDrive: entry.sexDrive = nil
         case .sexualActivity: entry.sexualActivity = nil
+        case .pregnancyTest: entry.pregnancyTest = nil
         case .medication: entry.medicationsTaken = []
         case .notes: entry.notes = []
         }
@@ -119,7 +123,7 @@ final class ProjectionTests: XCTestCase {
     func testDecodingFillsMissingSlotsAndNormalisesEmptyOnes() throws {
         let json = #"{"schema":1,"seq":3,"owner":{"periodWord":"bleed"},"slots":{"bleedDays":{"bleedDays":{"days":[]}}}}"#
         let snapshot = try JSONDecoder().decode(ViewerSnapshot.self, from: Data(json.utf8))
-        XCTAssertEqual(snapshot, ViewerSnapshot(seq: 3, owner: OwnerDisplay()))
+        XCTAssertEqual(snapshot, ViewerSnapshot(schema: 1, seq: 3, owner: OwnerDisplay()))
         XCTAssertEqual(Set(snapshot.slots.keys), allCategories)
         XCTAssertTrue(snapshot.slots.values.allSatisfy { $0 == .empty })
     }
@@ -150,17 +154,20 @@ final class ProjectionTests: XCTestCase {
             SharedBleedDay(day: 991, flow: .medium),
             SharedBleedDay(day: 992, flow: nil),
         ]))
+        // Several choices go in option order.
         XCTAssertEqual(snapshot[.moodAndEnergy], .moodAndEnergy(days: [
-            SharedMoodAndEnergyDay(day: 996, mood: [.calm, .low], energy: .low, sleep: .poor),
+            SharedMoodAndEnergyDay(day: 996, mood: [.calm, .low], energy: .low, sleep: .poor,
+                                   physicalActivity: [.walking, .yogaOrStretching]),
             SharedMoodAndEnergyDay(day: 1_000, energy: .high),
         ]))
         XCTAssertEqual(snapshot[.painAndSymptoms], .painAndSymptoms(days: [
-            SharedPainAndSymptomsDay(day: 991, pain: .moderate),
-            SharedPainAndSymptomsDay(day: 997, discharge: .creamy),
+            SharedPainAndSymptomsDay(day: 991, pain: .moderate, symptoms: [.cramps, .fatigue]),
+            SharedPainAndSymptomsDay(day: 997, discharge: [.creamy, .stretchy], digestion: [.bloating]),
         ]))
         XCTAssertEqual(snapshot[.sexualActivityAndSexDrive], .sexualActivityAndSexDrive(days: [
             SharedSexualActivityDay(day: 997, sexDrive: .high,
-                                    sexualActivity: SharedSexualActivity(tags: ["morning", "relaxed"])),
+                                    sexualActivity: SharedSexualActivity(choices: [.solo, .orgasm],
+                                                                         tags: ["morning", "relaxed"])),
             SharedSexualActivityDay(day: 1_000, sexualActivity: SharedSexualActivity()),
         ]))
         XCTAssertEqual(snapshot[.medicationAndHormones], .medicationAndHormones(days: [
@@ -170,10 +177,12 @@ final class ProjectionTests: XCTestCase {
     }
 
     func testTrackersMapToTheDesignCategories() {
+        // The pregnancy test is in no category (Req 7.5, 8.5).
         let expected: [BuiltinTracker: ShareCategory] = [
             .flow: .bleedDays,
-            .mood: .moodAndEnergy, .energy: .moodAndEnergy, .sleep: .moodAndEnergy,
-            .pain: .painAndSymptoms, .discharge: .painAndSymptoms,
+            .mood: .moodAndEnergy, .energy: .moodAndEnergy, .sleep: .moodAndEnergy, .physicalActivity: .moodAndEnergy,
+            .pain: .painAndSymptoms, .symptoms: .painAndSymptoms, .discharge: .painAndSymptoms,
+            .digestion: .painAndSymptoms,
             .sexDrive: .sexualActivityAndSexDrive, .sexualActivity: .sexualActivityAndSexDrive,
             .medication: .medicationAndHormones,
             .notes: .notes,
@@ -181,6 +190,90 @@ final class ProjectionTests: XCTestCase {
         for tracker in BuiltinTracker.allCases {
             XCTAssertEqual(tracker.shareCategory, expected[tracker], "\(tracker)")
         }
+        XCTAssertNil(BuiltinTracker.pregnancyTest.shareCategory)
+    }
+
+    // MARK: The pregnancy test is never shared (Req 7.5, 8.5)
+
+    /// With every category and every tracker on, a day's pregnancy test result
+    /// changes nothing in the projection or its encoding: the copy has no field
+    /// for it.
+    func testThePregnancyTestIsNeverProjected() throws {
+        for result in PregnancyTestResult.allCases {
+            var days = richDays
+            days[999] = DayEntry(pregnancyTest: result)
+            days[1_000]?.pregnancyTest = result
+            let shared = projected(days)
+            XCTAssertEqual(shared, projected(removing(.pregnancyTest, from: days)), "\(result)")
+            let json = String(decoding: try encoded(shared), as: UTF8.self).lowercased()
+            XCTAssertFalse(json.contains("pregnan"), "\(result)")
+            XCTAssertFalse(json.contains(result.rawValue), "\(result): \(json)")
+        }
+        // Not even as a day with something on it.
+        let onlyATest = projected([999: DayEntry(pregnancyTest: .positive)], state: emptyState)
+        XCTAssertEqual(onlyATest, ViewerSnapshot(owner: owner))
+    }
+
+    // MARK: Schema 2, and schema 1 still read
+
+    /// Schema 2 since step 25e. A Viewer opens a copy at either schema; a
+    /// schema 1 copy lacks the new fields, which read as empty, and its single
+    /// discharge value reads as a one-item list.
+    func testASchema1CopyStillOpensWithTheNewFieldsEmpty() throws {
+        XCTAssertEqual(ViewerSnapshot.currentSchema, 2)
+        XCTAssertEqual(ViewerSnapshot.readableSchemas, [2, 1])
+        let key = ShareCrypto.makeGrantKey()
+        let grantId = uuid(100)
+        let old = #"""
+        {"owner":{"periodWord":"bleed"},"schema":1,"seq":4,"slots":{\#
+        "moodAndEnergy":{"moodAndEnergy":{"days":[{"day":996,"energy":"low","mood":["calm"]}]}},\#
+        "painAndSymptoms":{"painAndSymptoms":{"days":[{"day":997,"discharge":"creamy","pain":"mild"}]}},\#
+        "sexualActivityAndSexDrive":{"sexualActivityAndSexDrive":{"days":[{"day":998,"sexualActivity":{"tags":["x"]}}]}}}}
+        """#
+        let blob = try ShareCrypto.seal(Data(old.utf8), schemaVersion: 1, grantKey: key, grantId: grantId)
+        let opened = try ShareCrypto.open(blob, grantKey: key, grantId: grantId)
+        XCTAssertEqual(opened.schema, 1)
+        XCTAssertEqual(opened.seq, 4)
+        XCTAssertEqual(opened[.moodAndEnergy], .moodAndEnergy(days: [
+            SharedMoodAndEnergyDay(day: 996, mood: [.calm], energy: .low),
+        ]))
+        XCTAssertEqual(opened[.painAndSymptoms], .painAndSymptoms(days: [
+            SharedPainAndSymptomsDay(day: 997, pain: .mild, discharge: [.creamy]),
+        ]))
+        XCTAssertEqual(opened[.sexualActivityAndSexDrive], .sexualActivityAndSexDrive(days: [
+            SharedSexualActivityDay(day: 998, sexualActivity: SharedSexualActivity(tags: ["x"])),
+        ]))
+
+        // Sealed as schema 1 but claiming 2 inside: refused.
+        let mismatched = old.replacingOccurrences(of: #""schema":1"#, with: #""schema":2"#)
+        let wrong = try ShareCrypto.seal(Data(mismatched.utf8), schemaVersion: 1, grantKey: key, grantId: grantId)
+        XCTAssertThrowsError(try ShareCrypto.open(wrong, grantKey: key, grantId: grantId))
+
+        // A current copy round-trips with every new field.
+        let current = projected()
+        XCTAssertEqual(current.schema, 2)
+        let sealed = try ShareCrypto.seal(current, grantKey: key, grantId: grantId)
+        XCTAssertEqual(try ShareCrypto.open(sealed, grantKey: key, grantId: grantId), current)
+    }
+
+    /// A schema 2 day that lacks a list field decodes with it empty.
+    func testADayThatLacksTheNewFieldsDecodes() throws {
+        let decoder = JSONDecoder()
+        XCTAssertEqual(try decoder.decode(SharedPainAndSymptomsDay.self, from: Data(#"{"day":5}"#.utf8)),
+                       SharedPainAndSymptomsDay(day: 5))
+        XCTAssertEqual(try decoder.decode(SharedPainAndSymptomsDay.self,
+                                          from: Data(#"{"day":5,"discharge":["none"]}"#.utf8)),
+                       SharedPainAndSymptomsDay(day: 5, discharge: [.noDischarge]))
+        XCTAssertEqual(try decoder.decode(SharedMoodAndEnergyDay.self, from: Data(#"{"day":5}"#.utf8)),
+                       SharedMoodAndEnergyDay(day: 5))
+        XCTAssertEqual(try decoder.decode(SharedSexualActivity.self, from: Data("{}".utf8)), SharedSexualActivity())
+        // An option this version doesn't know is refused, as before.
+        XCTAssertThrowsError(try decoder.decode(SharedPainAndSymptomsDay.self,
+                                                from: Data(#"{"day":5,"symptoms":["sneezing"]}"#.utf8)))
+        // Every field is written, the new lists included.
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded(SharedPainAndSymptomsDay(day: 5)))
+            as? [String: Any])
+        XCTAssertEqual(Set(object.keys), ["day", "symptoms", "discharge", "digestion"])
     }
 
     // MARK: Notes (Req 8.7)
@@ -207,7 +300,8 @@ final class ProjectionTests: XCTestCase {
 
     func testATrackerThatIsOffContributesNothingEvenWithItsCategoryOn() {
         let everything = projected()
-        for tracker in BuiltinTracker.allCases {
+        // The pregnancy test contributes nothing even when on (see below).
+        for tracker in BuiltinTracker.allCases where tracker != .pregnancyTest {
             let without = TrackerSettings(enabled: allTrackers.enabled.subtracting([tracker]))
             let withData = projected(richDays, trackers: without)
             XCTAssertNotEqual(withData, everything, "the fixture has no \(tracker) data")
@@ -225,8 +319,36 @@ final class ProjectionTests: XCTestCase {
     func testSexualTrackersAreOffByDefaultSoNothingIsProjected() {
         XCTAssertFalse(TrackerSettings().isEnabled(.sexDrive))
         XCTAssertFalse(TrackerSettings().isEnabled(.sexualActivity))
-        XCTAssertEqual(TrackerSettings().enabled, allTrackers.enabled.subtracting([.sexDrive, .sexualActivity]))
         XCTAssertEqual(projected(trackers: TrackerSettings())[.sexualActivityAndSexDrive], .empty)
+    }
+
+    /// Req 3.8: sex drive, sexual activity, digestion and stool, physical
+    /// activity and the pregnancy test start off; symptoms and the rest start on.
+    func testTheDefaultTrackers() {
+        let off: Set<BuiltinTracker> = [.sexDrive, .sexualActivity, .digestion, .physicalActivity, .pregnancyTest]
+        XCTAssertEqual(TrackerSettings().enabled, allTrackers.enabled.subtracting(off))
+        XCTAssertTrue(TrackerSettings().isEnabled(.symptoms))
+        // So by default a Viewer gets symptoms but no digestion or physical activity.
+        let byDefault = projected(trackers: TrackerSettings())
+        XCTAssertEqual(byDefault[.moodAndEnergy], .moodAndEnergy(days: [
+            SharedMoodAndEnergyDay(day: 996, mood: [.calm, .low], energy: .low, sleep: .poor),
+            SharedMoodAndEnergyDay(day: 1_000, energy: .high),
+        ]))
+        XCTAssertEqual(byDefault[.painAndSymptoms], .painAndSymptoms(days: [
+            SharedPainAndSymptomsDay(day: 991, pain: .moderate, symptoms: [.cramps, .fatigue]),
+            SharedPainAndSymptomsDay(day: 997, discharge: [.creamy, .stretchy]),
+        ]))
+    }
+
+    /// The tracker order of Req 3.1, which the daily entry, Settings and the
+    /// export follow.
+    func testTrackersAreDeclaredInTheDisplayOrder() {
+        XCTAssertEqual(BuiltinTracker.allCases, [
+            .flow, .pain, .symptoms, .mood, .energy, .sleep, .physicalActivity, .discharge, .digestion,
+            .sexDrive, .sexualActivity, .pregnancyTest, .medication, .notes,
+        ])
+        XCTAssertEqual(Mood.allCases, [.calm, .happy, .confident, .sensitive, .low, .irritable, .anxious, .stressed,
+                                       .moodSwings, .unmotivated])
     }
 
     /// A "No" (step 25c) is not shared: the Viewer's copy has no way to say
@@ -387,11 +509,16 @@ final class ProjectionTests: XCTestCase {
 
         let singles: [DayEntry] = [
             DayEntry(pain: .noPain),
+            DayEntry(symptoms: [.noSymptoms]),
             DayEntry(mood: [.happy]),
             DayEntry(energy: .okay),
             DayEntry(sleep: .good),
-            DayEntry(discharge: .noDischarge),
+            DayEntry(physicalActivity: [.restDay]),
+            DayEntry(discharge: [.noDischarge]),
+            DayEntry(digestion: [.allNormal]),
             DayEntry(sexDrive: .low),
+            // The owner's own calendar marks it; it is never shared.
+            DayEntry(pregnancyTest: .unclear),
             DayEntry(sexualActivity: SexualActivity()),
             // A "No" is an entry too: the calendar marks the day.
             DayEntry(sexualActivity: .no),

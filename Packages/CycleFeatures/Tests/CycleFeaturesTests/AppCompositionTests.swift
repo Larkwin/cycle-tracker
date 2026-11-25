@@ -172,6 +172,12 @@ final class AppCompositionTests: XCTestCase {
         try await device.launchToTabs(composition)
         guard case .tracker(let oldSession, _) = composition.phase else { return XCTFail() }
         try await oldSession.store.setBleed(Self.today - 2, flow: .heavy)
+        // The trackers added at step 25e go with everything else.
+        try await oldSession.store.setTrackerEnabled(.pregnancyTest, enabled: true)
+        try await oldSession.store.setTrackerEnabled(.digestion, enabled: true)
+        try await oldSession.store.setTracker(.pregnancyTest, day: Self.today - 1, value: .pregnancyTest(.negative))
+        try await oldSession.store.setTracker(.symptoms, day: Self.today - 1, value: .symptoms([.cramps]))
+        try await oldSession.store.setTracker(.digestion, day: Self.today - 1, value: .digestion([.bloating]))
         weak var oldScope: UnlockedScope<TrackerModels>?
         weak var oldModels: TrackerModels?
         if case .tracker(_, let scope) = composition.phase {
@@ -211,6 +217,7 @@ final class AppCompositionTests: XCTestCase {
         let log = try await newSession.store.snapshot()
         XCTAssertTrue(log.days.isEmpty)
         XCTAssertNil(log.settings.onboardingCompletedDay)
+        XCTAssertEqual(log.trackers, TrackerSettings(), "every switch back to its default")
     }
 
     func testADeleteThatCannotStartKeepsTheDataAndTheTabs() async throws {

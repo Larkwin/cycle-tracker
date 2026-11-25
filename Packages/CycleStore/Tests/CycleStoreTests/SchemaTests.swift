@@ -9,7 +9,7 @@ final class SchemaTests: XCTestCase {
     func testMigratesAnEmptyDatabaseToTheDesignSchema() throws {
         let test = try TestStore(self)
         try test.writer.read { db in
-            XCTAssertEqual(try Schema.migrator.appliedMigrations(db), ["v1", "v2", "v3", "v4", "v5", "v6", "v7"])
+            XCTAssertEqual(try Schema.migrator.appliedMigrations(db), ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8"])
             XCTAssertTrue(try Schema.migrator.hasCompletedMigrations(db))
             for table in Schema.tables {
                 XCTAssertTrue(try db.tableExists(table), "missing table \(table)")
@@ -26,10 +26,13 @@ final class SchemaTests: XCTestCase {
         let test = try TestStore(self)
         let log = try await test.store.snapshot()
         XCTAssertEqual(log, RawLog.empty)
-        // Sex drive and sexual activity start off (Req 3.8).
+        // Sex drive, sexual activity, digestion and stool, physical activity and
+        // the pregnancy test start off; symptoms starts on (Req 3.8).
         XCTAssertEqual(log.trackers, TrackerSettings())
-        XCTAssertFalse(log.trackers.isEnabled(.sexDrive))
-        XCTAssertFalse(log.trackers.isEnabled(.sexualActivity))
+        for tracker: BuiltinTracker in [.sexDrive, .sexualActivity, .digestion, .physicalActivity, .pregnancyTest] {
+            XCTAssertFalse(log.trackers.isEnabled(tracker), "\(tracker)")
+        }
+        XCTAssertTrue(log.trackers.isEnabled(.symptoms))
         let rows = try await test.writer.read { db in try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM tracker_def") }
         XCTAssertEqual(rows, BuiltinTracker.allCases.count)
     }
@@ -49,7 +52,114 @@ final class SchemaTests: XCTestCase {
         let log = try await GRDBLogStore(database: second.database).snapshot()
         XCTAssertEqual(log.days[day0]?.bleed, Bleed(flow: .light, origin: .user))
         let migrations = try await second.database.writer.read { db in try Schema.migrator.appliedMigrations(db) }
-        XCTAssertEqual(migrations, ["v1", "v2", "v3", "v4", "v5", "v6", "v7"])
+        XCTAssertEqual(migrations, ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8"])
+    }
+
+    /// v8 adds the trackers of step 25e with their defaults (Req 3.8): symptoms
+    /// on, physical activity, digestion and stool, and the pregnancy test off.
+    /// A store written before it still reads: its switches stay, and a single
+    /// stored discharge value loads as a one-item selection.
+    func testV8AddsTheNewTrackersAndAStoreWrittenBeforeItStillReads() throws {
+        let queue = try DatabaseQueue()
+        try Schema.migrator.migrate(queue, upTo: "v7")
+        try queue.write { db in
+            XCTAssertEqual(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM tracker_def"), 10)
+            // Written in the old format: discharge as one bare value, mood and
+            // sexual activity as before, sex drive switched on, energy off.
+            try db.execute(sql: "UPDATE tracker_def SET enabled = 1 WHERE id = 'sexDrive'")
+            try db.execute(sql: "UPDATE tracker_def SET enabled = 0 WHERE id = 'energy'")
+            try db.execute(sql: """
+                INSERT INTO tracker_value (tracker_id, day, value) VALUES
+                    ('discharge', 100, 'creamy'),
+                    ('discharge', 101, 'none'),
+                    ('mood', 100, '["calm","sensitive"]'),
+                    ('sexualActivity', 100, '{"tags":["solo"]}'),
+                    ('sexualActivity', 101, '{"happened":false,"tags":[]}'),
+                    ('pain', 101, 'mild')
+                """)
+        }
+        try Schema.migrator.migrate(queue)
+
+        try queue.read { db in
+            let rows = try Row.fetchAll(db, sql: "SELECT id, builtin_kind, enabled FROM tracker_def ORDER BY id")
+            XCTAssertEqual(rows.count, BuiltinTracker.allCases.count)
+            let enabled = Dictionary(uniqueKeysWithValues: rows.map { ($0["id"] as String, $0["enabled"] as Int) })
+            XCTAssertEqual(enabled["symptoms"], 1)
+            XCTAssertEqual(enabled["physicalActivity"], 0)
+            XCTAssertEqual(enabled["digestion"], 0)
+            XCTAssertEqual(enabled["pregnancyTest"], 0)
+            XCTAssertTrue(rows.allSatisfy { ($0["id"] as String) == ($0["builtin_kind"] as String) })
+
+            let log = try LogReader.fetch(db)
+            XCTAssertEqual(log.days[100], DayEntry(mood: [.calm, .sensitive], discharge: [.creamy],
+                                                   sexualActivity: SexualActivity(tags: ["solo"])))
+            XCTAssertEqual(log.days[101], DayEntry(pain: .mild, discharge: [.noDischarge], sexualActivity: .no))
+            var expected = TrackerSettings()
+            expected.enabled.insert(.sexDrive)
+            expected.enabled.remove(.energy)
+            XCTAssertEqual(log.trackers, expected, "earlier switches stay, and the new trackers get their defaults")
+        }
+    }
+
+    /// A tracker value written now: several choices are a JSON array in option
+    /// order, and a stored bare discharge value is replaced by an array on the
+    /// next save.
+    func testSeveralChoicesAreStoredAsArraysInOptionOrder() async throws {
+        let test = try TestStore(self)
+        let store = test.store
+        try await store.setTracker(.discharge, day: day0, value: .discharge([.unusualSmell, .creamy]))
+        try await store.setTracker(.symptoms, day: day0, value: .symptoms([.noSymptoms]))
+        try await store.setTracker(.physicalActivity, day: day0, value: .physicalActivity([.swimming, .walking]))
+        try await store.setTracker(.digestion, day: day0, value: .digestion([.heartburn]))
+        try await store.setTracker(.pregnancyTest, day: day0, value: .pregnancyTest(.unclear))
+        try await store.setTracker(.sexualActivity, day: day0,
+                                   value: .sexualActivity(SexualActivity(choices: [.toys, .partnered], tags: ["b"])))
+        let stored = try await test.writer.read { db in
+            try Row.fetchAll(db, sql: "SELECT tracker_id, value FROM tracker_value ORDER BY tracker_id")
+                .map { ($0["tracker_id"] as String, $0["value"] as String) }
+        }
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: stored), [
+            "discharge": #"["creamy","unusualSmell"]"#,
+            "symptoms": #"["noSymptoms"]"#,
+            "physicalActivity": #"["walking","swimming"]"#,
+            "digestion": #"["heartburn"]"#,
+            "pregnancyTest": "unclear",
+            "sexualActivity": #"{"choices":["partnered","toys"],"tags":["b"]}"#,
+        ])
+        let entry = try await store.snapshot().days[day0]
+        XCTAssertEqual(entry, DayEntry(symptoms: [.noSymptoms], physicalActivity: [.walking, .swimming],
+                                       discharge: [.creamy, .unusualSmell], digestion: [.heartburn],
+                                       sexualActivity: SexualActivity(choices: [.partnered, .toys], tags: ["b"]),
+                                       pregnancyTest: .unclear))
+
+        // An empty set clears the tracker, as for mood.
+        try await store.setTracker(.discharge, day: day0, value: .discharge([]))
+        let cleared = try await store.snapshot().days[day0]?.discharge
+        XCTAssertEqual(cleared, [])
+        // A sexual activity "No" with choices, or a discharge option no version
+        // knows, is unreadable.
+        try await test.writer.write { db in
+            try db.execute(sql: #"UPDATE tracker_value SET value = '["creamy","milky"]' WHERE tracker_id = 'digestion'"#)
+        }
+        do {
+            _ = try await store.snapshot()
+            XCTFail("an unknown option was read")
+        } catch let error as LogStoreError {
+            XCTAssertEqual(error, .unreadableValue("tracker_value.value (digestion)"))
+        }
+        try await test.writer.write { db in
+            try db.execute(sql: #"UPDATE tracker_value SET value = '["gas"]' WHERE tracker_id = 'digestion'"#)
+            try db.execute(sql: """
+                UPDATE tracker_value SET value = '{"choices":["solo"],"happened":false,"tags":[]}'
+                WHERE tracker_id = 'sexualActivity'
+                """)
+        }
+        do {
+            _ = try await store.snapshot()
+            XCTFail("a No with choices was read")
+        } catch let error as LogStoreError {
+            XCTAssertEqual(error, .unreadableValue("tracker_value.value (sexualActivity)"))
+        }
     }
 
     /// v4 replaces the v1 `invite_local`, which held the token, a code hash
@@ -166,13 +276,19 @@ final class SchemaTests: XCTestCase {
         for (offset, quality) in SleepQuality.allCases.enumerated() {
             try await store.setTracker(.sleep, day: day0 + offset, value: .sleep(quality))
         }
-        for (offset, discharge) in Discharge.allCases.enumerated() {
-            try await store.setTracker(.discharge, day: day0 + offset, value: .discharge(discharge))
-        }
         for (offset, level) in SexDriveLevel.allCases.enumerated() {
             try await store.setTracker(.sexDrive, day: day0 + offset, value: .sexDrive(level))
         }
+        for (offset, result) in PregnancyTestResult.allCases.enumerated() {
+            try await store.setTracker(.pregnancyTest, day: day0 + offset, value: .pregnancyTest(result))
+        }
         try await store.setTracker(.mood, day: day0, value: .mood(Set(Mood.allCases)))
+        try await store.setTracker(.symptoms, day: day0, value: .symptoms(Set(Symptom.allCases)))
+        try await store.setTracker(.physicalActivity, day: day0, value: .physicalActivity(Set(PhysicalActivity.allCases)))
+        try await store.setTracker(.discharge, day: day0, value: .discharge(Set(Discharge.allCases)))
+        try await store.setTracker(.digestion, day: day0, value: .digestion(Set(Digestion.allCases)))
+        try await store.setTracker(.sexualActivity, day: day0,
+                                   value: .sexualActivity(SexualActivity(choices: Set(SexualActivityChoice.allCases))))
         for tracker in BuiltinTracker.allCases {
             try await store.setTrackerEnabled(tracker, enabled: !tracker.isOnByDefault)
         }
@@ -190,10 +306,16 @@ final class SchemaTests: XCTestCase {
         XCTAssertEqual(PainLevel.allCases.enumerated().map { log.days[day0 + $0.offset]?.pain }, PainLevel.allCases)
         XCTAssertEqual(EnergyLevel.allCases.enumerated().map { log.days[day0 + $0.offset]?.energy }, EnergyLevel.allCases)
         XCTAssertEqual(SleepQuality.allCases.enumerated().map { log.days[day0 + $0.offset]?.sleep }, SleepQuality.allCases)
-        XCTAssertEqual(Discharge.allCases.enumerated().map { log.days[day0 + $0.offset]?.discharge }, Discharge.allCases)
         XCTAssertEqual(SexDriveLevel.allCases.enumerated().map { log.days[day0 + $0.offset]?.sexDrive },
                        SexDriveLevel.allCases)
+        XCTAssertEqual(PregnancyTestResult.allCases.enumerated().map { log.days[day0 + $0.offset]?.pregnancyTest },
+                       PregnancyTestResult.allCases)
         XCTAssertEqual(log.days[day0]?.mood, Set(Mood.allCases))
+        XCTAssertEqual(log.days[day0]?.symptoms, Set(Symptom.allCases))
+        XCTAssertEqual(log.days[day0]?.physicalActivity, Set(PhysicalActivity.allCases))
+        XCTAssertEqual(log.days[day0]?.discharge, Set(Discharge.allCases))
+        XCTAssertEqual(log.days[day0]?.digestion, Set(Digestion.allCases))
+        XCTAssertEqual(log.days[day0]?.sexualActivity?.choices, Set(SexualActivityChoice.allCases))
         XCTAssertEqual(log.trackers.enabled, Set(BuiltinTracker.allCases.filter { !$0.isOnByDefault }))
         XCTAssertEqual(log.settings.offerState, OfferState.allCases.last)
         XCTAssertEqual(log.settings.appMode, AppMode.allCases.last)

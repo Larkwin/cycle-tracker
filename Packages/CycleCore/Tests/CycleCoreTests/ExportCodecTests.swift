@@ -25,7 +25,7 @@ final class ExportCodecTests: XCTestCase {
         let object = try jsonObject(ExportCodec.encodeJSON(richBundle()))
         XCTAssertEqual(Set(object.keys), ["version", "days", "trackers", "trackerValues", "medications",
                                           "notes", "pauses", "settings", "circle"])
-        XCTAssertEqual(object["version"] as? Int, 1)
+        XCTAssertEqual(object["version"] as? Int, 2)
 
         let days = try XCTUnwrap(object["days"] as? [[String: Any]])
         XCTAssertEqual(days.map { $0["date"] as? String },
@@ -42,13 +42,20 @@ final class ExportCodecTests: XCTestCase {
         let values = try XCTUnwrap(object["trackerValues"] as? [[String: Any]])
         let first = values.filter { $0["date"] as? String == "2026-11-01" }
         XCTAssertEqual(first.map { $0["tracker"] as? String },
-                       ["pain", "mood", "energy", "sleep", "discharge", "sexDrive", "sexualActivity", "medication"])
+                       ["pain", "symptoms", "mood", "energy", "sleep", "physicalActivity", "discharge", "digestion",
+                        "sexDrive", "sexualActivity", "pregnancyTest", "medication"])
         XCTAssertEqual(first[0]["value"] as? String, "strong")
-        XCTAssertEqual(first[1]["value"] as? [String], ["low", "irritable"])
-        XCTAssertEqual((first[6]["value"] as? [String: [String]])?["tags"], ["", "after, \"late\"", "🌶️"])
-        XCTAssertEqual((first[7]["value"] as? [[String: String]])?.map { $0["name"] }, ["Ibuprofen, 200 mg", "The \"pill\""])
+        XCTAssertEqual(first[1]["value"] as? [String], ["cramps", "noSymptoms"], "declaration order")
+        XCTAssertEqual(first[2]["value"] as? [String], ["low", "irritable"])
+        XCTAssertEqual(first[5]["value"] as? [String], ["running", "yogaOrStretching"])
+        XCTAssertEqual(first[6]["value"] as? [String], ["none"], "discharge is a list")
+        XCTAssertEqual(first[7]["value"] as? [String], ["gas", "allNormal"])
+        XCTAssertEqual((first[9]["value"] as? [String: [String]])?["choices"], ["partnered", "noOrgasm"])
+        XCTAssertEqual((first[9]["value"] as? [String: [String]])?["tags"], ["", "after, \"late\"", "🌶️"])
+        XCTAssertEqual(first[10]["value"] as? String, "unclear")
+        XCTAssertEqual((first[11]["value"] as? [[String: String]])?.map { $0["name"] }, ["Ibuprofen, 200 mg", "The \"pill\""])
         XCTAssertEqual(values.filter { $0["date"] as? String == "2026-11-05" }.map { $0["value"] as? [String: [String]] },
-                       [["tags": []]])
+                       [["choices": [], "tags": []]])
 
         let notes = try XCTUnwrap(object["notes"] as? [[String: Any]])
         XCTAssertEqual(notes.map { $0["date"] as? String }, ["2026-11-01", "2026-11-01", "2026-11-05"])
@@ -71,13 +78,16 @@ final class ExportCodecTests: XCTestCase {
 
     func testJSONRejectsOtherVersions() throws {
         // The version is read first, so a newer file with another shape still gets this error.
-        assertDecodeFails(#"{"version": 2, "days": "a newer shape"}"#, with: .unsupportedVersion(2))
+        XCTAssertEqual(ExportCodec.currentVersion, 2)
+        assertDecodeFails(#"{"version": 3, "days": "a newer shape"}"#, with: .unsupportedVersion(3))
         assertDecodeFails(#"{"version": 0}"#, with: .unsupportedVersion(0))
+        // Version 1, from before step 25e: the app has no import, so it isn't read.
+        assertDecodeFails(#"{"version": 1, "days": []}"#, with: .unsupportedVersion(1))
         assertDecodeFails(#"{"days": []}"#, with: .missingVersion)
 
         var object = try jsonObject(ExportCodec.encodeJSON(richBundle()))
-        object["version"] = 2
-        assertDecodeFails(try JSONSerialization.data(withJSONObject: object), with: .unsupportedVersion(2))
+        object["version"] = 3
+        assertDecodeFails(try JSONSerialization.data(withJSONObject: object), with: .unsupportedVersion(3))
     }
 
     func testJSONRejectsBrokenFiles() throws {
@@ -150,10 +160,33 @@ final class ExportCodecTests: XCTestCase {
 
         let csv = ExportCodec.encodeCSV(bundle)
         let lines = csv.components(separatedBy: "\r\n")
-        XCTAssertEqual(lines[2], "day,2026-11-01" + commas(10) + "no" + commas(8))
-        XCTAssertEqual(lines[3], "day,2026-11-02" + commas(10) + "yes,a" + commas(7))
-        XCTAssertEqual(lines[4], "day,2026-11-03" + commas(10) + "yes" + commas(8))
+        XCTAssertEqual(lines[2], "day,2026-11-01" + commas(13) + "no" + commas(10))
+        XCTAssertEqual(lines[3], "day,2026-11-02" + commas(13) + "yes,,a" + commas(8))
+        XCTAssertEqual(lines[4], "day,2026-11-03" + commas(13) + "yes" + commas(10))
         XCTAssertEqual(try ExportCodec.decodeCSV(csv), bundle)
+    }
+
+    // MARK: - The trackers added at step 25e
+
+    /// Every new tracker, discharge as a list and the sexual activity choices
+    /// round-trip in both formats, the pregnancy test included: the export is
+    /// the user's own file.
+    func testTheNewTrackersRoundTripInJSONAndCSV() throws {
+        let bundle = ExportBundle(days: [
+            day(2026, 11, 1): DayEntry(symptoms: [.brainFog, .acne], physicalActivity: [.restDay],
+                                       discharge: [.unusualSmell, .clumpy], digestion: [.lossOfAppetite, .nausea],
+                                       sexualActivity: SexualActivity(choices: [.toys, .touch, .anal, .oral]),
+                                       pregnancyTest: .positive),
+            day(2026, 11, 2): DayEntry(discharge: [.noDischarge], pregnancyTest: .negative),
+        ], trackers: TrackerSettings(enabled: Set(BuiltinTracker.allCases)))
+        XCTAssertEqual(try ExportCodec.decodeJSON(try ExportCodec.encodeJSON(bundle)), bundle)
+        let csv = ExportCodec.encodeCSV(bundle)
+        XCTAssertEqual(try ExportCodec.decodeCSV(csv), bundle)
+        let lines = csv.components(separatedBy: "\r\n")
+        XCTAssertEqual(lines[2], "day,2026-11-01,,,,,acne;brainFog,,,,restDay,clumpy;unusualSmell,nausea;lossOfAppetite,,"
+            + "yes,oral;anal;touch;toys,,positive" + commas(7))
+        XCTAssertEqual(lines[3], "day,2026-11-02" + commas(10) + "none" + commas(6) + "negative" + commas(7))
+        XCTAssertEqual(Array(lines[4...17]), BuiltinTracker.allCases.map { "tracker" + commas(23) + "\($0.rawValue),yes" })
     }
 
     /// A JSON "No" with tags is refused: a No has none.
@@ -181,8 +214,10 @@ final class ExportCodecTests: XCTestCase {
     func testCSVHasAHeaderAndOneRowPerDayWithAColumnPerTracker() {
         let bundle = ExportBundle(days: [
             day(2026, 11, 1): DayEntry(
-                bleed: Bleed(flow: .medium), pain: .mild, mood: [.low, .calm], energy: .okay, sleep: .good,
-                discharge: .creamy, sexDrive: .high, sexualActivity: SexualActivity(tags: ["b", "a"]),
+                bleed: Bleed(flow: .medium), pain: .mild, symptoms: [.headache, .cramps], mood: [.low, .calm],
+                energy: .okay, sleep: .good, physicalActivity: [.running], discharge: [.creamy, .sticky],
+                digestion: [.gas], sexDrive: .high, sexualActivity: SexualActivity(choices: [.toys, .solo], tags: ["b", "a"]),
+                pregnancyTest: .negative,
                 medicationsTaken: [MedicationItem(id: uuid(2), name: "Pill"), MedicationItem(id: uuid(1), name: "Ibuprofen")],
                 notes: [Note(id: uuid(10), text: "Tired"), Note(id: uuid(11), text: "Better", shareable: true)]
             ),
@@ -191,16 +226,18 @@ final class ExportCodecTests: XCTestCase {
         ])
         let lines = ExportCodec.encodeCSV(bundle).components(separatedBy: "\r\n")
 
-        XCTAssertEqual(lines[0], "record,date,bleed,flow,bleedOrigin,pain,mood,energy,sleep,discharge,sexDrive,"
-            + "sexualActivity,sexualActivityTags,medication,notes,noteShareable,medicationIds,noteIds,key,value")
+        XCTAssertEqual(lines[0], "record,date,bleed,flow,bleedOrigin,pain,symptoms,mood,energy,sleep,physicalActivity,"
+            + "discharge,digestion,sexDrive,sexualActivity,sexualActivityChoices,sexualActivityTags,pregnancyTest,"
+            + "medication,notes,noteShareable,medicationIds,noteIds,key,value")
         XCTAssertEqual(lines[0], CSVColumn.allCases.map(\.rawValue).joined(separator: ","))
-        XCTAssertEqual(lines[1], "version" + commas(19) + "1")
-        XCTAssertEqual(lines[2], "day,2026-10-30,yes,,onboarding" + commas(15))
-        XCTAssertEqual(lines[3], "day,2026-11-01,yes,medium,user,mild,calm;low,okay,good,creamy,high,yes,a;b,"
+        XCTAssertEqual(lines[1], "version" + commas(24) + "2")
+        XCTAssertEqual(lines[2], "day,2026-10-30,yes,,onboarding" + commas(20))
+        XCTAssertEqual(lines[3], "day,2026-11-01,yes,medium,user,mild,cramps;headache,calm;low,okay,good,running,"
+            + "sticky;creamy,gas,high,yes,solo;toys,a;b,negative,"
             + "Ibuprofen;Pill,Tired;Better,no;yes,\(uuid(1).uuidString);\(uuid(2).uuidString),"
             + "\(uuid(10).uuidString);\(uuid(11).uuidString),,")
-        XCTAssertEqual(lines[4], "day,2026-11-02" + commas(18))
-        XCTAssertEqual(lines[5], "tracker" + commas(18) + "flow,yes")
+        XCTAssertEqual(lines[4], "day,2026-11-02" + commas(23))
+        XCTAssertEqual(lines[5], "tracker" + commas(23) + "flow,yes")
         XCTAssertEqual(lines.last, "", "the last record ends with CRLF")
     }
 
@@ -214,7 +251,7 @@ final class ExportCodecTests: XCTestCase {
             settings: ExportSettings(periodWord: "", name: "Zoë", typicalCycleLength: 28, reminders: reminders),
             circle: [ExportCircleMember(label: "Sam", categories: [.notes, .cycleAndPrediction])]
         )
-        let gap = commas(18)
+        let gap = commas(23)
         let lines = Array(ExportCodec.encodeCSV(bundle).components(separatedBy: "\r\n").dropFirst(2))
 
         XCTAssertEqual(lines, BuiltinTracker.allCases.map { "tracker\(gap)\($0.rawValue),\($0 == .pain ? "yes" : "no")" } + [
@@ -256,8 +293,8 @@ final class ExportCodecTests: XCTestCase {
         let note = Note(id: uuid(1), text: "Cramps, \"bad\"\r\nnext line")
         let csv = ExportCodec.encodeCSV(ExportBundle(days: [day(2026, 11, 1): DayEntry(notes: [note])]))
         let expected = CSVColumn.allCases.map(\.rawValue).joined(separator: ",") + "\r\n"
-            + "version" + commas(19) + "1\r\n"
-            + "day,2026-11-01" + commas(13) + "\"Cramps, \"\"bad\"\"\r\nnext line\",no,," + uuid(1).uuidString + ",,\r\n"
+            + "version" + commas(24) + "2\r\n"
+            + "day,2026-11-01" + commas(18) + "\"Cramps, \"\"bad\"\"\r\nnext line\",no,," + uuid(1).uuidString + ",,\r\n"
             + "tracker"
         XCTAssertTrue(scalars(csv).starts(with: scalars(expected)), csv)
     }
@@ -281,7 +318,7 @@ final class ExportCodecTests: XCTestCase {
         }
 
         let lines = ExportCodec.encodeCSV(empty).components(separatedBy: "\r\n")
-        // Header, version, 10 tracker rows, 10 settings that always have a value, final CRLF.
+        // Header, version, 14 tracker rows, 10 settings that always have a value, final CRLF.
         XCTAssertEqual(lines.count, 1 + 1 + BuiltinTracker.allCases.count + 10 + 1)
         XCTAssertFalse(lines.contains { $0.hasPrefix("day,") })
     }
@@ -322,9 +359,12 @@ final class ExportCodecTests: XCTestCase {
         return ExportBundle(
             days: [
                 day(2026, 11, 1): DayEntry(
-                    bleed: Bleed(flow: .heavy), pain: .strong, mood: [.low, .irritable], energy: .low,
-                    sleep: .poor, discharge: .noDischarge, sexDrive: .low,
-                    sexualActivity: SexualActivity(tags: ["after, \"late\"", "🌶️", ""]),
+                    bleed: Bleed(flow: .heavy), pain: .strong, symptoms: [.noSymptoms, .cramps],
+                    mood: [.low, .irritable], energy: .low, sleep: .poor,
+                    physicalActivity: [.yogaOrStretching, .running], discharge: [.noDischarge],
+                    digestion: [.allNormal, .gas], sexDrive: .low,
+                    sexualActivity: SexualActivity(choices: [.noOrgasm, .partnered], tags: ["after, \"late\"", "🌶️", ""]),
+                    pregnancyTest: .unclear,
                     medicationsTaken: [pill, ibuprofen],
                     notes: [
                         Note(id: uuid(10), text: "Cramps, \"bad\" ones\nwent to bed early"),
@@ -360,9 +400,17 @@ final class ExportCodecTests: XCTestCase {
         var days: [LocalDay: DayEntry] = Dictionary(minimumCapacity: 64)
         for (localDay, entry) in Array(bundle.days).reversed() {
             var copy = entry
+            copy.symptoms = reshuffled(entry.symptoms)
             copy.mood = reshuffled(entry.mood)
+            copy.physicalActivity = reshuffled(entry.physicalActivity)
+            copy.discharge = reshuffled(entry.discharge)
+            copy.digestion = reshuffled(entry.digestion)
             copy.medicationsTaken = reshuffled(entry.medicationsTaken)
-            copy.sexualActivity = entry.sexualActivity.map { SexualActivity(tags: reshuffled($0.tags)) }
+            copy.sexualActivity = entry.sexualActivity.map { activity in
+                activity.happened
+                    ? SexualActivity(choices: reshuffled(activity.choices), tags: reshuffled(activity.tags))
+                    : activity
+            }
             days[localDay] = copy
         }
         var rebuilt = bundle

@@ -185,34 +185,48 @@ enum LogReader {
 }
 
 /// `tracker_value.value` for each tracker:
-/// - pain, energy, sleep, discharge, sex drive: the option's raw value, such as `mild`.
-/// - mood: a JSON array of raw values in `Mood.allCases` order, never empty.
+/// - pain, energy, sleep, sex drive, pregnancy test: the option's raw value,
+///   such as `mild`.
+/// - symptoms, mood, physical activity, discharge, digestion: a JSON array of
+///   raw values in `allCases` order, never empty.
+/// - discharge before step 25e, when it took one choice: the option's raw
+///   value. It still reads, as a one-item set, so no migration rewrites it;
+///   the next save writes an array.
 /// - sexual activity: `{"tags":[...]}` with the tags sorted when it happened,
-///   and `{"happened":false,"tags":[]}` for "No". A yes has no `happened` key,
-///   as before "No" existed, so no migration is needed.
+///   plus `"choices":[...]` in `allCases` order when any are picked, and
+///   `{"happened":false,"tags":[]}` for "No". A yes has no `happened` key, and
+///   one with no choices no `choices` key, as before either existed, so no
+///   migration is needed.
 /// Medication taken is rows in `medication_taken`, and flow and notes have
 /// their own tables, so none of them is stored here.
 enum TrackerValueCoding {
     private struct StoredSexualActivity: Codable {
         /// Present only for "No", as false.
         var happened: Bool?
+        /// Present only when there are some.
+        var choices: [String]?
         var tags: [String]
     }
 
     /// The text to store, or nil when the value means nothing logged (an empty
-    /// mood or medication set).
+    /// set of choices or of medication items).
     static func text(for value: TrackerValue) throws -> String? {
         switch value {
         case .pain(let level): return level.rawValue
         case .energy(let level): return level.rawValue
         case .sleep(let quality): return quality.rawValue
-        case .discharge(let discharge): return discharge.rawValue
         case .sexDrive(let level): return level.rawValue
-        case .mood(let moods):
-            guard !moods.isEmpty else { return nil }
-            return try json(Mood.allCases.filter(moods.contains).map(\.rawValue))
+        case .pregnancyTest(let result): return result.rawValue
+        case .symptoms(let symptoms): return try choices(symptoms)
+        case .mood(let moods): return try choices(moods)
+        case .physicalActivity(let activity): return try choices(activity)
+        case .discharge(let discharge): return try choices(discharge)
+        case .digestion(let digestion): return try choices(digestion)
         case .sexualActivity(let activity):
-            return try json(StoredSexualActivity(happened: activity.happened ? nil : false, tags: activity.tags.sorted()))
+            let choices = activity.choices.ordered.map(\.rawValue)
+            return try json(StoredSexualActivity(happened: activity.happened ? nil : false,
+                                                 choices: choices.isEmpty ? nil : choices,
+                                                 tags: activity.tags.sorted()))
         case .medication(let items):
             // Not stored in tracker_value; `setTracker` writes medication_taken rows.
             guard !items.isEmpty else { return nil }
@@ -225,29 +239,52 @@ enum TrackerValueCoding {
             guard let value = Value(rawValue: text) else { throw unreadable(tracker) }
             return value
         }
+        func options<Value: RawRepresentable>(_ names: [String], _ type: Value.Type) throws -> Set<Value>
+        where Value.RawValue == String {
+            Set(try names.map { name in
+                guard let value = Value(rawValue: name) else { throw unreadable(tracker) }
+                return value
+            })
+        }
+        func choices<Value: RawRepresentable>(_ type: Value.Type) throws -> Set<Value> where Value.RawValue == String {
+            try options(try decodeJSON([String].self, text, tracker), type)
+        }
         switch tracker {
         case .pain: entry.pain = try option(PainLevel.self)
         case .energy: entry.energy = try option(EnergyLevel.self)
         case .sleep: entry.sleep = try option(SleepQuality.self)
-        case .discharge: entry.discharge = try option(Discharge.self)
         case .sexDrive: entry.sexDrive = try option(SexDriveLevel.self)
-        case .mood:
-            let names = try decodeJSON([String].self, text, tracker)
-            entry.mood = Set(try names.map { name in
-                guard let mood = Mood(rawValue: name) else { throw unreadable(tracker) }
-                return mood
-            })
+        case .pregnancyTest: entry.pregnancyTest = try option(PregnancyTestResult.self)
+        case .symptoms: entry.symptoms = try choices(Symptom.self)
+        case .mood: entry.mood = try choices(Mood.self)
+        case .physicalActivity: entry.physicalActivity = try choices(PhysicalActivity.self)
+        case .digestion: entry.digestion = try choices(Digestion.self)
+        case .discharge:
+            // One choice before step 25e: a bare raw value.
+            if let one = Discharge(rawValue: text) {
+                entry.discharge = [one]
+            } else {
+                entry.discharge = try choices(Discharge.self)
+            }
         case .sexualActivity:
             let stored = try decodeJSON(StoredSexualActivity.self, text, tracker)
+            let choices: Set<SexualActivityChoice> = try options(stored.choices ?? [], SexualActivityChoice.self)
             if stored.happened == false {
-                guard stored.tags.isEmpty else { throw unreadable(tracker) }
+                guard stored.tags.isEmpty, choices.isEmpty else { throw unreadable(tracker) }
                 entry.sexualActivity = .no
             } else {
-                entry.sexualActivity = SexualActivity(tags: Set(stored.tags))
+                entry.sexualActivity = SexualActivity(choices: choices, tags: Set(stored.tags))
             }
         case .flow, .medication, .notes:
             throw unreadable(tracker)
         }
+    }
+
+    /// A JSON array of raw values in `allCases` order, or nil for none.
+    private static func choices<Option: SeveralChoiceOption & RawRepresentable>(_ set: Set<Option>) throws -> String?
+    where Option.RawValue == String {
+        guard !set.isEmpty else { return nil }
+        return try json(set.ordered.map(\.rawValue))
     }
 
     private static func json(_ value: some Encodable) throws -> String {

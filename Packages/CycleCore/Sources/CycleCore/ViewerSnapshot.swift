@@ -91,42 +91,93 @@ public struct SharedBleedDay: Codable, Hashable, Sendable {
     }
 }
 
-/// Mood, energy and sleep on one day.
+// The day types below decode a copy that lacks a list field: it reads as
+// empty. Schema 1 copies, made before symptoms, digestion, physical activity
+// and the sexual activity choices existed, lack them, and hold discharge as one
+// value, which reads as a one-item list. They always encode every field.
+
+/// Mood, energy, sleep and physical activity on one day.
 public struct SharedMoodAndEnergyDay: Codable, Hashable, Sendable {
     public var day: LocalDay
     /// In `Mood.allCases` order.
     public var mood: [Mood]
     public var energy: EnergyLevel?
     public var sleep: SleepQuality?
+    /// In `PhysicalActivity.allCases` order.
+    public var physicalActivity: [PhysicalActivity]
 
-    public init(day: LocalDay, mood: [Mood] = [], energy: EnergyLevel? = nil, sleep: SleepQuality? = nil) {
+    public init(day: LocalDay, mood: [Mood] = [], energy: EnergyLevel? = nil, sleep: SleepQuality? = nil,
+                physicalActivity: [PhysicalActivity] = []) {
         self.day = day
         self.mood = mood
         self.energy = energy
         self.sleep = sleep
+        self.physicalActivity = physicalActivity
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(day: try container.decode(LocalDay.self, forKey: .day),
+                  mood: try container.decodeIfPresent([Mood].self, forKey: .mood) ?? [],
+                  energy: try container.decodeIfPresent(EnergyLevel.self, forKey: .energy),
+                  sleep: try container.decodeIfPresent(SleepQuality.self, forKey: .sleep),
+                  physicalActivity: try container.decodeIfPresent([PhysicalActivity].self, forKey: .physicalActivity) ?? [])
     }
 }
 
-/// Pain and discharge on one day.
+/// Pain, symptoms, discharge, and digestion and stool on one day.
 public struct SharedPainAndSymptomsDay: Codable, Hashable, Sendable {
     public var day: LocalDay
     public var pain: PainLevel?
-    public var discharge: Discharge?
+    /// In `Symptom.allCases` order.
+    public var symptoms: [Symptom]
+    /// In `Discharge.allCases` order.
+    public var discharge: [Discharge]
+    /// In `Digestion.allCases` order.
+    public var digestion: [Digestion]
 
-    public init(day: LocalDay, pain: PainLevel? = nil, discharge: Discharge? = nil) {
+    public init(day: LocalDay, pain: PainLevel? = nil, symptoms: [Symptom] = [], discharge: [Discharge] = [],
+                digestion: [Digestion] = []) {
         self.day = day
         self.pain = pain
+        self.symptoms = symptoms
         self.discharge = discharge
+        self.digestion = digestion
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let discharge: [Discharge]
+        if let one = try? container.decodeIfPresent(Discharge.self, forKey: .discharge) {
+            discharge = [one]  // Schema 1: one value.
+        } else {
+            discharge = try container.decodeIfPresent([Discharge].self, forKey: .discharge) ?? []
+        }
+        self.init(day: try container.decode(LocalDay.self, forKey: .day),
+                  pain: try container.decodeIfPresent(PainLevel.self, forKey: .pain),
+                  symptoms: try container.decodeIfPresent([Symptom].self, forKey: .symptoms) ?? [],
+                  discharge: discharge,
+                  digestion: try container.decodeIfPresent([Digestion].self, forKey: .digestion) ?? [])
     }
 }
 
-/// Sexual activity as shared: the yes flag (a value is present) and its tags.
+/// Sexual activity as shared: the yes flag (a value is present), its
+/// built-in choices and its tags.
 public struct SharedSexualActivity: Codable, Hashable, Sendable {
+    /// In `SexualActivityChoice.allCases` order.
+    public var choices: [SexualActivityChoice]
     /// Sorted.
     public var tags: [String]
 
-    public init(tags: [String] = []) {
+    public init(choices: [SexualActivityChoice] = [], tags: [String] = []) {
+        self.choices = choices
         self.tags = tags
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(choices: try container.decodeIfPresent([SexualActivityChoice].self, forKey: .choices) ?? [],
+                  tags: try container.decodeIfPresent([String].self, forKey: .tags) ?? [])
     }
 }
 
@@ -205,8 +256,14 @@ extension ShareCategory: CodingKeyRepresentable {}
 /// Everything one Viewer can read from one owner, sealed per grant by `ShareCrypto`.
 public struct ViewerSnapshot: Codable, Hashable, Sendable {
     /// The payload format. Also the schema version in the sealed blob's
-    /// associated data.
-    public static let currentSchema = 1
+    /// associated data. 2 since symptoms, digestion, physical activity and
+    /// the sexual activity choices were added and discharge became a list.
+    public static let currentSchema = 2
+
+    /// The schemas a Viewer opens, newest first. A schema 1 copy lacks the
+    /// fields schema 2 added, which read as empty, so a Viewer still shows a
+    /// copy from an owner whose app has not been updated.
+    public static let readableSchemas = [2, 1]
 
     /// Viewers see entries from the last 90 days, today included, plus the
     /// current prediction (design assumption 3).
@@ -275,18 +332,23 @@ extension ShareCrypto {
         return try seal(encoding: snapshot, schemaVersion: version, grantKey: grantKey, grantId: grantId)
     }
 
-    /// Opens a snapshot sealed with `ViewerSnapshot.currentSchema`. Fails closed
-    /// with `ShareCryptoError.openFailed`, including for a blob that opens but
-    /// does not decode or claims a different schema.
+    /// Opens a snapshot sealed with one of `ViewerSnapshot.readableSchemas`.
+    /// The schema is in the associated data, so each is tried in turn, and the
+    /// copy must claim the schema it was sealed with. Fails closed with
+    /// `ShareCryptoError.openFailed`, including for a blob that opens but does
+    /// not decode or claims a different schema.
     public static func open(_ blob: Data, grantKey: SymmetricKey, grantId: UUID) throws -> ViewerSnapshot {
-        let snapshot = try open(
-            ViewerSnapshot.self,
-            from: blob,
-            schemaVersion: UInt32(ViewerSnapshot.currentSchema),
-            grantKey: grantKey,
-            grantId: grantId
-        )
-        guard snapshot.schema == ViewerSnapshot.currentSchema else { throw ShareCryptoError.openFailed }
-        return snapshot
+        for schema in ViewerSnapshot.readableSchemas {
+            guard let snapshot = try? open(
+                ViewerSnapshot.self,
+                from: blob,
+                schemaVersion: UInt32(schema),
+                grantKey: grantKey,
+                grantId: grantId
+            ) else { continue }
+            guard snapshot.schema == schema else { throw ShareCryptoError.openFailed }
+            return snapshot
+        }
+        throw ShareCryptoError.openFailed
     }
 }

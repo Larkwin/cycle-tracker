@@ -21,8 +21,13 @@ import Foundation
 // Scenarios, and what Today shows:
 // - regular: nine full cycles of 26 to 30 days and today mid-cycle: an
 //   estimate with no labels. Insights shows statistics. Flow, pain, mood,
-//   energy, sleep and discharge on many days, two medication items taken, some
-//   notes with one shareable. Name "Sam", pronouns "they/them".
+//   energy, sleep, two medication items taken, some notes with one shareable.
+//   Name "Sam", pronouns "they/them". Sam also has the digestion and stool and
+//   the physical activity trackers on, and logs symptoms (more on the first
+//   bleed days and the days before a bleed), physical activity on about half
+//   the days, discharge with one or two choices, and digestion, with the
+//   stand-alone answers ("No symptoms", "Rest day", "All normal") on their
+//   own. No sample has any pregnancy test value.
 // - early: two full cycles: the "Early estimate" label, "1 more cycle needed".
 // - irregular: lengths from 24 to 36 days: the "Irregular cycles" label and a
 //   wide range. Uses the word "visitor".
@@ -155,6 +160,12 @@ struct SamplePlan {
         let iron = try await store.addMedication(named: "Iron tablet")
         let vitaminD = try await store.addMedication(named: "Vitamin D")
         var written: Set<LocalDay> = []
+        // Sam's symptoms, physical activity, discharge and digestion (step 25e).
+        let detailed = scenario == .regular
+        if detailed {
+            try await store.setTrackerEnabled(.digestion, enabled: true)
+            try await store.setTrackerEnabled(.physicalActivity, enabled: true)
+        }
 
         for day in first...today {
             let bleed = bleedDays[day]
@@ -179,8 +190,11 @@ struct SamplePlan {
             if random.chance(0.5) {
                 values.append(.sleep(random.pick(SleepQuality.allCases)))
             }
-            if bleed == nil, random.chance(0.1) {
-                values.append(.discharge(random.pick([Discharge.sticky, .creamy, .watery])))
+            if detailed {
+                let beforeBleed = starts.contains { $0 > day && $0 - day <= 5 }
+                values += Self.detailedValues(bleedIndex: bleed?.index, beforeBleed: beforeBleed, random: &random)
+            } else if bleed == nil, random.chance(0.1) {
+                values.append(.discharge([random.pick([Discharge.sticky, .creamy, .watery])]))
             }
             var taken: Set<UUID> = []
             if bleed != nil, random.chance(0.8) { taken.insert(iron.id) }
@@ -217,6 +231,63 @@ struct SamplePlan {
             settings.onboardingCompletedDay = first
         }
         return written.count
+    }
+
+    /// One day of Sam's symptoms, physical activity, discharge and digestion:
+    /// more symptoms on the first two bleed days and the five days before a
+    /// bleed, activity on about half the days, discharge on about a third of
+    /// the days without a bleed, sometimes with two choices, and stand-alone
+    /// answers alone. Never a pregnancy test.
+    private static func detailedValues(bleedIndex: Int?, beforeBleed: Bool,
+                                       random: inout SampleRandom) -> [TrackerValue] {
+        var values: [TrackerValue] = []
+        let earlyBleed = bleedIndex.map { $0 < 2 } ?? false
+
+        var symptoms: Set<Symptom> = []
+        if earlyBleed {
+            if random.chance(0.7) { symptoms.insert(.cramps) }
+            if random.chance(0.4) { symptoms.insert(.fatigue) }
+            if random.chance(0.3) { symptoms.insert(.backache) }
+        } else if beforeBleed {
+            if random.chance(0.4) { symptoms.insert(.tenderChest) }
+            if random.chance(0.35) { symptoms.insert(.cravings) }
+            if random.chance(0.25) { symptoms.insert(.acne) }
+            if random.chance(0.2) { symptoms.insert(.headache) }
+        } else if random.chance(0.15) {
+            symptoms.insert(random.pick([Symptom.headache, .fatigue, .brainFog]))
+        }
+        if !symptoms.isEmpty {
+            values.append(.symptoms(symptoms))
+        } else if random.chance(0.15) {
+            values.append(.symptoms([.noSymptoms]))
+        }
+
+        if random.chance(bleedIndex == nil ? 0.55 : 0.3) {
+            let kinds: [PhysicalActivity] = [.walking, .walking, .running, .cycling, .yogaOrStretching,
+                                             .strengthTraining, .swimming, .dancing, .teamSports]
+            var activity: Set<PhysicalActivity> = [random.pick(kinds)]
+            if random.chance(0.25) { activity.insert(random.pick([PhysicalActivity.walking, .yogaOrStretching])) }
+            values.append(.physicalActivity(activity))
+        } else if random.chance(0.2) {
+            values.append(.physicalActivity([.restDay]))
+        }
+
+        if bleedIndex == nil, random.chance(0.3) {
+            var discharge: Set<Discharge> = [random.pick([Discharge.sticky, .creamy, .watery, .stretchy])]
+            if random.chance(0.3) { discharge.insert(random.pick([Discharge.creamy, .watery, .stretchy])) }
+            values.append(.discharge(discharge))
+        }
+
+        if earlyBleed, random.chance(0.4) {
+            values.append(.digestion(random.chance(0.3) ? [.bloating, .diarrhoea] : [.bloating]))
+        } else if beforeBleed, random.chance(0.4) {
+            values.append(.digestion(random.chance(0.3) ? [.bloating, .constipation] : [.bloating]))
+        } else if random.chance(0.08) {
+            values.append(.digestion([random.pick([Digestion.nausea, .gas, .heartburn, .stomachAche])]))
+        } else if random.chance(0.2) {
+            values.append(.digestion([.allNormal]))
+        }
+        return values
     }
 
     private func notes(starts: [LocalDay]) -> [(day: LocalDay, text: String, shareable: Bool)] {

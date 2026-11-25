@@ -12,14 +12,19 @@ struct DailyEntryActions {
     var toggleFlow: (FlowLevel) -> Void = { _ in }
     var setBleedDay: (Bool) -> Void = { _ in }
     var togglePain: (PainLevel) -> Void = { _ in }
+    var toggleSymptom: (Symptom) -> Void = { _ in }
     var toggleMood: (Mood) -> Void = { _ in }
     var toggleEnergy: (EnergyLevel) -> Void = { _ in }
     var toggleSleep: (SleepQuality) -> Void = { _ in }
+    var togglePhysicalActivity: (PhysicalActivity) -> Void = { _ in }
     var toggleDischarge: (Discharge) -> Void = { _ in }
+    var toggleDigestion: (Digestion) -> Void = { _ in }
     var toggleSexDrive: (SexDriveLevel) -> Void = { _ in }
     var toggleSexualActivity: () -> Void = {}
     var toggleNoSexualActivity: () -> Void = {}
+    var toggleActivityChoice: (SexualActivityChoice) -> Void = { _ in }
     var toggleActivityTag: (String) -> Void = { _ in }
+    var togglePregnancyTest: (PregnancyTestResult) -> Void = { _ in }
     var addActivityTag: (String) -> Void = { _ in }
     var setMedicationTaken: (UUID, Bool) -> Void = { _, _ in }
     var addMedication: (String) -> Void = { _ in }
@@ -136,6 +141,9 @@ struct DailyEntryView: View {
         case .pain:
             choice(card, content, text, options: PainLevel.allCases, label: text.option, selected: { entry.pain == $0 },
                    onTap: actions.togglePain)
+        case .symptoms:
+            choice(card, content, text, subtitle: text(.moodPickAny), options: Symptom.allCases, label: text.option,
+                   selected: { entry.symptoms.contains($0) }, onTap: actions.toggleSymptom)
         case .mood:
             choice(card, content, text, subtitle: text(.moodPickAny), options: Mood.allCases, label: text.option,
                    selected: { entry.mood.contains($0) }, onTap: actions.toggleMood)
@@ -145,16 +153,28 @@ struct DailyEntryView: View {
         case .sleep:
             choice(card, content, text, options: SleepQuality.allCases, label: text.option,
                    selected: { entry.sleep == $0 }, onTap: actions.toggleSleep)
+        case .physicalActivity:
+            choice(card, content, text, subtitle: text(.moodPickAny), options: PhysicalActivity.allCases,
+                   label: text.option, selected: { entry.physicalActivity.contains($0) },
+                   onTap: actions.togglePhysicalActivity)
         case .discharge:
-            choice(card, content, text, options: Discharge.allCases, label: text.option,
-                   selected: { entry.discharge == $0 }, onTap: actions.toggleDischarge)
+            choice(card, content, text, subtitle: text(.moodPickAny), options: Discharge.allCases, label: text.option,
+                   selected: { entry.discharge.contains($0) }, onTap: actions.toggleDischarge)
+        case .digestion:
+            choice(card, content, text, subtitle: text(.moodPickAny), options: Digestion.allCases, label: text.option,
+                   selected: { entry.digestion.contains($0) }, onTap: actions.toggleDigestion)
         case .sexDrive:
             choice(card, content, text, options: SexDriveLevel.allCases, label: text.option,
                    selected: { entry.sexDrive == $0 }, onTap: actions.toggleSexDrive)
         case .sexualActivity:
             EntrySexualActivityCard(content: content, text: text, onYes: tap(actions.toggleSexualActivity),
                                     onNo: tap(actions.toggleNoSexualActivity),
+                                    onChoice: tap(actions.toggleActivityChoice),
                                     onTag: tap(actions.toggleActivityTag), onAddTag: tap(actions.addActivityTag))
+        case .pregnancyTest:
+            // Says it is never shared (Req 7.5).
+            choice(card, content, text, subtitle: text(.pregnancyTestNeverShared), options: PregnancyTestResult.allCases,
+                   label: text.option, selected: { entry.pregnancyTest == $0 }, onTap: actions.togglePregnancyTest)
         case .medication:
             EntryMedicationCard(content: content, text: text, onTaken: tap(actions.setMedicationTaken),
                                 onAdd: tap(actions.addMedication))

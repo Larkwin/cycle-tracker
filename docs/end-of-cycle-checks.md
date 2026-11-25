@@ -67,6 +67,9 @@ Every open item gets a **Due:** step: the step that touches that code anyway, or
   - `circleActionFailed`: "Couldn’t do that right now. Check your connection and try again." (approve, decline, reject, remove or stop all sharing didn't reach the service)
   - `circleStopAllPending`: "Sharing hasn’t stopped yet because the app couldn’t reach our server. It stops for everyone the next time the app is open and online."
   - `viewerMoreEntries`: "{count} more in the last 90 days" (the Viewer card in Circle's preview, under a category's latest three days)
+  **Added at step 25e (Kiro, finished by Claude, 25 November)**, for the new trackers. The option lists themselves are Diya's:
+  - `pregnancyTestNeverShared`: "Never shared with anyone." (under the Pregnancy test card's title and on its row in Settings > Trackers)
+  - `moodPickAny`: "Pick any" is now the subtitle of every card that takes several choices, not only Mood
 
   The preview's Viewer card also puts the tracker names from the daily entry before values, as "Energy: Okay", and joins a day's values with " · ".
 
@@ -133,6 +136,9 @@ Every open item gets a **Due:** step: the step that touches that code anyway, or
 - [ ] **One notification test skips on a new simulator.** `SystemNotificationCenterTests` skips when iOS refuses requests even after provisional permission.
 - [x] **The bundle id is still `com.example.cycletracker`.** Build plan step 8 changes it to `co.larkwin.cycletracker`. **Done (Kiro, step 8):** the app is `co.larkwin.cycletracker` and its tests `co.larkwin.cycletracker.tests`, in Debug and Release. The background task id follows it (`co.larkwin.cycletracker.share-sync` in the built app's Info.plist), and `SharedWithMeViewModelTests.swift` uses the new id. The team is `5T9HH2XGH7`, with automatic signing. Only simulator builds have run, which are signed ad hoc; the first device build or archive waits for Apple's updated agreement.
 - [ ] **The Kiroween costume theme isn't built.** Task 8.13 is optional, but Req 7.9 says the hackathon build starts in that theme.
+- [ ] **Sexual activity's built-in choices show before "Yes".** The 25e prompt said "When the answer is Yes, offer built-in choices". As built, Solo, Partnered and the rest always show, before the user's own tags, and tapping one records a Yes, the same way tapping a tag already did. **Decide** in the 25e retest: keep it, or show the choices only after Yes. **Added at step 25e (25 November).**
+- [ ] **"Orgasm" and "No orgasm" can be picked together.** The 25e prompt said the choices "can be picked together", so neither clears the other. **Decide** in the 25e retest whether picking one should clear the other. **Added at step 25e (25 November).**
+- [ ] **The new trackers borrow colours.** Symptoms uses pain's colours, physical activity energy's, digestion discharge's and the pregnancy test notes'. design.md marks this provisional. **Added at step 25e (25 November).**
 - [ ] **No optional property tests are written.** Tasks 2.2 to 11.2 marked `*`.
 
 ## Found in manual testing (Diya, 24 November)

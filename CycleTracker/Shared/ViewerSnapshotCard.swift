@@ -171,13 +171,24 @@ struct ViewerSnapshotCard: View {
                 if !day.mood.isEmpty { values.append(day.mood.map(entry.option).joined(separator: ", ")) }
                 if let energy = day.energy { values.append(labelled(.trackerEnergy, entry.option(energy))) }
                 if let sleep = day.sleep { values.append(labelled(.trackerSleep, entry.option(sleep))) }
+                if !day.physicalActivity.isEmpty {
+                    values.append(labelled(.trackerPhysicalActivity, listed(day.physicalActivity.map(entry.option))))
+                }
                 return (day.day, values)
             })
         case .painAndSymptoms(let days):
             return dayLines(days.map { day in
                 var values: [String] = []
                 if let pain = day.pain { values.append(labelled(.trackerPain, entry.option(pain))) }
-                if let discharge = day.discharge { values.append(labelled(.trackerDischarge, entry.option(discharge))) }
+                if !day.symptoms.isEmpty {
+                    values.append(labelled(.trackerSymptoms, listed(day.symptoms.map(entry.option))))
+                }
+                if !day.discharge.isEmpty {
+                    values.append(labelled(.trackerDischarge, listed(day.discharge.map(entry.option))))
+                }
+                if !day.digestion.isEmpty {
+                    values.append(labelled(.trackerDigestion, listed(day.digestion.map(entry.option))))
+                }
                 return (day.day, values)
             })
         case .sexualActivityAndSexDrive(let days):
@@ -185,8 +196,10 @@ struct ViewerSnapshotCard: View {
                 var values: [String] = []
                 if let drive = day.sexDrive { values.append(labelled(.trackerSexDrive, entry.option(drive))) }
                 if let activity = day.sexualActivity {
-                    let tags = activity.tags.isEmpty ? entry(.sexualActivityYes) : activity.tags.joined(separator: ", ")
-                    values.append(labelled(.trackerSexualActivity, tags))
+                    // The built-in choices in option order, then the tags; "Yes" alone.
+                    let details = activity.choices.map(entry.option) + activity.tags
+                    values.append(labelled(.trackerSexualActivity,
+                                           details.isEmpty ? entry(.sexualActivityYes) : listed(details)))
                 }
                 return (day.day, values)
             })
@@ -240,5 +253,10 @@ struct ViewerSnapshotCard: View {
     /// "Energy: Okay".
     private func labelled(_ tracker: Copy, _ value: String) -> String {
         render(tracker, lexicon: lexicon) + ": " + value
+    }
+
+    /// Several choices, in the order given: "Cramps, Headache".
+    private func listed(_ values: [String]) -> String {
+        values.joined(separator: ", ")
     }
 }

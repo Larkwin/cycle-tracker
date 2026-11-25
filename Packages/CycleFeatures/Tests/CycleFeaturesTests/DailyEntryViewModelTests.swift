@@ -62,7 +62,7 @@ final class DailyEntryViewModelTests: XCTestCase {
     func testOnlyTrackersThatAreOnAreShownWithTheBleedCardFirst() async throws {
         let h = try await open(try makeEncryptedStore(self))
         let content = try h.content
-        XCTAssertEqual(content.cards, [.bleed, .pain, .mood, .energy, .sleep, .discharge, .medication, .notes])
+        XCTAssertEqual(content.cards, [.bleed, .pain, .symptoms, .mood, .energy, .sleep, .discharge, .medication, .notes])
         XCTAssertTrue(content.showsFlowLevels)
         XCTAssertTrue(content.sexualTrackersOff)
         XCTAssertTrue(content.isToday)
@@ -74,8 +74,22 @@ final class DailyEntryViewModelTests: XCTestCase {
         try await waitUntil("energy and notes to go") {
             h.model.content?.cards.contains(.energy) == false && h.model.content?.cards.contains(.notes) == false
         }
-        XCTAssertEqual(try h.content.cards, [.bleed, .pain, .mood, .sleep, .discharge, .medication])
+        XCTAssertEqual(try h.content.cards, [.bleed, .pain, .symptoms, .mood, .sleep, .discharge, .medication])
         XCTAssertEqual(try h.content.notes, [])
+    }
+
+    /// With every tracker on, the cards follow Req 3.1's order.
+    func testEveryTrackerOnShowsTheCardsInTheOrderOfReq31() async throws {
+        let store = try makeEncryptedStore(self)
+        for tracker in BuiltinTracker.allCases { try await store.setTrackerEnabled(tracker, enabled: true) }
+        let h = try await open(store)
+        try await waitUntil("every card") { h.model.content?.cards.count == DailyEntryCard.allCases.count }
+        XCTAssertEqual(try h.content.cards, [
+            .bleed, .pain, .symptoms, .mood, .energy, .sleep, .physicalActivity, .discharge, .digestion,
+            .sexDrive, .sexualActivity, .pregnancyTest, .medication, .notes,
+        ])
+        XCTAssertEqual(DailyEntryCard.allCases.map(\.tracker), BuiltinTracker.allCases,
+                       "the same order as the trackers, the bleed card in flow's place")
     }
 
     func testValuesOfASwitchedOffTrackerAreHiddenButKept() async throws {
@@ -146,32 +160,124 @@ final class DailyEntryViewModelTests: XCTestCase {
 
         await h.model.toggleEnergy(.okay)
         await h.model.toggleSleep(.good)
-        await h.model.toggleDischarge(.noDischarge)
         stored = try await h.stored()
         XCTAssertEqual(stored?.energy, .okay)
         XCTAssertEqual(stored?.sleep, .good)
-        XCTAssertEqual(stored?.discharge, .noDischarge)
         XCTAssertEqual(try h.content.entry.energy, .okay)
         XCTAssertEqual(try h.content.entry.sleep, .good)
-        XCTAssertEqual(try h.content.entry.discharge, .noDischarge)
         XCTAssertEqual(h.model.savedCounts[.energy], 1)
         XCTAssertEqual(h.model.savedCounts[.sleep], 1)
-        XCTAssertEqual(h.model.savedCounts[.discharge], 1)
 
         await h.model.toggleEnergy(.okay)
         await h.model.toggleSleep(.good)
-        await h.model.toggleDischarge(.noDischarge)
         try await settle(h)
         XCTAssertNil(try h.content.entry.energy)
         XCTAssertNil(try h.content.entry.sleep)
-        XCTAssertNil(try h.content.entry.discharge)
         let cleared = try await h.stored()
         XCTAssertNil(cleared)
         XCTAssertFalse(h.model.saveFailed)
     }
 
+    /// The pregnancy test (off by default) takes one of Positive, Negative or
+    /// Unclear, and a second tap clears it.
+    func testThePregnancyTestTakesOneChoice() async throws {
+        let store = try makeEncryptedStore(self)
+        let h = try await open(store)
+        XCTAssertFalse(try h.content.cards.contains(.pregnancyTest), "off by default")
+        await h.model.togglePregnancyTest(.positive)
+        XCTAssertEqual(h.gated.calls, [], "a hidden tracker can't be changed")
+
+        try await store.setTrackerEnabled(.pregnancyTest, enabled: true)
+        try await waitUntil("the card") { h.model.content?.cards.contains(.pregnancyTest) == true }
+        await h.model.togglePregnancyTest(.negative)
+        XCTAssertEqual(try h.content.entry.pregnancyTest, .negative)
+        await h.model.togglePregnancyTest(.unclear)
+        var stored = try await h.stored()
+        XCTAssertEqual(stored?.pregnancyTest, .unclear)
+        await h.model.togglePregnancyTest(.unclear)
+        stored = try await h.stored()
+        XCTAssertNil(stored)
+        XCTAssertEqual(h.model.savedCounts[.pregnancyTest], 3)
+    }
+
+    /// Symptoms, physical activity, discharge, and digestion and stool each
+    /// take several choices; the stand-alone choice clears the others, and any
+    /// other choice clears it (Req 3.9).
+    func testSeveralChoicesWithTheStandAloneChoices() async throws {
+        let store = try makeEncryptedStore(self)
+        try await store.setTrackerEnabled(.physicalActivity, enabled: true)
+        try await store.setTrackerEnabled(.digestion, enabled: true)
+        let h = try await open(store)
+        try await waitUntil("the cards") { h.model.content?.cards.contains(.digestion) == true }
+
+        await h.model.toggleSymptom(.cramps)
+        await h.model.toggleSymptom(.headache)
+        XCTAssertEqual(try h.content.entry.symptoms, [.cramps, .headache])
+        await h.model.toggleSymptom(.noSymptoms)
+        XCTAssertEqual(try h.content.entry.symptoms, [.noSymptoms])
+        await h.model.toggleSymptom(.acne)
+        XCTAssertEqual(try h.content.entry.symptoms, [.acne])
+
+        await h.model.togglePhysicalActivity(.walking)
+        await h.model.togglePhysicalActivity(.yogaOrStretching)
+        await h.model.togglePhysicalActivity(.restDay)
+        XCTAssertEqual(try h.content.entry.physicalActivity, [.restDay])
+        await h.model.togglePhysicalActivity(.restDay)
+        XCTAssertEqual(try h.content.entry.physicalActivity, [])
+
+        await h.model.toggleDischarge(.creamy)
+        await h.model.toggleDischarge(.stretchy)
+        XCTAssertEqual(try h.content.entry.discharge, [.creamy, .stretchy])
+        await h.model.toggleDischarge(.noDischarge)
+        XCTAssertEqual(try h.content.entry.discharge, [.noDischarge])
+        await h.model.toggleDischarge(.unusualColour)
+        XCTAssertEqual(try h.content.entry.discharge, [.unusualColour])
+
+        await h.model.toggleDigestion(.allNormal)
+        await h.model.toggleDigestion(.bloating)
+        await h.model.toggleDigestion(.gas)
+        XCTAssertEqual(try h.content.entry.digestion, [.bloating, .gas])
+
+        let stored = try await h.stored()
+        XCTAssertEqual(stored, DayEntry(symptoms: [.acne], discharge: [.unusualColour], digestion: [.bloating, .gas]))
+        XCTAssertEqual(h.model.savedCounts[.symptoms], 4)
+        XCTAssertEqual(h.model.savedCounts[.physicalActivity], 4)
+        XCTAssertEqual(h.model.savedCounts[.discharge], 4)
+        XCTAssertEqual(h.model.savedCounts[.digestion], 3)
+
+        // Removing the last choice clears the tracker.
+        await h.model.toggleSymptom(.acne)
+        await h.model.toggleDischarge(.unusualColour)
+        await h.model.toggleDigestion(.bloating)
+        await h.model.toggleDigestion(.gas)
+        try await settle(h)
+        let cleared = try await h.stored()
+        XCTAssertNil(cleared)
+    }
+
+    /// Switched off, digestion and physical activity hide their values and keep them.
+    func testTheNewTrackersHideTheirValuesWhenOffAndKeepThem() async throws {
+        let store = try makeEncryptedStore(self)
+        try await store.setTracker(.digestion, day: today, value: .digestion([.nausea]))
+        try await store.setTracker(.physicalActivity, day: today, value: .physicalActivity([.running]))
+        try await store.setTracker(.symptoms, day: today, value: .symptoms([.fatigue]))
+        let h = try await open(store)
+        let content = try h.content
+        XCTAssertEqual(content.entry.digestion, [], "digestion starts off")
+        XCTAssertEqual(content.entry.physicalActivity, [], "physical activity starts off")
+        XCTAssertEqual(content.entry.symptoms, [.fatigue], "symptoms starts on")
+        try await store.setTrackerEnabled(.digestion, enabled: true)
+        try await waitUntil("digestion to show") { h.model.content?.entry.digestion == [.nausea] }
+        let stored = try await h.stored()
+        XCTAssertEqual(stored?.physicalActivity, [.running])
+    }
+
     func testMoodIsPickAny() async throws {
         let h = try await open(try makeEncryptedStore(self))
+        // The moods added at step 25e stack like the others: no mood stands alone.
+        for mood in [Mood.confident, .stressed, .moodSwings, .unmotivated] { await h.model.toggleMood(mood) }
+        XCTAssertEqual(try h.content.entry.mood, [.confident, .stressed, .moodSwings, .unmotivated])
+        for mood in [Mood.confident, .stressed, .moodSwings, .unmotivated] { await h.model.toggleMood(mood) }
         await h.model.toggleMood(.calm)
         await h.model.toggleMood(.anxious)
         XCTAssertEqual(try h.content.entry.mood, [.calm, .anxious])
@@ -184,7 +290,7 @@ final class DailyEntryViewModelTests: XCTestCase {
         XCTAssertEqual(try h.content.entry.mood, [])
         stored = try await h.stored()
         XCTAssertNil(stored)
-        XCTAssertEqual(h.model.savedCounts[.mood], 4)
+        XCTAssertEqual(h.model.savedCounts[.mood], 12)
     }
 
     /// The screen shows a tap before its write finishes (Req 11.8), and two
@@ -449,7 +555,7 @@ final class DailyEntryViewModelTests: XCTestCase {
 
     func testSexDriveAndSexualActivityAreOffByDefaultAndShownOnceSwitchedOn() async throws {
         let store = try makeEncryptedStore(self)
-        try await store.setTracker(.sexualActivity, day: today - 5, value: .sexualActivity(SexualActivity(tags: ["solo"])))
+        try await store.setTracker(.sexualActivity, day: today - 5, value: .sexualActivity(SexualActivity(tags: ["relaxed"])))
         let h = try await open(store)
         XCTAssertFalse(try h.content.cards.contains(.sexDrive))
         XCTAssertFalse(try h.content.cards.contains(.sexualActivity))
@@ -462,10 +568,10 @@ final class DailyEntryViewModelTests: XCTestCase {
         try await store.setTrackerEnabled(.sexualActivity, enabled: true)
         try await waitUntil("both cards") { h.model.content?.cards.contains(.sexualActivity) == true }
         let content = try h.content
-        XCTAssertEqual(content.cards, [.bleed, .pain, .mood, .energy, .sleep, .discharge, .sexDrive, .sexualActivity,
-                                       .medication, .notes])
+        XCTAssertEqual(content.cards, [.bleed, .pain, .symptoms, .mood, .energy, .sleep, .discharge, .sexDrive,
+                                       .sexualActivity, .medication, .notes])
         XCTAssertFalse(content.sexualTrackersOff)
-        XCTAssertEqual(content.activityTags, ["solo"], "tags from other days are offered")
+        XCTAssertEqual(content.activityTags, ["relaxed"], "tags from other days are offered")
 
         await h.model.toggleSexDrive(.high)
         XCTAssertEqual(try h.content.entry.sexDrive, .high)
@@ -478,16 +584,26 @@ final class DailyEntryViewModelTests: XCTestCase {
         XCTAssertEqual(try h.content.entry.sexualActivity, SexualActivity())
         let blankAccepted = await h.model.addActivityTag("  ")
         XCTAssertFalse(blankAccepted)
-        await h.model.addActivityTag(" Solo ")
+        await h.model.addActivityTag(" Relaxed ")
         await h.model.addActivityTag("morning")
-        XCTAssertEqual(try h.content.entry.sexualActivity?.tags, ["solo", "morning"], "an existing tag keeps its spelling")
-        XCTAssertEqual(try h.content.activityTags, ["morning", "solo"])
+        XCTAssertEqual(try h.content.entry.sexualActivity?.tags, ["relaxed", "morning"], "an existing tag keeps its spelling")
+        XCTAssertEqual(try h.content.activityTags, ["morning", "relaxed"])
         var stored = try await h.stored()
-        XCTAssertEqual(stored?.sexualActivity, SexualActivity(tags: ["solo", "morning"]))
+        XCTAssertEqual(stored?.sexualActivity, SexualActivity(tags: ["relaxed", "morning"]))
         XCTAssertEqual(stored?.sexDrive, .low)
 
+        // Step 25e: typing a built-in choice's name, in any letter case, picks
+        // that choice and makes no tag; typing it again changes nothing.
+        let choiceAccepted = await h.model.addActivityTag(" SOLO ")
+        XCTAssertTrue(choiceAccepted)
+        await h.model.addActivityTag("solo")
+        XCTAssertEqual(try h.content.entry.sexualActivity?.choices, [.solo])
+        XCTAssertEqual(try h.content.entry.sexualActivity?.tags, ["relaxed", "morning"])
+        XCTAssertEqual(try h.content.activityTags, ["morning", "relaxed"])
+        await h.model.toggleActivityChoice(.solo)
+
         // Removing every tag keeps the yes; tapping Yes again clears it all.
-        await h.model.toggleActivityTag("solo")
+        await h.model.toggleActivityTag("relaxed")
         await h.model.toggleActivityTag("morning")
         XCTAssertEqual(try h.content.entry.sexualActivity, SexualActivity())
         await h.model.toggleSexualActivity()
@@ -496,14 +612,47 @@ final class DailyEntryViewModelTests: XCTestCase {
         XCTAssertNil(stored?.sexualActivity)
 
         // Tapping an offered tag records the yes with it.
-        await h.model.toggleActivityTag("solo")
+        await h.model.toggleActivityTag("relaxed")
         stored = try await h.stored()
-        XCTAssertEqual(stored?.sexualActivity, SexualActivity(tags: ["solo"]))
+        XCTAssertEqual(stored?.sexualActivity, SexualActivity(tags: ["relaxed"]))
     }
 
     /// "No" beside "Yes" (step 25c): it records that it didn't happen, and
     /// tapping the chosen answer clears it. Yes after No, No after a yes with
     /// tags, and a tag on a No each switch the answer.
+    /// The built-in choices (step 25e) sit beside the tags and are picked
+    /// together. A choice records the yes, also after "No"; "No" removes the
+    /// choices with the tags; "Yes" tapped again clears everything (Req 3.5).
+    func testTheBuiltInChoicesArePickedTogetherAndBelongToAYes() async throws {
+        let store = try makeEncryptedStore(self)
+        try await store.setTrackerEnabled(.sexualActivity, enabled: true)
+        let h = try await open(store)
+
+        await h.model.toggleActivityChoice(.solo)
+        await h.model.toggleActivityChoice(.orgasm)
+        await h.model.addActivityTag("morning")
+        var stored = try await h.stored()
+        XCTAssertEqual(stored?.sexualActivity, SexualActivity(choices: [.solo, .orgasm], tags: ["morning"]))
+        await h.model.toggleActivityChoice(.solo)
+        XCTAssertEqual(try h.content.entry.sexualActivity, SexualActivity(choices: [.orgasm], tags: ["morning"]))
+        // Orgasm and No orgasm are not stand-alone: they can be picked together.
+        await h.model.toggleActivityChoice(.noOrgasm)
+        XCTAssertEqual(try h.content.entry.sexualActivity?.choices, [.orgasm, .noOrgasm])
+
+        await h.model.toggleNoSexualActivity()
+        stored = try await h.stored()
+        XCTAssertEqual(stored?.sexualActivity, .no)
+        await h.model.toggleActivityChoice(.partnered)
+        stored = try await h.stored()
+        XCTAssertEqual(stored?.sexualActivity, SexualActivity(choices: [.partnered]))
+        // Removing the last choice keeps the yes; tapping Yes clears it all.
+        await h.model.toggleActivityChoice(.partnered)
+        XCTAssertEqual(try h.content.entry.sexualActivity, SexualActivity())
+        await h.model.toggleSexualActivity()
+        stored = try await h.stored()
+        XCTAssertNil(stored?.sexualActivity)
+    }
+
     func testNoRecordsThatItDidNotHappenAndTappingTheChosenAnswerClearsIt() async throws {
         let store = try makeEncryptedStore(self)
         try await store.setTrackerEnabled(.sexualActivity, enabled: true)

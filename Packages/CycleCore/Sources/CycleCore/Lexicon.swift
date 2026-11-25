@@ -49,6 +49,8 @@ public struct Lexicon: Equatable, Hashable, Sendable {
         // Built-in trackers
         "flow", "pain", "mood", "energy", "sleep", "discharge",
         "sex drive", "sexual activity", "medication", "hormones", "notes", "note",
+        // Added at step 25e
+        "symptoms", "physical activity", "digestion", "digestion and stool", "pregnancy test",
     ]
 
     /// The word as stored in settings. `nil` means the user skipped the choice.

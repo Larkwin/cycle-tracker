@@ -32,23 +32,29 @@ enum DailyEntryPreviewFixture {
 
     /// Default trackers, a typical day filled in.
     static let filled = content(
-        entry: DayEntry(bleed: Bleed(flow: .medium), pain: .mild, mood: [.calm, .happy], energy: .okay, sleep: .good,
-                        discharge: .creamy, medicationsTaken: [gel]),
+        entry: DayEntry(bleed: Bleed(flow: .medium), pain: .mild, symptoms: [.cramps], mood: [.calm, .happy],
+                        energy: .okay, sleep: .good, discharge: [.creamy], medicationsTaken: [gel]),
         notes: [EntryNote(id: noteID, text: "Slept well. Cramps eased after lunch.", isSaved: true)])
 
-    /// Every built-in tracker on, sex drive and sexual activity included.
+    /// Every built-in tracker on, with several choices on the cards that take
+    /// them and a built-in sexual activity choice beside a tag.
     static let allOn = content(
         trackers: TrackerSettings(enabled: Set(BuiltinTracker.allCases)),
-        entry: DayEntry(bleed: Bleed(flow: .light), mood: [.sensitive], energy: .low, sexDrive: .high,
-                        sexualActivity: SexualActivity(tags: ["solo"]), medicationsTaken: [gel, iron]),
+        entry: DayEntry(bleed: Bleed(flow: .light), symptoms: [.cramps, .fatigue], mood: [.sensitive, .stressed],
+                        energy: .low, physicalActivity: [.walking, .yogaOrStretching], discharge: [.creamy, .stretchy],
+                        digestion: [.bloating], sexDrive: .high,
+                        sexualActivity: SexualActivity(choices: [.solo, .orgasm], tags: ["relaxed"]),
+                        pregnancyTest: .negative, medicationsTaken: [gel, iron]),
         notes: [EntryNote(id: noteID, text: "Shared with the group chat", shareable: true, isSaved: true)],
-        otherDays: [today - 6: DayEntry(sexualActivity: SexualActivity(tags: ["morning", "solo"]))])
+        otherDays: [today - 6: DayEntry(sexualActivity: SexualActivity(tags: ["morning", "relaxed"]))])
 
-    /// Every tracker on, with "No" for sexual activity: it didn't happen.
+    /// Every tracker on, with "No" for sexual activity: it didn't happen. The
+    /// stand-alone choices are chosen on the cards that have one.
     static let allOnNo = content(
         trackers: TrackerSettings(enabled: Set(BuiltinTracker.allCases)),
-        entry: DayEntry(sexDrive: .low, sexualActivity: .no),
-        otherDays: [today - 6: DayEntry(sexualActivity: SexualActivity(tags: ["morning", "solo"]))])
+        entry: DayEntry(symptoms: [.noSymptoms], physicalActivity: [.restDay], discharge: [.noDischarge],
+                        digestion: [.allNormal], sexDrive: .low, sexualActivity: .no),
+        otherDays: [today - 6: DayEntry(sexualActivity: SexualActivity(tags: ["morning", "relaxed"]))])
 
     /// A past day from the Calendar, with the user's own word.
     static let pastDay = content(
@@ -117,8 +123,9 @@ struct DailyEntryLivePreview: View {
         _ = try? await store.addMedication(named: "Testosterone gel")
         _ = try? await store.addMedication(named: "Iron tablet")
         if allTrackers {
-            try? await store.setTrackerEnabled(.sexDrive, enabled: true)
-            try? await store.setTrackerEnabled(.sexualActivity, enabled: true)
+            for tracker in BuiltinTracker.allCases where !tracker.isOnByDefault {
+                try? await store.setTrackerEnabled(tracker, enabled: true)
+            }
         }
         return DailyEntryViewModel(store: store, day: day)
     }

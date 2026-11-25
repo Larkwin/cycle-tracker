@@ -11,9 +11,9 @@ public enum ShareCategory: String, Codable, CaseIterable, Hashable, Sendable {
     case cycleAndPrediction
     /// Bleed days and flow levels.
     case bleedDays
-    /// Mood, energy and sleep.
+    /// Mood, energy, sleep and physical activity.
     case moodAndEnergy
-    /// Pain and discharge.
+    /// Pain, symptoms, discharge, and digestion and stool.
     case painAndSymptoms
     /// The sexual activity and sex drive trackers.
     case sexualActivityAndSexDrive
@@ -21,4 +21,5 @@ public enum ShareCategory: String, Codable, CaseIterable, Hashable, Sendable {
     case medicationAndHormones
     /// Only notes the owner marked as shareable (Req 8.7).
     case notes
+    // The pregnancy test tracker belongs to no category (Req 7.5, 8.5).
 }

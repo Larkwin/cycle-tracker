@@ -13,18 +13,21 @@ public struct ShareGrantSettings: Hashable, Codable, Sendable {
 }
 
 extension BuiltinTracker {
-    /// The share category that carries this tracker's data.
+    /// The share category that carries this tracker's data. nil for the
+    /// pregnancy test, which is never shared, with anyone, in any category
+    /// (Req 7.5, 8.5).
     ///
     /// `.cycleAndPrediction` carries no tracker: it comes from the bleed days,
     /// which are not a tracker.
-    public var shareCategory: ShareCategory {
+    public var shareCategory: ShareCategory? {
         switch self {
         case .flow: .bleedDays
-        case .mood, .energy, .sleep: .moodAndEnergy
-        case .pain, .discharge: .painAndSymptoms
+        case .mood, .energy, .sleep, .physicalActivity: .moodAndEnergy
+        case .pain, .symptoms, .discharge, .digestion: .painAndSymptoms
         case .sexDrive, .sexualActivity: .sexualActivityAndSexDrive
         case .medication: .medicationAndHormones
         case .notes: .notes
+        case .pregnancyTest: nil
         }
     }
 }
@@ -38,6 +41,8 @@ extension BuiltinTracker {
 /// - A tracker that is off in `trackers` contributes nothing, even when its
 ///   category is on. With flow off, bleed days are shared without flow levels.
 /// - Notes are shared only when marked shareable (Req 8.7).
+/// - The pregnancy test is in no category, so nothing here reads it.
+/// - Several choices are shared as arrays in option order.
 /// - Custom trackers are deferred, so nothing from them exists to project.
 ///
 /// - Parameters:
@@ -95,19 +100,24 @@ private func payload(
 
     case .moodAndEnergy:
         return .moodAndEnergy(days: entries.compactMap { day, entry in
-            let mood = on(.mood) ? Mood.allCases.filter { entry.mood.contains($0) } : []
+            let mood = on(.mood) ? entry.mood.ordered : []
             let energy = on(.energy) ? entry.energy : nil
             let sleep = on(.sleep) ? entry.sleep : nil
-            guard !mood.isEmpty || energy != nil || sleep != nil else { return nil }
-            return SharedMoodAndEnergyDay(day: day, mood: mood, energy: energy, sleep: sleep)
+            let activity = on(.physicalActivity) ? entry.physicalActivity.ordered : []
+            guard !mood.isEmpty || energy != nil || sleep != nil || !activity.isEmpty else { return nil }
+            return SharedMoodAndEnergyDay(day: day, mood: mood, energy: energy, sleep: sleep,
+                                          physicalActivity: activity)
         })
 
     case .painAndSymptoms:
         return .painAndSymptoms(days: entries.compactMap { day, entry in
             let pain = on(.pain) ? entry.pain : nil
-            let discharge = on(.discharge) ? entry.discharge : nil
-            guard pain != nil || discharge != nil else { return nil }
-            return SharedPainAndSymptomsDay(day: day, pain: pain, discharge: discharge)
+            let symptoms = on(.symptoms) ? entry.symptoms.ordered : []
+            let discharge = on(.discharge) ? entry.discharge.ordered : []
+            let digestion = on(.digestion) ? entry.digestion.ordered : []
+            guard pain != nil || !symptoms.isEmpty || !discharge.isEmpty || !digestion.isEmpty else { return nil }
+            return SharedPainAndSymptomsDay(day: day, pain: pain, symptoms: symptoms, discharge: discharge,
+                                            digestion: digestion)
         })
 
     case .sexualActivityAndSexDrive:
@@ -117,7 +127,9 @@ private func payload(
             // if nothing were logged: `SharedSexualActivity` means it happened,
             // and a Viewer's copy has no way to say no.
             let activity = on(.sexualActivity)
-                ? entry.sexualActivity.flatMap { $0.happened ? SharedSexualActivity(tags: $0.tags.sorted()) : nil }
+                ? entry.sexualActivity.flatMap {
+                    $0.happened ? SharedSexualActivity(choices: $0.choices.ordered, tags: $0.tags.sorted()) : nil
+                }
                 : nil
             guard sexDrive != nil || activity != nil else { return nil }
             return SharedSexualActivityDay(day: day, sexDrive: sexDrive, sexualActivity: activity)
