@@ -49,10 +49,13 @@ public struct TodayDressingInput: Equatable, Sendable {
     public var contentRestingBottom: CGFloat?
     /// The undo toast, while it shows.
     public var toast: CGRect?
+    /// Where the status bar ends: the screen's top safe-area inset. Nothing
+    /// is drawn above it.
+    public var statusBarBottom: CGFloat
 
     public init(screen: CGSize, header: CGRect? = nil, settingsButton: CGRect? = nil, hero: CGRect? = nil,
                 heroContent: CGRect? = nil, tabBar: CGRect? = nil, tabContents: [CGRect] = [],
-                contentRestingBottom: CGFloat? = nil, toast: CGRect? = nil) {
+                contentRestingBottom: CGFloat? = nil, toast: CGRect? = nil, statusBarBottom: CGFloat = 0) {
         self.screen = screen
         self.header = header
         self.settingsButton = settingsButton
@@ -62,6 +65,7 @@ public struct TodayDressingInput: Equatable, Sendable {
         self.tabContents = tabContents
         self.contentRestingBottom = contentRestingBottom
         self.toast = toast
+        self.statusBarBottom = statusBarBottom
     }
 }
 
@@ -132,6 +136,48 @@ public enum TodayDressing {
     /// The vampire's fold lines (the mockup draws them at 0.8 pt; the README
     /// and timeline give the other line weights).
     static let foldLineWidth: CGFloat = 0.8
+
+    /// How much room under the status bar the variant keeps for its top
+    /// pieces, clearance included; Today's content starts below it (Ian,
+    /// 25 November 2026: nothing covers the status bar or Today's header).
+    /// Zero for a neutral theme.
+    public static func reservedTop(for variant: CostumeVariant?) -> CGFloat {
+        variant.flatMap { reservedTops[$0] } ?? 0
+    }
+
+    private static let reservedTops: [CostumeVariant: CGFloat] = Dictionary(
+        uniqueKeysWithValues: CostumeVariant.allCases.map { ($0, (topReach(of: $0) + clearance).rounded(.up)) })
+
+    /// How far below the status bar a variant's top pieces reach:
+    /// - the elevator: its band, and its shortest drip at full length (the
+    ///   longer ones stop short over the header and Settings);
+    /// - the vampire: a hanging bat (the cobweb shrinks to fit);
+    /// - the slasher: the rod, clear of the status bar, and the rings below it.
+    private static func topReach(of variant: CostumeVariant) -> CGFloat {
+        let cache = SVGPathCache.shared
+        switch variant {
+        case .elevator:
+            let timeline = CostumeTimelines.elevator
+            let band = cache.path(timeline.shapes.topBand.d).boundingRect.maxY
+            // The bead's circle reaches 0.2 w past a drip's length.
+            let shortest = timeline.topDrips.map { CGFloat($0.finalLength) + 0.2 * $0.width }.min() ?? 0
+            return max(band, shortest)
+        case .vampire:
+            let shapes = CostumeTimelines.vampire.shapes
+            return cache.path(shapes.hangingBat.body).boundingRect.maxY + CGFloat(shapes.bat.outlineWidth) / 2
+        case .slasher:
+            let timeline = CostumeTimelines.slasher
+            let ring = cache.path(timeline.shapes.ring.d).boundingRect.maxY
+            return rodDrop(timeline) + CGFloat(timeline.shot1.ringCentreY - timeline.shot1.rodY) + ring
+                + CGFloat(timeline.shapes.ring.width) / 2
+        }
+    }
+
+    /// The slasher's rod hangs this far below the status bar: its stroke
+    /// clears it by the clearance.
+    static func rodDrop(_ timeline: SlasherTimeline) -> CGFloat {
+        clearance + CGFloat(timeline.shapes.rod.width) / 2
+    }
 
     /// The variant's dressing for this layout: its final state, or how it
     /// stands at `frame` of the start-up animation. Empty until the header is
@@ -277,6 +323,12 @@ private struct Layout {
     private var screen: CGRect { CGRect(origin: .zero, size: input.screen) }
     private var scaleX: CGFloat { width / TodayDressing.referenceWidth }
     private var topObstacles: [CGRect] { [input.header, input.settingsButton].compactMap { $0 } }
+    /// The top pieces hang from where the status bar ends, and are drawn
+    /// only below it.
+    private var top: CGFloat { input.statusBarBottom }
+    private var belowStatusBar: CGRect {
+        CGRect(x: 0, y: top, width: width, height: max(0, input.screen.height - top))
+    }
 
     /// Everything above the tab bar must also clear Today's content at rest,
     /// the toast and the tabs' contents. Nil while the content is unmeasured.
@@ -353,10 +405,11 @@ private struct Layout {
         let blood = timeline.colors["blood"] ?? RGB(0xD0021B)
         var items: [TodayDressingItem] = []
 
-        // The band along the top edge, and the drips hanging from it.
-        let band = path(timeline.shapes.topBand.d).applying(CGAffineTransform(scaleX: scaleX, y: 1))
+        // The band under the status bar, and the drips hanging from it.
+        let band = path(timeline.shapes.topBand.d)
+            .applying(CGAffineTransform(scaleX: scaleX, y: 1).translatedBy(x: 0, y: top))
         items += [keep(TodayDressingItem(part: .topBand, layers: [.init(path: band, paint: .fill(blood))],
-                                         clip: screen, length: nil),
+                                         clip: belowStatusBar, length: nil),
                        clearOf: topObstacles)].compactMap { $0 }
         for (index, drip) in timeline.topDrips.enumerated() {
             let x = drip.x * scaleX
@@ -364,14 +417,14 @@ private struct Layout {
             var length = CGFloat(drip.finalLength)
             // The bead's circle reaches 0.2 w past the drip's length.
             if let limit = limit(under: x - 0.8 * w, x + 0.8 * w, of: topObstacles) {
-                length = min(length, limit - 0.2 * w)
+                length = min(length, limit - top - 0.2 * w)
             }
             // Shorter than its own bead, a drip is not worth drawing.
             guard length >= 2 * w else { continue }
-            items.append(TodayDressingItem(part: .topDrip(index),
-                                           layers: [.init(path: DripShape.path(x: x, width: w, length: length),
-                                                          paint: .fill(blood))],
-                                           clip: screen, length: length))
+            let shape = DripShape.path(x: x, width: w, length: length)
+                .applying(CGAffineTransform(translationX: 0, y: top))
+            items.append(TodayDressingItem(part: .topDrip(index), layers: [.init(path: shape, paint: .fill(blood))],
+                                           clip: belowStatusBar, length: length))
         }
 
         // Round the hero.
@@ -451,9 +504,9 @@ private struct Layout {
             }
         }
 
-        // Hanging from the top edge.
+        // Hanging from where the status bar ends, their feet behind it.
         for (index, bat) in timeline.hangingBats.enumerated() {
-            let offset = CGAffineTransform(translationX: bat.x * scaleX, y: 0)
+            let offset = CGAffineTransform(translationX: bat.x * scaleX, y: top)
             let body = path(shapes.hangingBat.body).applying(offset)
             let layers: [TodayDressingItem.Layer] = [
                 .init(path: body, paint: .fill(fill)),
@@ -462,31 +515,32 @@ private struct Layout {
                       paint: .stroke(outline, width: TodayDressing.foldLineWidth)),
                 .init(path: path(shapes.hangingBat.feet).applying(offset), paint: .stroke(outline, width: outlineWidth)),
             ] + eyes(shapes.hangingBat.eyes, at: offset)
-            let item = TodayDressingItem(part: .hangingBat(index), layers: layers, clip: screen, length: nil)
+            let item = TodayDressingItem(part: .hangingBat(index), layers: layers, clip: belowStatusBar, length: nil)
             if let kept = keep(item, clearOf: topObstacles) { items.append(kept) }
         }
 
-        // The cobweb in the top-right corner, shrunk towards the corner if
-        // something is under it.
+        // The cobweb in the top-right corner under the status bar, shrunk
+        // towards the corner if something is under it.
         let web = shapes.cobweb
         let webColor = colors[web.stroke] ?? RGB(0xB8AEC0)
-        let corner = CGAffineTransform(translationX: width - TodayDressing.referenceWidth, y: 0)
+        let corner = CGAffineTransform(translationX: width - TodayDressing.referenceWidth, y: top)
         let strands = web.paths.map { path($0).applying(corner) }
         let webBounds = strands.map(\.boundingRect).reduce(CGRect.null) { $0.union($1) }
+        let depth = webBounds.maxY - top
         var scale: CGFloat = 1
         // The strands' round caps reach half a stroke past their paths.
         let reach = webBounds.maxY + web.width / 2
         if let limit = limit(under: webBounds.minX, webBounds.maxX, of: topObstacles), reach > limit {
-            scale = max(0, limit - web.width / 2) / webBounds.maxY
+            scale = max(0, limit - top - web.width / 2) / depth
         }
         if scale >= 0.5 {
-            let shrink = CGAffineTransform(translationX: -width, y: 0)
+            let shrink = CGAffineTransform(translationX: -width, y: -top)
                 .concatenating(CGAffineTransform(scaleX: scale, y: scale))
-                .concatenating(CGAffineTransform(translationX: width, y: 0))
+                .concatenating(CGAffineTransform(translationX: width, y: top))
             let layers = strands.map {
                 TodayDressingItem.Layer(path: $0.applying(shrink), paint: .stroke(webColor, width: web.width))
             }
-            let item = TodayDressingItem(part: .cobweb, layers: layers, clip: screen, length: nil)
+            let item = TodayDressingItem(part: .cobweb, layers: layers, clip: belowStatusBar, length: nil)
             if let kept = keep(item, clearOf: topObstacles) { items.append(kept) }
         }
 
@@ -517,16 +571,18 @@ private struct Layout {
         let blood = timeline.colors["blood"] ?? RGB(0x3B3937)
         var items: [TodayDressingItem] = []
 
-        // The rod along the top edge, with its rings hanging from it as in the
-        // first shot (ring centres 8 pt below the rod there).
-        let y = CGFloat(timeline.dressing.rod.y)
+        // The rod just under the status bar, with its rings hanging from it
+        // as in the first shot (ring centres 8 pt below the rod there). The
+        // README puts the rod at y 22, across the status bar; Ian moved it
+        // below (25 November 2026).
+        let y = top + TodayDressing.rodDrop(timeline)
         let hang = CGFloat(timeline.shot1.ringCentreY - timeline.shot1.rodY)
         var rod = Path()
         rod.move(to: CGPoint(x: -10, y: y))
         rod.addLine(to: CGPoint(x: width + 10, y: y))
         let rodItem = TodayDressingItem(part: .rod,
                                         layers: [.init(path: rod, paint: .stroke(metal, width: timeline.shapes.rod.width))],
-                                        clip: screen, length: nil)
+                                        clip: belowStatusBar, length: nil)
         if let kept = keep(rodItem, clearOf: topObstacles) {
             items.append(kept)
             let ring = path(timeline.shapes.ring.d)
@@ -535,7 +591,7 @@ private struct Layout {
                 let item = TodayDressingItem(part: .ring(index),
                                              layers: [.init(path: shape,
                                                             paint: .stroke(metal, width: timeline.shapes.ring.width))],
-                                             clip: screen, length: nil)
+                                             clip: belowStatusBar, length: nil)
                 if let kept = keep(item, clearOf: topObstacles) { items.append(kept) }
             }
         }

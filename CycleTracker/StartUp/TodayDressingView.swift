@@ -60,8 +60,7 @@ private struct TodayStage: ViewModifier {
             .modifier(StartUpTodayGate(playback: playing))
             .overlayPreferenceValue(TodayAnchorsKey.self) { anchors in
                 if isShown {
-                    GeometryReader { proxy in
-                        let input = anchors.dressingInput(in: proxy)
+                    TodayDressingReader(anchors: anchors) { input in
                         ZStack {
                             dressing(input, playing: playing)
                                 .allowsHitTesting(false)
@@ -70,7 +69,6 @@ private struct TodayStage: ViewModifier {
                             }
                         }
                     }
-                    .ignoresSafeArea()
                     .accessibilityHidden(true)
                 }
             }

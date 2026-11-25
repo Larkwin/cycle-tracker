@@ -51,6 +51,7 @@ final class TodayDressingRenderTests: XCTestCase {
                 let (input, elements) = try await render(content, theme: theme, size: .accessibility5, name: name)
                 assertHeaderMeasuredAtRest(input, elements, name)
                 let items = TodayDressing.items(for: variant, in: input)
+                try assertClearOfTheStatusBar(items, input, name)
                 for item in items {
                     for (label, obstacle) in obstacles(elements, input) where item.bounds.intersects(obstacle) {
                         XCTFail("\(name): \(item.part) at \(item.bounds) covers \(label) at \(obstacle)")
@@ -61,22 +62,26 @@ final class TodayDressingRenderTests: XCTestCase {
     }
 
     /// The rule must not pass by drawing nothing: at the default text size,
-    /// with the estimate on screen, every piece shows, and the elevator's top
-    /// drips keep their designed length unless Settings is under them.
+    /// with the estimate on screen, every piece shows, below the status bar,
+    /// and the elevator's top drips keep their designed length unless the
+    /// header or Settings is under them.
     func testAtTheDefaultTextSizeEveryPieceShows() async throws {
         _ = Self.accessibilityAutomation
         for (variant, theme) in variants {
             let name = "\(variant.rawValue)-estimate-default"
             let (input, elements) = try await render(TodayPreviewFixture.estimate, theme: theme, size: .large, name: name)
             let items = TodayDressing.items(for: variant, in: input)
+            try assertClearOfTheStatusBar(items, input, name)
             let parts = Set(items.map(\.part))
             switch variant {
             case .elevator:
                 XCTAssertEqual(parts.count, 2 + 8 + 3 + 3 + 6 + 2, "\(name): \(parts)")
-                let settings = try XCTUnwrap(input.settingsButton)
+                let tops = [try XCTUnwrap(input.header), try XCTUnwrap(input.settingsButton)]
                 for (index, drip) in CostumeTimelines.elevator.topDrips.enumerated() {
                     let x = drip.x * input.screen.width / 390
-                    let under = x + 0.8 * drip.width > settings.minX - 4 && x - 0.8 * drip.width < settings.maxX + 4
+                    let under = tops.contains {
+                        x + 0.8 * drip.width > $0.minX - 4 && x - 0.8 * drip.width < $0.maxX + 4
+                    }
                     guard !under else { continue }
                     let item = try XCTUnwrap(items.first { $0.part == .topDrip(index) }, "\(name): drip \(index)")
                     XCTAssertEqual(try XCTUnwrap(item.length), drip.finalLength, accuracy: 0.01, "\(name): drip \(index)")
@@ -95,6 +100,19 @@ final class TodayDressingRenderTests: XCTestCase {
     }
 
     // MARK: - Checking
+
+    /// The dressing knows where the status bar ends and draws nothing above
+    /// it (Ian, 25 November 2026).
+    private func assertClearOfTheStatusBar(_ items: [TodayDressingItem], _ input: TodayDressingInput, _ name: String,
+                                           file: StaticString = #filePath, line: UInt = #line) throws {
+        let statusBar = try XCTUnwrap(window).safeAreaInsets.top
+        XCTAssertGreaterThan(statusBar, 0, "\(name): this simulator has a status bar", file: file, line: line)
+        XCTAssertEqual(input.statusBarBottom, statusBar, accuracy: 0.5, "\(name): the status bar measured",
+                       file: file, line: line)
+        for item in items where item.bounds.minY < statusBar - 0.01 {
+            XCTFail("\(name): \(item.part) at \(item.bounds) reaches into the status bar", file: file, line: line)
+        }
+    }
 
     /// The header anchor is where the caption and title rest: unscrolled, it
     /// holds both.
@@ -142,13 +160,11 @@ final class TodayDressingRenderTests: XCTestCase {
             .modifier(TodayPreviewChrome(theme: theme))
             .environment(\.dynamicTypeSize, size)
             .overlayPreferenceValue(TodayAnchorsKey.self) { anchors in
-                GeometryReader { proxy in
-                    let input = anchors.dressingInput(in: proxy)
+                TodayDressingReader(anchors: anchors) { input in
                     Color.clear
                         .onAppear { recorder.input = input }
                         .onChange(of: input) { _, new in recorder.input = new }
                 }
-                .ignoresSafeArea()
             })
         try writeSnapshot(name: name)
         let input = try XCTUnwrap(recorder.input, "\(name): no anchors read")
