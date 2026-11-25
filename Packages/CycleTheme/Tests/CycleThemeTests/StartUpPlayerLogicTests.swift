@@ -104,6 +104,26 @@ final class StartUpGateTests: XCTestCase {
         XCTAssertFalse(StartUpGate.shouldPlay(conditions { $0.reduceMotion = true }), "Reduce Motion: none")
         XCTAssertFalse(StartUpGate.shouldPlay(conditions { $0.voiceOver = true }), "VoiceOver: skipped")
     }
+
+    /// "Play start-up" in Settings plays again after the launch took its flag,
+    /// under every other condition still.
+    func testAReplayPlaysAfterTheLaunchTookItsFlag() {
+        func replay(_ change: (inout StartUpGate.Conditions) -> Void = { _ in }) -> StartUpGate.Conditions {
+            conditions {
+                $0.isFirstTimeThisLaunch = false
+                $0.isReplay = true
+                change(&$0)
+            }
+        }
+        XCTAssertTrue(StartUpGate.shouldPlay(replay()))
+        XCTAssertFalse(StartUpGate.shouldPlay(replay { $0.theme = .dusk }), "a neutral theme")
+        XCTAssertFalse(StartUpGate.shouldPlay(replay { $0.startUp = nil }), "a costume with no animation")
+        XCTAssertFalse(StartUpGate.shouldPlay(replay { $0.isTrackerMode = false }), "viewer-only")
+        XCTAssertFalse(StartUpGate.shouldPlay(replay { $0.destinationIsToday = false }), "an invite over Today")
+        XCTAssertFalse(StartUpGate.shouldPlay(replay { $0.isUnlocked = false }), "never over the lock")
+        XCTAssertFalse(StartUpGate.shouldPlay(replay { $0.reduceMotion = true }), "Reduce Motion: none")
+        XCTAssertFalse(StartUpGate.shouldPlay(replay { $0.voiceOver = true }), "VoiceOver: skipped")
+    }
 }
 
 /// Where Today stands at each frame: hidden, then visible, then usable.

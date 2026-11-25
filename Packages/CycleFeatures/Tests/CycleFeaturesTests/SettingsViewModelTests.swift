@@ -203,6 +203,26 @@ final class SettingsViewModelTests: XCTestCase {
         XCTAssertEqual(stored.costumeLastPick, "costumeSlasher")
     }
 
+    /// The Costume row (phase 6): Costume from another theme is Shuffle, then
+    /// a variant, then Shuffle again. Shuffle's pick is made once and never
+    /// re-made in Settings, so going back to Shuffle shows that pick until the
+    /// next cold launch picks another.
+    func testTheCostumeRowSwitchesBetweenShuffleAndAVariantWithOnePick() async throws {
+        let h = try SettingsHarness(self)
+        try await h.start()
+
+        await h.model.selectTheme("costumeShuffle")
+        await h.model.selectTheme("costumeSlasher")
+        await h.model.selectTheme("costumeShuffle")
+
+        XCTAssertEqual(h.model.content?.themeId, "costumeShuffle")
+        XCTAssertEqual(h.model.content?.costumeLastPick, "costumeElevator")
+        let stored = try await h.base.snapshot().settings
+        XCTAssertEqual(stored.themeId, "costumeShuffle")
+        XCTAssertEqual(stored.costumeLastPick, "costumeElevator")
+        XCTAssertEqual(h.model.content?.savedCount(.theme), 3)
+    }
+
     func testChoosingAnotherThemeLeavesThePickAlone() async throws {
         let h = try SettingsHarness(self)
         try await h.start()
