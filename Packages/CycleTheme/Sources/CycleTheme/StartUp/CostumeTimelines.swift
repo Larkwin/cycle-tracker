@@ -116,7 +116,27 @@ public struct ElevatorTimeline: Decodable, Sendable {
     public let heroDrips: [Drip]
     /// The first six sit round the hero, the last two above the tab bar.
     public let spatter: [TimelineSpatter]
+    /// The red layer draining into the hero. Its last frame is the hero blob
+    /// in the reference.
+    public let drain: Drain
     public let shapes: Shapes
+
+    public struct Drain: Decodable, Sendable {
+        public let frames: [Frame]
+
+        public struct Frame: Decodable, Sendable {
+            public let x: Double
+            public let y: Double
+            public let w: Double
+            public let h: Double
+        }
+    }
+
+    /// The Today hero's frame in the reference: the drain's last frame.
+    public var referenceHero: CGRect {
+        guard let last = drain.frames.last else { return .zero }
+        return CGRect(x: last.x, y: last.y, width: last.w, height: last.h)
+    }
 
     public struct Drip: Decodable, Sendable {
         /// The drip's centre, in reference points.
@@ -233,8 +253,32 @@ public struct SlasherTimeline: Decodable, Sendable {
     public let lastFrame: Int
     public let todayInteractiveFrame: Int
     public let colors: TimelineColors
+    /// The plughole that becomes the hero. Its last frame is the hero blob in
+    /// the reference.
+    public let dot: Dot
     public let dressing: Dressing
     public let shapes: Shapes
+
+    public struct Dot: Decodable, Sendable {
+        public let grow: Grow
+
+        public struct Grow: Decodable, Sendable {
+            public let frames: [Frame]
+        }
+
+        public struct Frame: Decodable, Sendable {
+            public let cx: Double
+            public let cy: Double
+            public let w: Double
+            public let h: Double
+        }
+    }
+
+    /// The Today hero's frame in the reference: the dot's last frame.
+    public var referenceHero: CGRect {
+        guard let last = dot.grow.frames.last else { return .zero }
+        return CGRect(x: last.cx - last.w / 2, y: last.cy - last.h / 2, width: last.w, height: last.h)
+    }
 
     public struct Dressing: Decodable, Sendable {
         public let rod: Rod

@@ -1,0 +1,403 @@
+import SwiftUI
+
+// Each costume variant's Today dressing in its final, static state
+// (docs/costume-launch/<variant>/README.md, section 4): the elevator's blood
+// band, drips and spatter, the vampire's bats and cobweb, and the slasher's
+// rod, rings and spatter. The start-up animation is the only time they move
+// (implementation plan, phase 5); this is where they come to rest.
+//
+// Positions come from the timeline, in the 390 pt wide reference, re-anchored
+// to what the app measured:
+// - the screen's top edge: x scales with the screen's width / 390;
+// - the hero: per component, from the reference hero (the timeline's last
+//   drain or dot frame) to the measured one;
+// - the tab bar: per component, from the reference tab bar (16...374 ×
+//   756...820, the timeline's `tabBarBand` note) to the measured one.
+//
+// The rule every item keeps (README section 3, "Today dressing"): it never
+// covers text, icons or touch targets. Each item is kept `clearance` away
+// from what is under it, and when there is no room it gives way: a drip
+// stops short, the cobweb shrinks, anything else drops out.
+// - Along the top edge: the header text and the Settings button, at their
+//   resting positions, so nothing changes as Today scrolls.
+// - Round the hero: the hero's text.
+// - On the tab bar: its icons and labels. The design puts drips in the gaps
+//   between tabs and the band over the bar's top edge, so the tab buttons'
+//   frames themselves are not obstacles; their contents are.
+// - Just above the tab bar: Today's content at rest and the undo toast.
+// Nothing is drawn until the header is measured, and each group waits for
+// its own anchor.
+
+/// What the dressing is placed against, in the dressing's own coordinates:
+/// the whole screen, origin at its top-left corner.
+public struct TodayDressingInput: Equatable, Sendable {
+    public var screen: CGSize
+    /// The header's caption and title, at rest.
+    public var header: CGRect?
+    /// The Settings button, at rest.
+    public var settingsButton: CGRect?
+    /// The hero blob, where it is now: hero-attached items scroll with it.
+    public var hero: CGRect?
+    /// The hero's text, where it is now.
+    public var heroContent: CGRect?
+    public var tabBar: CGRect?
+    /// Each tab's icon and label.
+    public var tabContents: [CGRect]
+    /// Where Today's content ends when it is not scrolled.
+    public var contentRestingBottom: CGFloat?
+    /// The undo toast, while it shows.
+    public var toast: CGRect?
+
+    public init(screen: CGSize, header: CGRect? = nil, settingsButton: CGRect? = nil, hero: CGRect? = nil,
+                heroContent: CGRect? = nil, tabBar: CGRect? = nil, tabContents: [CGRect] = [],
+                contentRestingBottom: CGFloat? = nil, toast: CGRect? = nil) {
+        self.screen = screen
+        self.header = header
+        self.settingsButton = settingsButton
+        self.hero = hero
+        self.heroContent = heroContent
+        self.tabBar = tabBar
+        self.tabContents = tabContents
+        self.contentRestingBottom = contentRestingBottom
+        self.toast = toast
+    }
+}
+
+/// One piece of dressing, ready to draw.
+public struct TodayDressingItem: @unchecked Sendable {
+    public enum Part: Hashable, Sendable {
+        case topBand
+        case topDrip(Int)
+        case heroDrip(Int)
+        case heroSpatter(Int)
+        case tabBarBand
+        case tabBarDrip(Int)
+        case tabBarSpatter(Int)
+        case hangingBat(Int)
+        case perchedBat
+        case cobweb
+        case rod
+        case ring(Int)
+    }
+
+    public enum Paint: Sendable {
+        case fill(RGB)
+        /// Round caps and joins.
+        case stroke(RGB, width: CGFloat)
+    }
+
+    public struct Layer: @unchecked Sendable {
+        public let path: Path
+        public let paint: Paint
+    }
+
+    public let part: Part
+    /// Drawn in order.
+    public let layers: [Layer]
+    /// Drawn only inside this rect, when set: a drip grows from its anchor
+    /// edge, and nothing attached to the hero draws over the tab bar.
+    public let clip: CGRect?
+    /// A drip's length from its anchor edge.
+    public let length: CGFloat?
+
+    /// What it covers on screen: its layers, strokes included, inside its clip.
+    public var bounds: CGRect {
+        let union = layers.map { layer -> CGRect in
+            switch layer.paint {
+            case .fill: layer.path.boundingRect
+            case .stroke(_, let width): layer.path.boundingRect.insetBy(dx: -width / 2, dy: -width / 2)
+            }
+        }.reduce(CGRect.null) { $0.union($1) }
+        return clip.map { union.intersection($0) } ?? union
+    }
+}
+
+public enum TodayDressing {
+    /// How far an item keeps from what it must not cover.
+    public static let clearance: CGFloat = 4
+
+    /// The reference tab bar (timeline.json, `shapes.tabBarBand`): 16...374 ×
+    /// 756...820 on the 390 pt wide reference.
+    static let referenceTabBar = CGRect(x: 16, y: 756, width: 358, height: 64)
+    /// The reference screen width.
+    static let referenceWidth: CGFloat = 390
+    /// The elevator's tab-bar drips hang from 4 pt below the bar's top edge
+    /// (timeline.json, `shapes.drip.anchors`: y 760 against a top at 756).
+    static let tabBarDripDrop: CGFloat = 4
+    /// The elevator's hero drips come out from 13 pt above the hero's lower
+    /// edge (README section 4; the timeline's y 430 against its hero's 443).
+    static let heroDripRise: CGFloat = 13
+    /// The vampire's fold lines (the mockup draws them at 0.8 pt; the README
+    /// and timeline give the other line weights).
+    static let foldLineWidth: CGFloat = 0.8
+
+    /// The variant's dressing for this layout. Empty until the header is
+    /// measured.
+    public static func items(for variant: CostumeVariant, in input: TodayDressingInput) -> [TodayDressingItem] {
+        guard input.header != nil else { return [] }
+        let layout = Layout(input: input)
+        switch variant {
+        case .elevator: return layout.elevator(CostumeTimelines.elevator)
+        case .vampire: return layout.vampire(CostumeTimelines.vampire)
+        case .slasher: return layout.slasher(CostumeTimelines.slasher)
+        }
+    }
+}
+
+private struct Layout {
+    let input: TodayDressingInput
+    let gap = TodayDressing.clearance
+
+    private var width: CGFloat { input.screen.width }
+    private var screen: CGRect { CGRect(origin: .zero, size: input.screen) }
+    private var scaleX: CGFloat { width / TodayDressing.referenceWidth }
+    private var topObstacles: [CGRect] { [input.header, input.settingsButton].compactMap { $0 } }
+
+    /// Everything above the tab bar must also clear Today's content at rest,
+    /// the toast and the tabs' contents. Nil while the content is unmeasured.
+    private var tabBarTopObstacles: [CGRect]? {
+        guard let bottom = input.contentRestingBottom else { return nil }
+        let content = CGRect(x: 0, y: -input.screen.height, width: width, height: bottom + input.screen.height)
+        return [content] + [input.toast].compactMap { $0 } + input.tabContents
+    }
+
+    private func isClear(_ rect: CGRect, of obstacles: [CGRect]) -> Bool {
+        !obstacles.contains { rect.intersects($0.insetBy(dx: -gap, dy: -gap)) }
+    }
+
+    /// The highest top among `obstacles` that sit under the x range, less the
+    /// clearance; nil when nothing is under it.
+    private func limit(under minX: CGFloat, _ maxX: CGFloat, of obstacles: [CGRect]) -> CGFloat? {
+        obstacles.filter { $0.maxX + gap > minX && $0.minX - gap < maxX }.map { $0.minY - gap }.min()
+    }
+
+    private func keep(_ item: TodayDressingItem, clearOf obstacles: [CGRect]) -> TodayDressingItem? {
+        isClear(item.bounds, of: obstacles) ? item : nil
+    }
+
+    private func path(_ data: String) -> Path {
+        (try? SVGPath.parse(data)) ?? Path()
+    }
+
+    private func circle(_ centre: CGPoint, radius: CGFloat) -> Path {
+        Path(ellipseIn: CGRect(x: centre.x - radius, y: centre.y - radius, width: 2 * radius, height: 2 * radius))
+    }
+
+    /// Reference hero coordinates onto the measured hero.
+    private func onHero(_ x: Double, _ y: Double, reference: CGRect, hero: CGRect) -> CGPoint {
+        CGPoint(x: hero.minX + (x - reference.minX) * hero.width / reference.width,
+                y: hero.minY + (y - reference.minY) * hero.height / reference.height)
+    }
+
+    /// Reference tab bar coordinates onto the measured tab bar. y keeps its
+    /// distance from the bar's top edge.
+    private func onTabBar(_ x: Double, _ y: Double, tabBar: CGRect) -> CGPoint {
+        let reference = TodayDressing.referenceTabBar
+        return CGPoint(x: tabBar.minX + (x - reference.minX) * tabBar.width / reference.width,
+                       y: tabBar.minY + (y - reference.minY))
+    }
+
+    /// Above the tab bar, so hero-attached items never draw over it.
+    private var aboveTabBar: CGRect {
+        CGRect(x: 0, y: 0, width: width, height: input.tabBar?.minY ?? input.screen.height)
+    }
+
+    private func heroSpatter(_ spatter: ArraySlice<TimelineSpatter>, reference: CGRect,
+                             color: RGB) -> [TodayDressingItem] {
+        guard let hero = input.hero else { return [] }
+        let obstacles = [input.heroContent].compactMap { $0 }
+        return spatter.enumerated().compactMap { index, dot in
+            let centre = onHero(dot.x, dot.y, reference: reference, hero: hero)
+            let item = TodayDressingItem(part: .heroSpatter(index),
+                                         layers: [.init(path: circle(centre, radius: dot.radius), paint: .fill(color))],
+                                         clip: aboveTabBar, length: nil)
+            return keep(item, clearOf: obstacles)
+        }
+    }
+
+    // MARK: The elevator
+
+    func elevator(_ timeline: ElevatorTimeline) -> [TodayDressingItem] {
+        let blood = timeline.colors["blood"] ?? RGB(0xD0021B)
+        var items: [TodayDressingItem] = []
+
+        // The band along the top edge, and the drips hanging from it.
+        let band = path(timeline.shapes.topBand.d).applying(CGAffineTransform(scaleX: scaleX, y: 1))
+        items += [keep(TodayDressingItem(part: .topBand, layers: [.init(path: band, paint: .fill(blood))],
+                                         clip: screen, length: nil),
+                       clearOf: topObstacles)].compactMap { $0 }
+        for (index, drip) in timeline.topDrips.enumerated() {
+            let x = drip.x * scaleX
+            let w = drip.width
+            var length = CGFloat(drip.finalLength)
+            // The bead's circle reaches 0.2 w past the drip's length.
+            if let limit = limit(under: x - 0.8 * w, x + 0.8 * w, of: topObstacles) {
+                length = min(length, limit - 0.2 * w)
+            }
+            // Shorter than its own bead, a drip is not worth drawing.
+            guard length >= 2 * w else { continue }
+            items.append(TodayDressingItem(part: .topDrip(index),
+                                           layers: [.init(path: DripShape.path(x: x, width: w, length: length),
+                                                          paint: .fill(blood))],
+                                           clip: screen, length: length))
+        }
+
+        // Round the hero.
+        if let hero = input.hero {
+            let reference = timeline.referenceHero
+            let anchorY = hero.maxY - TodayDressing.heroDripRise
+            let below = CGRect(x: 0, y: anchorY, width: width, height: max(0, aboveTabBar.maxY - anchorY))
+            for (index, drip) in timeline.heroDrips.enumerated() {
+                let x = hero.minX + (drip.x - reference.minX) * hero.width / reference.width
+                let shape = DripShape.path(x: x, width: drip.width, length: drip.finalLength)
+                    .applying(CGAffineTransform(translationX: 0, y: anchorY))
+                let item = TodayDressingItem(part: .heroDrip(index), layers: [.init(path: shape, paint: .fill(blood))],
+                                             clip: below, length: drip.finalLength)
+                if let kept = keep(item, clearOf: [input.heroContent].compactMap { $0 }) { items.append(kept) }
+            }
+        }
+        items += heroSpatter(timeline.spatter.prefix(6), reference: timeline.referenceHero, color: blood)
+
+        // On and above the tab bar.
+        guard let tabBar = input.tabBar else { return items }
+        let anchorY = tabBar.minY + TodayDressing.tabBarDripDrop
+        let underBar = CGRect(x: 0, y: anchorY, width: width, height: input.screen.height - anchorY)
+        for (index, drip) in timeline.tabBarDrips.enumerated() {
+            let x = onTabBar(drip.x, 0, tabBar: tabBar).x
+            let shape = DripShape.path(x: x, width: drip.width, length: drip.finalLength)
+                .applying(CGAffineTransform(translationX: 0, y: anchorY))
+            let item = TodayDressingItem(part: .tabBarDrip(index), layers: [.init(path: shape, paint: .fill(blood))],
+                                         clip: underBar, length: drip.finalLength)
+            if let kept = keep(item, clearOf: input.tabContents) { items.append(kept) }
+        }
+        let reference = TodayDressing.referenceTabBar
+        let tabBand = path(timeline.shapes.tabBarBand.d).applying(
+            CGAffineTransform(translationX: -reference.minX, y: -reference.minY)
+                .concatenating(CGAffineTransform(scaleX: tabBar.width / reference.width, y: 1))
+                .concatenating(CGAffineTransform(translationX: tabBar.minX, y: tabBar.minY)))
+        // The band stops short of the tabs' icons and labels.
+        let contentTop = input.tabContents.map(\.minY).min() ?? tabBar.maxY
+        let bandClip = CGRect(x: 0, y: 0, width: width, height: max(0, contentTop - gap))
+        items.append(TodayDressingItem(part: .tabBarBand, layers: [.init(path: tabBand, paint: .fill(blood))],
+                                       clip: bandClip, length: nil))
+        if let obstacles = tabBarTopObstacles {
+            for (index, dot) in timeline.spatter.dropFirst(6).enumerated() {
+                let centre = onTabBar(dot.x, dot.y, tabBar: tabBar)
+                let item = TodayDressingItem(part: .tabBarSpatter(index),
+                                             layers: [.init(path: circle(centre, radius: dot.radius),
+                                                            paint: .fill(blood))],
+                                             clip: nil, length: nil)
+                if let kept = keep(item, clearOf: obstacles) { items.append(kept) }
+            }
+        }
+        return items
+    }
+
+    // MARK: The gothic vampire
+
+    func vampire(_ timeline: VampireTimeline) -> [TodayDressingItem] {
+        let colors = timeline.colors
+        let shapes = timeline.shapes
+        let fill = colors[shapes.bat.fill] ?? RGB(0x07050A)
+        let outline = colors[shapes.bat.outline] ?? RGB(0xEFE6D8)
+        let glow = colors["glow"] ?? RGB(0xFF2E4D)
+        let outlineWidth = CGFloat(shapes.bat.outlineWidth)
+        let eyeRadius = CGFloat(shapes.bat.eyeRadius)
+        var items: [TodayDressingItem] = []
+
+        func eyes(_ points: [[Double]], at offset: CGAffineTransform) -> [TodayDressingItem.Layer] {
+            points.filter { $0.count == 2 }.map { point in
+                .init(path: circle(CGPoint(x: point[0], y: point[1]), radius: eyeRadius).applying(offset),
+                      paint: .fill(glow))
+            }
+        }
+
+        // Hanging from the top edge.
+        for (index, bat) in timeline.hangingBats.enumerated() {
+            let offset = CGAffineTransform(translationX: bat.x * scaleX, y: 0)
+            let body = path(shapes.hangingBat.body).applying(offset)
+            let layers: [TodayDressingItem.Layer] = [
+                .init(path: body, paint: .fill(fill)),
+                .init(path: body, paint: .stroke(outline, width: outlineWidth)),
+                .init(path: path(shapes.hangingBat.foldLines).applying(offset),
+                      paint: .stroke(outline, width: TodayDressing.foldLineWidth)),
+                .init(path: path(shapes.hangingBat.feet).applying(offset), paint: .stroke(outline, width: outlineWidth)),
+            ] + eyes(shapes.hangingBat.eyes, at: offset)
+            let item = TodayDressingItem(part: .hangingBat(index), layers: layers, clip: screen, length: nil)
+            if let kept = keep(item, clearOf: topObstacles) { items.append(kept) }
+        }
+
+        // The cobweb in the top-right corner, shrunk towards the corner if
+        // something is under it.
+        let web = shapes.cobweb
+        let webColor = colors[web.stroke] ?? RGB(0xB8AEC0)
+        let corner = CGAffineTransform(translationX: width - TodayDressing.referenceWidth, y: 0)
+        let strands = web.paths.map { path($0).applying(corner) }
+        let webBounds = strands.map(\.boundingRect).reduce(CGRect.null) { $0.union($1) }
+        var scale: CGFloat = 1
+        if let limit = limit(under: webBounds.minX, webBounds.maxX, of: topObstacles), webBounds.maxY > limit {
+            scale = max(0, limit) / webBounds.maxY
+        }
+        if scale >= 0.5 {
+            let shrink = CGAffineTransform(translationX: -width, y: 0)
+                .concatenating(CGAffineTransform(scaleX: scale, y: scale))
+                .concatenating(CGAffineTransform(translationX: width, y: 0))
+            let layers = strands.map {
+                TodayDressingItem.Layer(path: $0.applying(shrink), paint: .stroke(webColor, width: web.width))
+            }
+            let item = TodayDressingItem(part: .cobweb, layers: layers, clip: screen, length: nil)
+            if let kept = keep(item, clearOf: topObstacles) { items.append(kept) }
+        }
+
+        // Perched on the tab bar, above the Circle tab.
+        if let tabBar = input.tabBar, let obstacles = tabBarTopObstacles, timeline.perch.at.count == 2 {
+            let feet = onTabBar(timeline.perch.at[0], timeline.perch.at[1], tabBar: tabBar)
+            let offset = CGAffineTransform(translationX: feet.x, y: feet.y)
+            let body = path(shapes.perchedBat.body).applying(offset)
+            let layers: [TodayDressingItem.Layer] = [
+                .init(path: body, paint: .fill(fill)),
+                .init(path: body, paint: .stroke(outline, width: outlineWidth)),
+                .init(path: path(shapes.perchedBat.foldLines).applying(offset),
+                      paint: .stroke(outline, width: TodayDressing.foldLineWidth)),
+            ] + eyes(shapes.perchedBat.eyes, at: offset)
+            // The feet sit on the bar's edge; only the part above it counts
+            // against the content.
+            let item = TodayDressingItem(part: .perchedBat, layers: layers,
+                                         clip: CGRect(x: 0, y: 0, width: width, height: tabBar.minY), length: nil)
+            if let kept = keep(item, clearOf: obstacles) { items.append(kept) }
+        }
+        return items
+    }
+
+    // MARK: The slasher
+
+    func slasher(_ timeline: SlasherTimeline) -> [TodayDressingItem] {
+        let metal = timeline.colors["metal"] ?? RGB(0x5C5A57)
+        let blood = timeline.colors["blood"] ?? RGB(0x3B3937)
+        var items: [TodayDressingItem] = []
+
+        // The rod along the top edge, with its rings centred on it.
+        let y = CGFloat(timeline.dressing.rod.y)
+        var rod = Path()
+        rod.move(to: CGPoint(x: -10, y: y))
+        rod.addLine(to: CGPoint(x: width + 10, y: y))
+        let rodItem = TodayDressingItem(part: .rod,
+                                        layers: [.init(path: rod, paint: .stroke(metal, width: timeline.shapes.rod.width))],
+                                        clip: screen, length: nil)
+        if let kept = keep(rodItem, clearOf: topObstacles) {
+            items.append(kept)
+            let ring = path(timeline.shapes.ring.d)
+            for (index, hook) in timeline.dressing.rings.enumerated() {
+                let shape = ring.applying(CGAffineTransform(translationX: hook.x * scaleX, y: y))
+                let item = TodayDressingItem(part: .ring(index),
+                                             layers: [.init(path: shape,
+                                                            paint: .stroke(metal, width: timeline.shapes.ring.width))],
+                                             clip: screen, length: nil)
+                if let kept = keep(item, clearOf: topObstacles) { items.append(kept) }
+            }
+        }
+
+        items += heroSpatter(timeline.dressing.spatter[...], reference: timeline.referenceHero, color: blood)
+        return items
+    }
+}
