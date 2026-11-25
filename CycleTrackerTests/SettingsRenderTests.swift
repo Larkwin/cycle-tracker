@@ -209,6 +209,10 @@ final class SettingsRenderTests: XCTestCase {
             try await snapshot(styled(Self.part(SettingsView(content: content, actions: playable, scrolls: false),
                                                 0, height: 2_000), .largeText, theme: theme),
                                name: "costume-\(name)-ax3", style: style, height: 2_000)
+            // The smallest supported iPhone (SE, 375 pt wide).
+            try await snapshot(styled(SettingsView(content: content, actions: playable, scrolls: false), look,
+                                      theme: theme),
+                               name: "costume-\(name)-375", style: style, height: 2_500, width: 375)
         }
     }
 
@@ -287,6 +291,18 @@ final class SettingsRenderTests: XCTestCase {
         XCTAssertFalse(SettingsThemePicker.showsPlayStartUp(canPlay: true, reduceMotion: false, voiceOver: true))
     }
 
+    /// Shuffle's symbol shows only while a costume is on screen, on that
+    /// costume's `ground`: at least 3:1, as for any mark (Req 11.6).
+    func testTheShuffleSymbolStandsOutOnEveryCostume() {
+        let rule = ContrastRule(SettingsThemePicker.shuffleSymbolToken, on: .ground, minimum: 3)
+        for theme in Theme.costumes {
+            for appearance in Appearance.allCases {
+                XCTAssertGreaterThanOrEqual(theme.palette.ratio(of: rule, in: appearance), rule.minimum,
+                                            "\(theme.name), \(appearance)")
+            }
+        }
+    }
+
     private func text(_ copy: Copy) -> String {
         SettingsText(lexicon: Lexicon(), locale: Locale(identifier: "en_GB"))(copy)
     }
@@ -338,12 +354,14 @@ final class SettingsRenderTests: XCTestCase {
         unsafeBitCast(symbol, to: SetEnabled.self)(1)
     }()
 
-    private func show<V: View>(_ view: V, style: UIUserInterfaceStyle = .light, height: CGFloat? = nil) async throws {
+    private func show<V: View>(_ view: V, style: UIUserInterfaceStyle = .light, height: CGFloat? = nil,
+                               width: CGFloat? = nil) async throws {
         window?.isHidden = true
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        if let height {
-            window.frame = CGRect(origin: .zero, size: CGSize(width: scene.screen.bounds.width, height: height))
+        if height != nil || width != nil {
+            window.frame = CGRect(origin: .zero, size: CGSize(width: width ?? scene.screen.bounds.width,
+                                                              height: height ?? scene.screen.bounds.height))
         }
         window.windowLevel = .alert + 1
         window.overrideUserInterfaceStyle = style
@@ -358,8 +376,8 @@ final class SettingsRenderTests: XCTestCase {
     }
 
     private func snapshot<V: View>(_ view: V, name: String, style: UIUserInterfaceStyle = .light,
-                                   height: CGFloat? = nil) async throws {
-        try await show(view, style: style, height: height)
+                                   height: CGFloat? = nil, width: CGFloat? = nil) async throws {
+        try await show(view, style: style, height: height, width: width)
         let window = try XCTUnwrap(window)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 2
