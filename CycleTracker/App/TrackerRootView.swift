@@ -235,14 +235,10 @@ struct TrackerRootView: View {
         #if DEBUG
         frozenFrame = DebugLaunchOptions.startUpFrame
         #endif
+        let playback = StartUpPlayback(startUpSequence, frozenFrame: frozenFrame)
         // A replay replaces one still playing: that one is skipped, so its
         // sounds stop.
-        self.playback?.finish()
-        let playback = StartUpPlayback(startUpSequence, frozenFrame: frozenFrame)
-        let cuePlayer = self.cuePlayer
-        cuePlayer.start(startUpSequence.sequence)
-        playback.onCues = { cues, frame in cuePlayer.perform(cues, at: frame) }
-        playback.onSkip = { cuePlayer.stop() }
+        cuePlayer.attach(playback, replacing: self.playback)
         self.playback = playback
     }
 

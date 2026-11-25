@@ -8,8 +8,10 @@ import UIKit
 //
 // - Sounds use the `.ambient` audio session: they respect the silent switch
 //   and mix with whatever else is playing, so the user's music never stops.
-// - Each sound is preloaded when its playback starts and plays from its
-//   start at full volume every time it is cued.
+// - Each sound cue has its own preloaded player, so a sound cued twice (the
+//   Coffin's thunder and creaks) never cuts itself off, and each plays from
+//   its start at full volume. Players pause rather than stop:
+//   `AVAudioPlayer.stop()` undoes `prepareToPlay()`.
 // - A skip (a tap, Reduce Motion or VoiceOver turning on, the app leaving
 //   the foreground) stops every sound; the natural end lets them ring out.
 // - The cue player lives on the tabs, apart from the playback, so the
@@ -20,8 +22,9 @@ import UIKit
 /// `SystemStartUpCueOutput` is the real one; tests record.
 @MainActor
 protocol StartUpCueOutput: AnyObject {
-    /// Loads the sounds and readies the haptics a playback will use.
-    func prepare(sounds: Set<String>, haptics: Set<StartUpCue.Haptic>)
+    /// Loads the sounds, each as many times as it is cued, and readies the
+    /// haptics a playback will use.
+    func prepare(sounds: [String: Int], haptics: Set<StartUpCue.Haptic>)
     /// Plays a sound from its start at full volume.
     func play(_ sound: String)
     /// Fades a playing sound to silence over `seconds`.
@@ -42,15 +45,25 @@ final class StartUpCuePlayer {
         self.output = output
     }
 
+    /// Plays `playback`'s cues: skips `previous` if it still plays, so its
+    /// sounds stop, then readies this one's sounds and haptics. The tabs
+    /// call this for every playback, the first and each replay.
+    func attach(_ playback: StartUpPlayback, replacing previous: StartUpPlayback?) {
+        previous?.finish()
+        start(playback.sequence)
+        playback.onCues = { [self] cues, frame in perform(cues, at: frame) }
+        playback.onSkip = { [self] in stop() }
+    }
+
     /// Readies a playback's sounds and haptics, stopping any sound the last
     /// one left.
-    func start(_ sequence: any StartUpSequence) {
+    private func start(_ sequence: any StartUpSequence) {
         if isActive { output.stopAll() }
-        var sounds = Set<String>()
+        var sounds: [String: Int] = [:]
         var haptics = Set<StartUpCue.Haptic>()
         for cue in sequence.cues {
             switch cue.kind {
-            case .sound(let name): sounds.insert(name)
+            case .sound(let name): sounds[name, default: 0] += 1
             case .haptic(let haptic): haptics.insert(haptic)
             case .fadeOut, .stop: break
             }
@@ -87,16 +100,36 @@ final class StartUpCuePlayer {
     }
 }
 
+/// What `SystemStartUpCueOutput` needs of a sound: `AVAudioPlayer`, or a
+/// stand-in in tests.
+protocol StartUpSoundPlayer: AnyObject {
+    var isPlaying: Bool { get }
+    var currentTime: TimeInterval { get set }
+    @discardableResult func prepareToPlay() -> Bool
+    @discardableResult func play() -> Bool
+    func pause()
+    func stop()
+    func setVolume(_ volume: Float, fadeDuration duration: TimeInterval)
+}
+
+extension AVAudioPlayer: StartUpSoundPlayer {}
+
 /// The device's speaker and Taptic Engine.
 @MainActor
 final class SystemStartUpCueOutput: StartUpCueOutput {
-    private var players: [String: AVAudioPlayer] = [:]
+    /// Every sound's players, one per time it is cued.
+    private var players: [String: [any StartUpSoundPlayer]] = [:]
+    private let makePlayer: (URL) throws -> any StartUpSoundPlayer
     private var generators: [StartUpCue.Haptic: UIImpactFeedbackGenerator] = [:]
     private var sessionIsAmbient = false
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "CycleTracker",
                                        category: "StartUpCues")
 
-    func prepare(sounds: Set<String>, haptics: Set<StartUpCue.Haptic>) {
+    init(makePlayer: @escaping (URL) throws -> any StartUpSoundPlayer = { try AVAudioPlayer(contentsOf: $0) }) {
+        self.makePlayer = makePlayer
+    }
+
+    func prepare(sounds: [String: Int], haptics: Set<StartUpCue.Haptic>) {
         if !sounds.isEmpty, !sessionIsAmbient {
             do {
                 try AVAudioSession.sharedInstance().setCategory(.ambient)
@@ -106,18 +139,22 @@ final class SystemStartUpCueOutput: StartUpCueOutput {
                 Self.logger.error("The ambient audio session failed: \(error.localizedDescription, privacy: .public)")
             }
         }
-        for name in sounds where players[name] == nil {
-            guard let url = StartUpSounds.url(named: name) else {
-                Self.logger.error("No start-up sound named \(name, privacy: .public)")
-                continue
+        for (name, count) in sounds {
+            var kept = players[name] ?? []
+            if kept.count < count {
+                guard let url = StartUpSounds.url(named: name) else {
+                    Self.logger.error("No start-up sound named \(name, privacy: .public)")
+                    continue
+                }
+                do {
+                    while kept.count < count { kept.append(try makePlayer(url)) }
+                } catch {
+                    Self.logger.error("Start-up sound \(name, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                }
             }
-            do {
-                let player = try AVAudioPlayer(contentsOf: url)
-                player.prepareToPlay()
-                players[name] = player
-            } catch {
-                Self.logger.error("Start-up sound \(name, privacy: .public): \(error.localizedDescription, privacy: .public)")
-            }
+            // Kept players too: a replay comes after a stop.
+            for player in kept { player.prepareToPlay() }
+            players[name] = kept
         }
         for haptic in haptics {
             let generator = generators[haptic] ?? UIImpactFeedbackGenerator(style: haptic.style)
@@ -126,26 +163,34 @@ final class SystemStartUpCueOutput: StartUpCueOutput {
         }
     }
 
-    /// From the start at full volume: `stop()` does not rewind, `play()` on a
-    /// playing sound does not restart it, and a fade leaves the volume at 0.
+    /// On a player of its own that is free, from the start at full volume
+    /// (a fade leaves the volume at 0). With none free, the first restarts.
     func play(_ sound: String) {
-        guard let player = players[sound] else { return }
-        player.stop()
+        guard let all = players[sound], let player = all.first(where: { !$0.isPlaying }) ?? all.first else { return }
         player.currentTime = 0
         player.setVolume(1, fadeDuration: 0)
         player.play()
     }
 
     func fadeOut(_ sound: String, over seconds: TimeInterval) {
-        players[sound]?.setVolume(0, fadeDuration: seconds)
+        for player in players[sound] ?? [] where player.isPlaying {
+            player.setVolume(0, fadeDuration: seconds)
+        }
     }
 
     func stop(_ sound: String) {
-        players[sound]?.stop()
+        for player in players[sound] ?? [] { halt(player) }
     }
 
     func stopAll() {
-        for player in players.values { player.stop() }
+        for player in players.values.joined() { halt(player) }
+    }
+
+    /// Paused and rewound, still preloaded: `stop()` would undo
+    /// `prepareToPlay()`.
+    private func halt(_ player: any StartUpSoundPlayer) {
+        player.pause()
+        player.currentTime = 0
     }
 
     func impact(_ haptic: StartUpCue.Haptic) {
@@ -154,9 +199,9 @@ final class SystemStartUpCueOutput: StartUpCueOutput {
         generator.impactOccurred()
     }
 
-    /// For tests.
+    /// For tests: the sound's first player.
     func player(named name: String) -> AVAudioPlayer? {
-        players[name]
+        players[name]?.first as? AVAudioPlayer
     }
 }
 
