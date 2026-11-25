@@ -41,9 +41,11 @@ struct HeroBlob<Content: View, Pulse: Equatable>: View {
         content
             .foregroundStyle(theme.colors.onAccentPrimary)
             .multilineTextAlignment(.center)
+            .todayAnchor(.heroContent)
             .padding(.horizontal, 36 * min(textScale, 1.6))
             .padding(.vertical, verticalPadding * min(textScale, 2.2))
             .frame(maxWidth: .infinity, minHeight: minHeight)
+            .todayAnchor(.hero)
             .background {
                 ZStack {
                     OrganicBlobShape.heroBack

@@ -83,6 +83,7 @@ struct TodayPreviewChrome: ViewModifier {
     func body(content: Content) -> some View {
         content
             .floatingTabBar(selection: .constant(.today))
+            .todayDressing(isShown: true)
             .environment(\.locale, Locale(identifier: "en_GB"))
             .cycleTheme(theme)
     }

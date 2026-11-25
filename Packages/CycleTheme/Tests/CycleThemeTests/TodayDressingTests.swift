@@ -88,9 +88,11 @@ final class TodayDressingTests: XCTestCase {
         list += input.tabContents.map { ("a tab's icon and label", $0) }
         if let toast = input.toast { list.append(("the undo toast", toast)) }
         switch part {
-        case .tabBarSpatter, .perchedBat:
+        case .tabBarSpatter, .perchedBat, .tabBarBand:
+            // Content behind the tab bar is hidden by it.
             if let bottom = input.contentRestingBottom {
-                list.append(("Today's content", CGRect(x: 0, y: 0, width: input.screen.width, height: bottom)))
+                let visible = min(bottom, input.tabBar?.minY ?? bottom)
+                list.append(("Today's content", CGRect(x: 0, y: 0, width: input.screen.width, height: visible)))
             }
         default: break
         }
@@ -199,6 +201,16 @@ final class TodayDressingTests: XCTestCase {
         var withToast = iPhone17
         withToast.toast = CGRect(x: 20, y: 700, width: 362, height: 56)
         XCTAssertFalse(TodayDressing.items(for: .vampire, in: withToast).contains { $0.part == .perchedBat })
+    }
+
+    /// The elevator's band rises above the tab bar's top edge; where Today's
+    /// content or the toast rests there, only the part on the bar is drawn.
+    func testTheTabBarBandStaysOnTheBarWhenContentRestsAboveIt() throws {
+        let tabBar = try XCTUnwrap(iPhoneSE.tabBar)
+        let crowded = try XCTUnwrap(TodayDressing.items(for: .elevator, in: iPhoneSE).first { $0.part == .tabBarBand })
+        XCTAssertGreaterThanOrEqual(crowded.bounds.minY, tabBar.minY - 0.01)
+        let roomy = try XCTUnwrap(TodayDressing.items(for: .elevator, in: iPhone17).first { $0.part == .tabBarBand })
+        XCTAssertLessThan(roomy.bounds.minY, try XCTUnwrap(iPhone17.tabBar).minY - 5, "with room, it rises above the bar")
     }
 
     /// On the SE the header starts 28 pt down: the bat over Settings drops

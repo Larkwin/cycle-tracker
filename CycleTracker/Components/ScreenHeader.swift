@@ -35,6 +35,9 @@ struct ScreenHeader<Trailing: View>: View {
                     .foregroundStyle(theme.colors.ink)
                     .accessibilityAddTraits(.isHeader)
             }
+            // The text itself, before it stretches: what Today's costume
+            // dressing keeps clear of.
+            .todayAnchor(.header)
             .frame(maxWidth: .infinity, alignment: .leading)
             trailing
         }

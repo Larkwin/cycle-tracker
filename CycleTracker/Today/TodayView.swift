@@ -63,6 +63,7 @@ struct TodayView: View {
             VStack(alignment: .leading, spacing: 16) {
                 ScreenHeader(title: text(.tabToday), caption: content.map { text.dateLine($0.today) }) {
                     HeaderButton(text(.navSettings), symbol: .settings, action: actions.openSettings)
+                        .todayAnchor(.settingsButton)
                 }
                 if let content {
                     sections(content, text)
@@ -78,6 +79,7 @@ struct TodayView: View {
             if let content, let undo = content.undo {
                 UndoToast(message: text(undo == .removed ? .todayRemovedToast : .todayLoggedToast),
                           actionTitle: text(.commonUndo), action: actions.undo)
+                    .todayAnchor(.toast)
                     .padding(.horizontal, theme.shapes.screenPadding)
                     .padding(.bottom, 12)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -88,20 +90,28 @@ struct TodayView: View {
             MoreReasonsSheet(lexicon: content?.lexicon ?? Lexicon()) {
                 motion.perform(.sheet) { showsMoreReasons = false }
             }
+            .pinnedAppearance(theme)
         }
         // Haptics on the optimistic change, so they come with the tap (Req 11.8).
         .sensoryFeedback(.success, trigger: isLogged) { old, new in new && !old }
         .sensoryFeedback(.impact(weight: .light), trigger: isLogged) { old, new in old && !new }
         .sensoryFeedback(.selection, trigger: content?.todayFlow)
+        // The header, hero, scroll view and toast publish where they are, for
+        // the costume dressing (StartUpAnchors.swift).
+        .environment(\.publishesTodayAnchors, true)
     }
 
     @ViewBuilder
     private func scrollContainer<Inner: View>(@ViewBuilder _ inner: () -> Inner) -> some View {
         if scrolls {
-            ScrollView { inner() }
+            ScrollView { inner().todayAnchor(.content) }
                 .scrollBounceBehavior(.basedOnSize)
+                .todayAnchor(.viewport)
         } else {
-            inner().frame(maxHeight: .infinity, alignment: .top)
+            inner()
+                .todayAnchor(.content)
+                .todayAnchor(.viewport)
+                .frame(maxHeight: .infinity, alignment: .top)
         }
     }
 
