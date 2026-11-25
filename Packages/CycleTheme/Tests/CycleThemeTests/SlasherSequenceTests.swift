@@ -173,7 +173,10 @@ final class SlasherSequenceTests: XCTestCase {
         let settled = TodayDressing.items(for: .slasher, in: input)
         let dropping = try XCTUnwrap(at53.first { $0.part == .ring(0) })
         let hanging = try XCTUnwrap(settled.first { $0.part == .ring(0) })
-        XCTAssertEqual(dropping.bounds.midY - hanging.bounds.midY, -8, accuracy: 1e-6, "8 pt above the rod")
+        // Compared by path: the ring drops from behind the status bar, which
+        // clips its drawn bounds.
+        XCTAssertEqual(dropping.layers[0].path.boundingRect.midY - hanging.layers[0].path.boundingRect.midY, -8,
+                       accuracy: 1e-6, "8 pt above the rod")
         // The spatter pops from each dot's own frame: 0 at 54, 1.4 at 55.
         XCTAssertFalse(Set(sequence.dressing(frame: 54, in: input).map(\.part)).contains(.heroSpatter(0)))
         let popped = try XCTUnwrap(sequence.dressing(frame: 55, in: input).first { $0.part == .heroSpatter(0) })

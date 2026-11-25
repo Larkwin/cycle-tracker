@@ -43,7 +43,7 @@ struct TodayAnchors {
     /// The anchors in `proxy`'s space. The header and Settings move up as
     /// Today scrolls; the dressing places itself against where they rest,
     /// so it does not change while scrolling.
-    func dressingInput(in proxy: GeometryProxy) -> TodayDressingInput {
+    func dressingInput(in proxy: GeometryProxy, statusBarBottom: CGFloat) -> TodayDressingInput {
         func rect(_ anchor: Anchor<CGRect>?) -> CGRect? { anchor.map { proxy[$0] } }
         let content = rect(content)
         let scrolled = rect(viewport).flatMap { viewport in content.map { viewport.minY - $0.minY } } ?? 0
@@ -56,7 +56,25 @@ struct TodayAnchors {
             tabBar: rect(tabBar),
             tabContents: tabContents.map { proxy[$0] },
             contentRestingBottom: content.map { $0.maxY + scrolled },
-            toast: rect(toast))
+            toast: rect(toast),
+            statusBarBottom: statusBarBottom)
+    }
+}
+
+/// Reads Today's anchors over the whole screen, status bar included, for the
+/// dressing. A reader that ignores the safe area sees no insets, so the
+/// status bar's height comes from one that keeps it.
+struct TodayDressingReader<Content: View>: View {
+    let anchors: TodayAnchors
+    @ViewBuilder let content: (TodayDressingInput) -> Content
+
+    var body: some View {
+        GeometryReader { safe in
+            GeometryReader { proxy in
+                content(anchors.dressingInput(in: proxy, statusBarBottom: safe.safeAreaInsets.top))
+            }
+            .ignoresSafeArea()
+        }
     }
 }
 

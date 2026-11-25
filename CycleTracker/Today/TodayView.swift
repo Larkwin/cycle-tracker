@@ -54,6 +54,13 @@ struct TodayView: View {
         TodayText(lexicon: content?.lexicon ?? Lexicon(), locale: locale, timeZone: timeZone)
     }
 
+    /// 8 pt under the status bar, or, in a costume, below the room its Today
+    /// dressing keeps there, so the drips, bats or rod cover neither the
+    /// status bar nor the header.
+    private var topMargin: CGFloat {
+        max(8, TodayDressing.reservedTop(for: CostumeVariant(themeID: theme.id)))
+    }
+
     private var isLogged: Bool { content?.isTodayLogged == true }
     private var showsUndo: Bool { content?.showsUndo == true }
 
@@ -70,7 +77,10 @@ struct TodayView: View {
                 }
             }
             .padding(.horizontal, theme.shapes.screenPadding)
-            .padding(.top, 8)
+            .padding(.top, topMargin)
+            // Where Today's content ends, for the dressing: the blank space
+            // under the last card is not content.
+            .todayAnchor(.content)
             .padding(.bottom, 24)
             .themedAnimation(.fade, value: content?.state)
         }
@@ -104,12 +114,11 @@ struct TodayView: View {
     @ViewBuilder
     private func scrollContainer<Inner: View>(@ViewBuilder _ inner: () -> Inner) -> some View {
         if scrolls {
-            ScrollView { inner().todayAnchor(.content) }
+            ScrollView { inner() }
                 .scrollBounceBehavior(.basedOnSize)
                 .todayAnchor(.viewport)
         } else {
             inner()
-                .todayAnchor(.content)
                 .todayAnchor(.viewport)
                 .frame(maxHeight: .infinity, alignment: .top)
         }
