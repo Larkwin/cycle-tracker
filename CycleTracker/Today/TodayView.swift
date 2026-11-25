@@ -156,10 +156,13 @@ struct TodayView: View {
             }
         case .later:
             // Always shown with the message (Req 4.5); it can't be hidden.
+            // At its own width, centred on the screen under the centred hero
+            // (step 25d). When the label is wider than the column, at the
+            // largest text sizes on a narrow phone, it wraps, still centred.
             OutlineButton(text(.todayMoreReasonsButton), fullWidth: false) {
                 motion.perform(.sheet) { showsMoreReasons = true }
             }
-            .fixedSize(horizontal: true, vertical: false)
+            .frame(maxWidth: .infinity)
         case .paused:
             InfoPanel(text(.todayPausedReminderNote), symbol: .info)
         case .pauseOffer:
