@@ -31,7 +31,7 @@ let package = Package(
             // folder so the licences ship next to the fonts. The costume
             // timelines are byte-identical copies of docs/costume-launch/
             // <variant>/timeline.json (CostumeTimelineTests checks them).
-            resources: [.copy("Fonts"), .copy("Timelines")]
+            resources: [.copy("Fonts"), .copy("Sounds"), .copy("Timelines")]
         ),
         .testTarget(
             name: "CycleThemeTests",

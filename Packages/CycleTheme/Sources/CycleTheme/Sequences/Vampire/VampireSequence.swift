@@ -31,7 +31,7 @@ public struct VampireSequence: StartUpSequence {
         }
         func order(_ cue: StartUpCue) -> (Int, Int, String) {
             switch cue.kind {
-            case .sound(let name): (cue.frame, 0, name)
+            case .sound(let name), .fadeOut(let name, _), .stop(let name): (cue.frame, 0, name)
             case .haptic(let haptic): (cue.frame, 1, haptic.rawValue)
             }
         }

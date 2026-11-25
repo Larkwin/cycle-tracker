@@ -7,9 +7,15 @@ public struct StartUpCue: Hashable, Sendable {
     }
 
     public enum Kind: Hashable, Sendable {
-        /// A sound resource by name.
+        /// A sound resource by name (`StartUpSounds`), from its start.
         case sound(String)
         case haptic(Haptic)
+        /// A playing sound fades to silence by frame `silentBy`, over
+        /// whatever time is left when the cue fires, so a hitch never makes
+        /// it late.
+        case fadeOut(String, silentBy: Int)
+        /// A playing sound stops.
+        case stop(String)
     }
 
     public let frame: Int
