@@ -1,0 +1,91 @@
+import CycleTheme
+import Foundation
+import Observation
+
+/// One run of a costume's start-up animation (docs/costume-launch/README.md,
+/// section 3): which drawing shows, where Today stands, how the hero looks,
+/// and which cues are due. `StartUpPlayer` advances it from wall-clock time;
+/// Today, its hero and its dressing read it.
+///
+/// Each value changes only when it really changes, so a view that reads one
+/// redraws at most 12 times a second, and Today itself only when it is shown
+/// or becomes usable.
+@MainActor
+@Observable
+final class StartUpPlayback {
+    let sequence: any StartUpSequence
+    let clock: StartUpClock
+    /// The drawing held for screenshots (DEBUG `-StartUpFrame`): the clock
+    /// does not run and it never finishes by itself.
+    let frozenFrame: Int?
+
+    private(set) var frame: Int
+    private(set) var isFinished = false
+    /// Today shows under the scene.
+    private(set) var todayVisible: Bool
+    /// Today takes taps and VoiceOver.
+    private(set) var todayInteractive: Bool
+    /// The hero's look for the handover; nil once settled.
+    private(set) var heroOverride: HeroOverride?
+
+    /// Called with the cues of each frame crossed, in order. Set before the
+    /// first frame shows (implementation plan, phase 7, adds sound and
+    /// haptics).
+    @ObservationIgnored var onCues: ([StartUpCue]) -> Void = { _ in }
+    @ObservationIgnored private var lastCueFrame: Int?
+
+    init(_ startUp: StartUp, start: Date = .now, frozenFrame: Int? = nil) {
+        sequence = startUp.sequence
+        clock = StartUpClock(start: start, lastFrame: startUp.sequence.lastFrame)
+        self.frozenFrame = frozenFrame.map { min(max($0, 0), startUp.sequence.lastFrame) }
+        let first = self.frozenFrame ?? 0
+        frame = first
+        let state = startUp.sequence.state(at: first)
+        todayVisible = state.todayVisible
+        todayInteractive = state.todayInteractive
+        heroOverride = Self.settledOrNil(startUp.sequence.hero(frame: first))
+    }
+
+    /// Where Today stands now.
+    var state: StartUpFrameState { sequence.state(at: frame) }
+
+    /// Moves to the drawing for `date`, firing the cues of every frame crossed
+    /// since the last one, and finishes once the last drawing has shown.
+    func advance(to date: Date) {
+        guard !isFinished, frozenFrame == nil else { return }
+        if clock.isFinished(at: date) {
+            show(sequence.lastFrame)
+            finish()
+            return
+        }
+        show(clock.frame(at: date))
+    }
+
+    /// Skips to the end at once: Today in its final state, usable, and no
+    /// further cues. A tap, Reduce Motion or VoiceOver turning on, or the
+    /// clock running out all end here.
+    func finish() {
+        guard !isFinished else { return }
+        isFinished = true
+        if frame != sequence.lastFrame { frame = sequence.lastFrame }
+        if !todayVisible { todayVisible = true }
+        if !todayInteractive { todayInteractive = true }
+        if heroOverride != nil { heroOverride = nil }
+    }
+
+    private func show(_ next: Int) {
+        let cues = StartUpCue.due(sequence.cues, after: lastCueFrame, through: next)
+        lastCueFrame = next
+        if next != frame { frame = next }
+        let state = sequence.state(at: next)
+        if state.todayVisible != todayVisible { todayVisible = state.todayVisible }
+        if state.todayInteractive != todayInteractive { todayInteractive = state.todayInteractive }
+        let hero = Self.settledOrNil(sequence.hero(frame: next))
+        if hero != heroOverride { heroOverride = hero }
+        if !cues.isEmpty { onCues(cues) }
+    }
+
+    private static func settledOrNil(_ hero: HeroOverride?) -> HeroOverride? {
+        hero.flatMap { $0.isSettled ? nil : $0 }
+    }
+}

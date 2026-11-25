@@ -18,6 +18,14 @@ import os
 ///   app from the simulator (or use Settings > Delete everything), then run
 ///   the scheme again.
 /// - `-StartTab today|calendar|insights|circle`: the tab the app opens on.
+/// - `-StartUpSequence test`: a costume with no start-up animation yet plays
+///   the small test sequence (StartUpTestSequence.swift), so the player can
+///   be tried through the real launch: once per launch, tap to skip, lock and
+///   unlock.
+/// - `-StartUpFrame <n>`: a start-up animation that plays holds drawing n, for
+///   screenshots, and never finishes by itself (a tap still skips it).
+/// - `-StartUpPreview`: opens the start-up preview in place of the app: a
+///   sequence and theme picker and a frame slider over a sample Today.
 /// - `-Theme <id>`: stores that theme choice at launch, for trying a costume
 ///   before its picker exists: a theme id such as `costumeVampire`, or
 ///   `costumeShuffle`. The launch picks Shuffle's variant before this runs,
@@ -49,6 +57,28 @@ enum DebugLaunchOptions {
     /// The `-Theme` choice, when it names a theme or Shuffle.
     static var themeSelection: ThemeSelection? {
         ThemeSelection(storedValue: UserDefaults.standard.string(forKey: "Theme"))
+    }
+
+    /// Whether `-OpenScreen` asked for a screen over Today, read without
+    /// taking it.
+    static var hasOpenScreenRequest: Bool {
+        UserDefaults.standard.string(forKey: "OpenScreen") != nil
+    }
+
+    /// The `-StartUpFrame` drawing.
+    static var startUpFrame: Int? {
+        UserDefaults.standard.object(forKey: "StartUpFrame") != nil
+            ? UserDefaults.standard.integer(forKey: "StartUpFrame") : nil
+    }
+
+    static var showsStartUpPreview: Bool {
+        UserDefaults.standard.bool(forKey: "StartUpPreview")
+    }
+
+    /// The `-StartUpSequence test` stand-in for a costume with no animation.
+    static func startUpStandIn(for theme: Theme) -> StartUp? {
+        guard UserDefaults.standard.string(forKey: "StartUpSequence") == "test" else { return nil }
+        return StartUp(StartUpTestSequence(variant: CostumeVariant(themeID: theme.id)))
     }
 
     static var startTab: AppTab? {

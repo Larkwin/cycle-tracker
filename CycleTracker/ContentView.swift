@@ -25,6 +25,18 @@ struct ContentView: View {
     }
 
     var body: some View {
+        #if DEBUG
+        if DebugLaunchOptions.showsStartUpPreview && !DebugLaunchOptions.isHostingUnitTests {
+            StartUpPreviewScreen()
+        } else {
+            root
+        }
+        #else
+        root
+        #endif
+    }
+
+    private var root: some View {
         AppRootView(composition: composition, startTab: startTab)
             .task {
                 #if DEBUG
