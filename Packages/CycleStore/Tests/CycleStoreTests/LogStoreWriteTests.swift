@@ -379,7 +379,8 @@ final class LogStoreWriteTests: XCTestCase {
         var reminders = ReminderSettings(notificationsEnabled: true, daysAhead: 4)
         reminders.dailyLog = ReminderConfig(isOn: true, time: TimeOfDay(hour: 21, minute: 30), customText: "✨")
         let settings = StoredSettings(
-            periodWord: "moon time", name: "Ash", pronouns: "they/them", themeId: "lagoon",
+            periodWord: "moon time", name: "Ash", pronouns: "they/them", themeId: "costumeShuffle",
+            costumeLastPick: "costumeVampire",
             typicalCycleLength: 31, reminders: reminders, offerState: .consumed, appLockEnabled: true,
             biometricsEnabled: true, onboardingCompletedDay: day0, appMode: .viewerOnly)
         try await store.updateSettings { $0 = settings }
@@ -391,6 +392,11 @@ final class LogStoreWriteTests: XCTestCase {
         log = try await store.snapshot()
         XCTAssertNil(log.settings.name)
         XCTAssertEqual(log.settings.pronouns, "they/them")
+        XCTAssertEqual(log.settings.costumeLastPick, "costumeVampire", "an unrelated change keeps the pick")
+
+        try await store.updateSettings { $0.costumeLastPick = nil }
+        log = try await store.snapshot()
+        XCTAssertNil(log.settings.costumeLastPick)
     }
 
     private func assertThrows<E: Error & Equatable>(_ expected: E, file: StaticString = #filePath, line: UInt = #line,

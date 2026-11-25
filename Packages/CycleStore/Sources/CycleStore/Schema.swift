@@ -35,6 +35,7 @@ enum Schema {
         migrator.registerMigration("v5", migrate: v5)
         migrator.registerMigration("v6", migrate: v6)
         migrator.registerMigration("v7", migrate: v7)
+        migrator.registerMigration("v8", migrate: v8)
         return migrator
     }
 
@@ -295,5 +296,15 @@ enum Schema {
             ALTER TABLE circle_member ADD COLUMN grant_bind_mac BLOB
                 CHECK (grant_bind_mac IS NULL OR (grant_id IS NOT NULL AND length(grant_bind_mac) = 32))
             """)
+    }
+
+    /// `settings.costume_last_pick`: the costume variant Shuffle picked at the
+    /// last cold launch, as a theme id (docs/costume-launch/README.md,
+    /// section 4). Kept beside `theme_id` in this encrypted table rather than
+    /// in `UserDefaults`. With Shuffle stored, the launch picks a different
+    /// costume and stores it here before any themed view draws. NULL, the
+    /// value of the existing row, means no pick yet.
+    private static func v8(_ db: Database) throws {
+        try db.execute(sql: "ALTER TABLE settings ADD COLUMN costume_last_pick TEXT")
     }
 }

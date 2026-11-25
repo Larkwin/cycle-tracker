@@ -72,8 +72,12 @@ public struct StoredSettings: Hashable, Sendable {
     public var name: String?
     /// Free text (Req 1.7).
     public var pronouns: String?
-    /// nil for the default theme.
+    /// nil for the default theme. A `ThemeID` raw value, or "costumeShuffle"
+    /// for Costume with Shuffle.
     public var themeId: String?
+    /// The costume variant Shuffle picked at the last cold launch, as a theme
+    /// id; nil before the first pick. Read only while `themeId` is Shuffle.
+    public var costumeLastPick: String?
     /// From onboarding; nil for "I'm not sure" (Req 1.4).
     public var typicalCycleLength: Int?
     public var reminders: ReminderSettings
@@ -96,6 +100,7 @@ public struct StoredSettings: Hashable, Sendable {
         name: String? = nil,
         pronouns: String? = nil,
         themeId: String? = nil,
+        costumeLastPick: String? = nil,
         typicalCycleLength: Int? = nil,
         reminders: ReminderSettings = ReminderSettings(),
         offerState: OfferState = .neverShown,
@@ -109,6 +114,7 @@ public struct StoredSettings: Hashable, Sendable {
         self.name = name
         self.pronouns = pronouns
         self.themeId = themeId
+        self.costumeLastPick = costumeLastPick
         self.typicalCycleLength = typicalCycleLength
         self.reminders = reminders
         self.offerState = offerState
