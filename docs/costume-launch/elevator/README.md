@@ -141,6 +141,7 @@ Each track in `timeline.json` uses `startFrame` plus a list of values. `values[i
   - It must end exactly on the hero, with no jump when the overlay goes away.
 - **The Today dressing**, anchored to the real UI:
   - Top drips hang from the screen's top edge. Their x scales with width / 390.
+  - The band and the top drips hang from where the status bar ends, not over it (Ian, 25 November 2026). Today's header moves down to make room for the band and the shortest drip.
   - Tab-bar drips sit at 24.6%, 49.7% and 74.9% of the `FloatingTabBar`'s width, between the tabs. They hang from 4 pt below its top edge, and the band sits over that top edge.
   - Hero drips sit at 36.8%, 53.2% and 64.3% of the hero's width. They come out from 13 pt above its lower edge.
   - Spatter is listed in reference points. Re-anchor the first six to the hero frame and the last two to the tab bar's top edge (48 and 34 pt above it).

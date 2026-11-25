@@ -115,7 +115,7 @@ Each track in `timeline.json` uses `startFrame` plus a list of values. `values[i
   - It grows along `dot.grow.frames` using `OrganicBlobShape(horizontal:vertical:)`.
   - Map it onto the measured hero frame, as the elevator does. It must end exactly on the hero with no jump.
 - **The Today dressing**, anchored to the real UI:
-  - The rod runs along the screen's top edge at y 22.
+  - The rod runs along the top, just under the status bar (4 pt clear of it), rather than at y 22 across it (Ian, 25 November 2026). Today's header moves down to make room for the rod and rings.
   - The three rings hang from it at x = 60, 196 and 312 in the reference. Scale x with width / 390.
   - The spatter re-anchors to the hero frame, like the elevator's.
   - With Reduce Motion on, all of it shows in its final state.
