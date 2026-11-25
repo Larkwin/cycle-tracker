@@ -123,7 +123,7 @@ public struct TemporaryExportFileWriter: ExportFileWriting {
         }
         try manager.createDirectory(at: directory, withIntermediateDirectories: true)
         var url = directory.appendingPathComponent(fileName, isDirectory: false)
-        try data.write(to: url, options: [.atomic, .completeFileProtection])
+        try data.write(to: url, options: Self.writingOptions)
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try? url.setResourceValues(values)
@@ -132,5 +132,17 @@ public struct TemporaryExportFileWriter: ExportFileWriting {
 
     public func remove(_ url: URL) {
         try? FileManager.default.removeItem(at: url)
+    }
+
+    /// Complete file protection on iOS. The package lists macOS only so that
+    /// `swift test` runs on the Mac, and macOS 27.2 refuses complete
+    /// protection in the temporary folder (EPERM; the other classes work), so
+    /// the Mac writes without it.
+    static var writingOptions: Data.WritingOptions {
+        #if os(macOS)
+        [.atomic]
+        #else
+        [.atomic, .completeFileProtection]
+        #endif
     }
 }
