@@ -78,6 +78,29 @@ public struct ElevatorSequence: StartUpSequence {
         Track(startFrame: scene.doors.startFrame, values: scene.doors.openFraction).value(at: frame) ?? 0
     }
 
+    /// The blood wall behind the doors, once they start to open: frames 0–3
+    /// are blank white, and the closed doors' edges would show a hairline of
+    /// it.
+    func bloodWallShows(at frame: Int) -> Bool { sceneShows(at: frame) && doorsOpen(at: frame) > 0 }
+
+    /// The door leaves' left edges in design points, sliding apart. Closed,
+    /// they overlap by 1 pt, as in the reference (the right leaf's origin is
+    /// 195), so no seam shows.
+    func doorLeafX(at frame: Int) -> (left: Double, right: Double) {
+        let open = doorsOpen(at: frame)
+        let opening = scene.shapes.doorOpening
+        let leaves = scene.shapes.doorLeaves
+        return (opening.x - open * leaves.left.w, opening.x + opening.w - leaves.right.w + open * leaves.right.w)
+    }
+
+    /// A line that runs to the design space's edges, in screen points: pinned
+    /// to the screen's edges first, then shaken by `shake` design points, so a
+    /// shaken end never comes loose from the edge on a wider screen.
+    func edgeLine(_ path: Path, shake: CGPoint, space: DesignSpace) -> Path {
+        space.pinnedToEdges(path)
+            .applying(CGAffineTransform(translationX: shake.x * space.scale, y: shake.y * space.scale))
+    }
+
     /// The wave's scale, or nil before it rises.
     func waveScale(at frame: Int) -> Double? {
         Track(startFrame: scene.wave.startFrame, values: scene.wave.scale).value(at: frame)
@@ -167,7 +190,7 @@ public struct ElevatorSequence: StartUpSequence {
                 guard let progress = drawOn(name, at: frame) else { continue }
                 let opacity = group.opacity?.value ?? 1
                 for stroke in group.strokes(frame: frame) {
-                    let line = space.pinnedToEdges(stroke.path.applying(shaken)).trimmedPath(from: 0, to: progress)
+                    let line = edgeLine(stroke.path, shake: shake, space: space).trimmedPath(from: 0, to: progress)
                     let width = (stroke.strokeWidth ?? group.strokeWidth).value * space.scale
                     context.sketch(line, color: ink.opacity(opacity), width: width)
                 }
@@ -191,24 +214,25 @@ public struct ElevatorSequence: StartUpSequence {
             let opening = Path(scene.shapes.doorOpening.rect).applying(shaken.concatenating(space.transform))
             context.drawLayer { layer in
                 layer.clip(to: opening)
-                layer.fill(opening, with: .color(blood))
-                let ripples = scene.shapes.bloodWallRipples
-                let churn = scene.bloodWallChurn.offsets[frame % scene.bloodWallChurn.offsets.count]
-                let place = CGAffineTransform(translationX: scene.shapes.doorOpening.x + churn[0],
-                                              y: scene.shapes.doorOpening.y + churn[1])
-                for data in ripples.paths {
-                    let ripple = SVGPathCache.shared.path(data)
-                        .applying(place.concatenating(shaken).concatenating(space.transform))
-                    layer.sketch(ripple, color: Color(colors, "bloodShadow").opacity(ripples.opacity),
-                                 width: ripples.strokeWidth * space.scale)
+                if bloodWallShows(at: frame) {
+                    layer.fill(opening, with: .color(blood))
+                    let ripples = scene.shapes.bloodWallRipples
+                    let churn = scene.bloodWallChurn.offsets[frame % scene.bloodWallChurn.offsets.count]
+                    let place = CGAffineTransform(translationX: scene.shapes.doorOpening.x + churn[0],
+                                                  y: scene.shapes.doorOpening.y + churn[1])
+                    for data in ripples.paths {
+                        let ripple = SVGPathCache.shared.path(data)
+                            .applying(place.concatenating(shaken).concatenating(space.transform))
+                        layer.sketch(ripple, color: Color(colors, "bloodShadow").opacity(ripples.opacity),
+                                     width: ripples.strokeWidth * space.scale)
+                    }
                 }
 
                 // The doors: paper leaves sliding apart inside the opening.
-                let open = doorsOpen(at: frame)
                 let leaves = scene.shapes.doorLeaves
                 let doorsDrawn = drawOn("doors", at: frame)
-                for (leaf, x) in [(leaves.left, scene.shapes.doorOpening.x - open * leaves.left.w),
-                                  (leaves.right, scene.shapes.doorOpening.x + leaves.left.w + open * leaves.right.w)] {
+                let x = doorLeafX(at: frame)
+                for (leaf, x) in [(leaves.left, x.left), (leaves.right, x.right)] {
                     let place = CGAffineTransform(translationX: x, y: scene.shapes.doorOpening.y)
                         .concatenating(shaken).concatenating(space.transform)
                     layer.fill(Path(CGRect(x: 0, y: 0, width: leaf.w, height: leaf.h)).applying(place),
