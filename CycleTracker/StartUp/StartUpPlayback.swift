@@ -14,7 +14,10 @@ import Observation
 @Observable
 final class StartUpPlayback {
     let sequence: any StartUpSequence
-    let clock: StartUpClock
+    /// Starts at the first drawing actually shown (`advance`), so an unlock
+    /// that leaves the scene under the shield for a moment (Face ID) doesn't
+    /// play the opening unseen.
+    @ObservationIgnored private(set) var clock: StartUpClock?
     /// The drawing held for screenshots (DEBUG `-StartUpFrame`): the clock
     /// does not run and it never finishes by itself.
     let frozenFrame: Int?
@@ -34,9 +37,11 @@ final class StartUpPlayback {
     @ObservationIgnored var onCues: ([StartUpCue]) -> Void = { _ in }
     @ObservationIgnored private var lastCueFrame: Int?
 
-    init(_ startUp: StartUp, start: Date = .now, frozenFrame: Int? = nil) {
+    /// - Parameter start: when frame 0 showed; nil starts the clock at the
+    ///   first `advance`.
+    init(_ startUp: StartUp, start: Date? = nil, frozenFrame: Int? = nil) {
         sequence = startUp.sequence
-        clock = StartUpClock(start: start, lastFrame: startUp.sequence.lastFrame)
+        clock = start.map { StartUpClock(start: $0, lastFrame: startUp.sequence.lastFrame) }
         self.frozenFrame = frozenFrame.map { min(max($0, 0), startUp.sequence.lastFrame) }
         let first = self.frozenFrame ?? 0
         frame = first
@@ -53,6 +58,8 @@ final class StartUpPlayback {
     /// since the last one, and finishes once the last drawing has shown.
     func advance(to date: Date) {
         guard !isFinished, frozenFrame == nil else { return }
+        let clock = self.clock ?? StartUpClock(start: date, lastFrame: sequence.lastFrame)
+        self.clock = clock
         if clock.isFinished(at: date) {
             show(sequence.lastFrame)
             finish()
@@ -71,6 +78,12 @@ final class StartUpPlayback {
         if !todayVisible { todayVisible = true }
         if !todayInteractive { todayInteractive = true }
         if heroOverride != nil { heroOverride = nil }
+    }
+
+    /// The app left the foreground mid-play: it ends here, so coming back
+    /// shows Today at once and never fires the remaining cues in a burst.
+    func sceneEnteredBackground() {
+        finish()
     }
 
     private func show(_ next: Int) {
