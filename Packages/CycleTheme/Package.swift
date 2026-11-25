@@ -28,8 +28,10 @@ let package = Package(
             name: "CycleTheme",
             dependencies: [.product(name: "CycleCore", package: "CycleCore")],
             // The font files and their SIL Open Font License texts, copied as a
-            // folder so the licences ship next to the fonts.
-            resources: [.copy("Fonts")]
+            // folder so the licences ship next to the fonts. The costume
+            // timelines are byte-identical copies of docs/costume-launch/
+            // <variant>/timeline.json (CostumeTimelineTests checks them).
+            resources: [.copy("Fonts"), .copy("Timelines")]
         ),
         .testTarget(
             name: "CycleThemeTests",
