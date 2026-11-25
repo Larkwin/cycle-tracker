@@ -133,16 +133,75 @@ public enum TodayDressing {
     /// and timeline give the other line weights).
     static let foldLineWidth: CGFloat = 0.8
 
-    /// The variant's dressing for this layout. Empty until the header is
+    /// The variant's dressing for this layout: its final state, or how it
+    /// stands at `frame` of the start-up animation. Empty until the header is
     /// measured.
-    public static func items(for variant: CostumeVariant, in input: TodayDressingInput) -> [TodayDressingItem] {
+    ///
+    /// The animation is a layer over the final layout: what fits, what is
+    /// shortened and what drops out is decided once, and each frame only
+    /// slides, scales or draws in what is there, so the last frame is the
+    /// final state exactly.
+    public static func items(for variant: CostumeVariant, in input: TodayDressingInput,
+                             frame: Int? = nil) -> [TodayDressingItem] {
         guard input.header != nil else { return [] }
         let layout = Layout(input: input)
+        let final: [TodayDressingItem]
         switch variant {
-        case .elevator: return layout.elevator(CostumeTimelines.elevator)
-        case .vampire: return layout.vampire(CostumeTimelines.vampire)
-        case .slasher: return layout.slasher(CostumeTimelines.slasher)
+        case .elevator: final = layout.elevator(CostumeTimelines.elevator)
+        case .vampire: final = layout.vampire(CostumeTimelines.vampire)
+        case .slasher: final = layout.slasher(CostumeTimelines.slasher)
         }
+        guard let frame else { return final }
+        switch variant {
+        case .elevator: return DressingMotion.elevator(final, at: frame, CostumeTimelines.elevator)
+        case .vampire, .slasher: return final
+        }
+    }
+}
+
+/// How the dressing moves during a start-up animation.
+enum DressingMotion {
+    /// The elevator's leftovers appear under the red; the drips creep down to
+    /// full length and the spatter pops (elevator/README.md, section 2).
+    static func elevator(_ items: [TodayDressingItem], at frame: Int,
+                         _ timeline: ElevatorTimeline) -> [TodayDressingItem] {
+        guard frame >= timeline.leftoversAppearFrame else { return [] }
+        func slide(_ drip: ElevatorTimeline.Drip) -> CGFloat? {
+            Track(startFrame: drip.startFrame, values: drip.offsetY).value(at: frame).map { CGFloat($0) }
+        }
+        func pop(_ dot: TimelineSpatter) -> CGFloat? {
+            Track(startFrame: dot.startFrame, values: timeline.spatterScale).value(at: frame).map { CGFloat($0) }
+        }
+        return items.compactMap { item in
+            switch item.part {
+            case .topDrip(let i): slide(timeline.topDrips[i]).map { item.moved(dy: $0) }
+            case .heroDrip(let i): slide(timeline.heroDrips[i]).map { item.moved(dy: $0) }
+            case .tabBarDrip(let i): slide(timeline.tabBarDrips[i]).map { item.moved(dy: $0) }
+            case .heroSpatter(let i): pop(timeline.spatter[i]).map { item.scaled($0) }
+            case .tabBarSpatter(let i): pop(timeline.spatter[6 + i]).map { item.scaled($0) }
+            default: item
+            }
+        }.filter { !$0.bounds.isNull && $0.bounds.width > 0 && $0.bounds.height > 0 }
+    }
+}
+
+extension TodayDressingItem {
+    /// Slid down by `dy` (up when negative), inside the same clip.
+    func moved(dy: CGFloat) -> TodayDressingItem {
+        transformed(CGAffineTransform(translationX: 0, y: dy))
+    }
+
+    /// Scaled about its own centre.
+    func scaled(_ scale: CGFloat) -> TodayDressingItem {
+        let centre = CGPoint(x: bounds.midX, y: bounds.midY)
+        return transformed(CGAffineTransform(translationX: -centre.x, y: -centre.y)
+            .concatenating(CGAffineTransform(scaleX: scale, y: scale))
+            .concatenating(CGAffineTransform(translationX: centre.x, y: centre.y)))
+    }
+
+    func transformed(_ transform: CGAffineTransform) -> TodayDressingItem {
+        TodayDressingItem(part: part, layers: layers.map { Layer(path: $0.path.applying(transform), paint: $0.paint) },
+                          clip: clip, length: length)
     }
 }
 
@@ -182,7 +241,7 @@ private struct Layout {
     }
 
     private func path(_ data: String) -> Path {
-        (try? SVGPath.parse(data)) ?? Path()
+        SVGPathCache.shared.path(data)
     }
 
     private func circle(_ centre: CGPoint, radius: CGFloat) -> Path {

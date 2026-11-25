@@ -111,13 +111,16 @@ extension Theme {
 
     /// The elevator: paper, ink and blood, in Dusk's type. Light only.
     public static let costumeElevator = makeCostume(.costumeElevator, name: "Elevator", palette: .elevator,
-                                                    typography: .standard, fixedColors: .elevator, appearance: .light)
+                                                    typography: .standard, fixedColors: .elevator, appearance: .light,
+                                                    startUp: StartUp(ElevatorSequence()))
     /// The gothic vampire: night, bone and crimson. Dark only.
     public static let costumeVampire = makeCostume(.costumeVampire, name: "Coffin", palette: .vampire,
-                                                   typography: .vampire, fixedColors: .vampire, appearance: .dark)
+                                                   typography: .vampire, fixedColors: .vampire, appearance: .dark,
+                                                   startUp: nil)
     /// The slasher, in film greys. Light only.
     public static let costumeSlasher = makeCostume(.costumeSlasher, name: "Shower", palette: .slasher,
-                                                   typography: .slasher, fixedColors: .slasher, appearance: .light)
+                                                   typography: .slasher, fixedColors: .slasher, appearance: .light,
+                                                   startUp: nil)
 
     /// The six neutral themes, in the order Settings lists them.
     public static let neutral: [Theme] = [.dusk, .lagoon, .moss, .saffron, .sky, .plum]
@@ -138,8 +141,8 @@ extension Theme {
 
     /// Shapes, spacing, motion and the hero blob are Dusk's in every costume.
     private static func makeCostume(_ id: ThemeID, name: String, palette: ThemePalette, typography: Typography,
-                                    fixedColors: FixedColorSet, appearance: Appearance) -> Theme {
+                                    fixedColors: FixedColorSet, appearance: Appearance, startUp: StartUp?) -> Theme {
         Theme(id: id, name: name, palette: palette, typography: typography, shapes: .standard, motion: .standard,
-              sound: nil, fixedColors: fixedColors, appearance: appearance)
+              sound: nil, fixedColors: fixedColors, startUp: startUp, appearance: appearance)
     }
 }
