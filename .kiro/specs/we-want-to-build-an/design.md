@@ -21,7 +21,7 @@ Design decisions and why:
 | Every Viewer snapshot has all seven category slots, padded to a fixed size bucket | Withheld and empty look identical to a Viewer (Req 8.10). |
 | Invites need a link and an out-of-band code | A forwarded or intercepted link is useless alone (Req 8.17). |
 | Delete erases the phone first, then ends sharing with an idempotent retry | A phone and a server cannot commit together. Erasing locally first means delete works offline, and the user never sees their data again after confirming (Req 9.7, 9.10). |
-| The Kiroween costume is one theme among the others, selected by default in the hackathon build | The Costume Contest entry needs the look to be visible, and the neutral themes stay one tap away (Req 7.9). |
+| The Kiroween costume is an opt-in family of themes, each variant with its own look and start-up animation. It is never selected by default, in the hackathon build too | The Costume Contest entry needs the look to be there, and Dusk stays the default so a start-up animation is never the first thing someone sees (Req 7.9, 11.10). |
 | The visual direction is "Dusk", with six neutral themes and fixed tracker, category and bleed colours | Chosen from the mockups on 13 November 2026. One colour per tracker means the same colour marks it in the daily entry, in Circle and in what a Viewer sees (Req 7.3, 11.7). Details are in "UI". |
 
 Assumptions I made where the requirements were silent. Each is flagged again where it applies:
@@ -451,10 +451,10 @@ The mockups are HTML and use made-up sample data (day 11 of a cycle, next bleed 
 | Direction | C, "Dusk", chosen over A (Orbit), B (Almanac) and D (Sticker). A was second choice. |
 | What Today leads with | The countdown to the next bleed ("16–18 days away"). Cycle day and the last bleed sit just below as chips, so Req 11.1 is still met without scrolling. |
 | Neutral themes | Six: Dusk (default), Lagoon, Moss, Saffron, Sky, Plum. All pass the contrast checks under "Accessibility". None is pink (Req 7.3). |
-| Colour coding | Each built-in tracker and each share category has its own fixed colour that does not change with the theme. The same colour marks a tracker in the daily entry, its category in Circle, and that category in what a Viewer sees. |
-| Bleed colour | One fixed colour, `#C2410C`, for logged and predicted bleed marks in every theme. |
+| Colour coding | Each built-in tracker and each share category has its own fixed colour that does not change with the theme, except that a costume variant may replace the whole set with its own while it is active. The same colour marks a tracker in the daily entry, its category in Circle, and that category in what a Viewer sees. |
+| Bleed colour | One fixed colour, `#C2410C`, for logged and predicted bleed marks in every neutral theme. A costume variant's own set has its own bleed colour. |
 | Navigation | A floating, rounded tab bar with Today, Calendar, Insights and Circle. The selected tab is a filled pill in the theme accent. |
-| Kiroween costume | Deferred to a later design round. Req 7.9 still stands, so the costume theme still has to be designed before the hackathon build. |
+| Kiroween costume | Designed in a later round: three variants, each with its own look and start-up animation, in [`docs/costume-launch/`](../../../docs/costume-launch/README.md). Opt-in and never the default (Req 7.9, 11.10). |
 
 #### Rules that hold on every screen
 
@@ -462,8 +462,8 @@ The mockups are HTML and use made-up sample data (day 11 of a cycle, next bleed 
 - Onboarding is four screens: welcome with a privacy summary link, word choice, cycle questions with "I'm not sure", and optional name and pronouns. Every question can be skipped (Req 1.1 to 1.9).
 - Calendar marks use shape as well as colour: filled circle for logged bleed, dashed ring for predicted, small square for other entries (Req 5.2).
 - Six neutral themes, with Dusk as the default and none of them pink, plus the Kiroween costume. Icons come from a SF Symbols allow-list that excludes heart, flower and figure symbols (Req 7.3, 7.4).
-- A theme is one value: colours, type, corner and mark shapes, motion and optional sound. Tracker, category and bleed colours sit outside the theme and stay fixed. The Kiroween costume is one such theme and is selected by default in the hackathon build (Req 7.9). Its design is deferred to a later round and has to be done before the hackathon build. It changes the look inside the app only. It follows the same symbol allow-list, contrast, touch-target and Reduce Motion rules as the other themes, and it does not change the app icon, the app name or the default reminder text.
-- Light and dark follow the system; dark appearance is not designed yet. Animations are at most 0.6 s and become instant when Reduce Motion is on. Every tap gives haptic and visual feedback inside 100 ms because writes run off the main thread and the UI updates optimistically (Req 11.4 to 11.8).
+- A theme is one value: colours, type, corner and mark shapes, motion and optional sound. Tracker, category and bleed colours sit outside the theme and stay fixed, except that a costume variant may replace them with its own set while it is active (see "Tracker and category colours"). The Kiroween costume is a family of such themes, opt-in and never selected by default (Req 7.9). The user picks one variant or Shuffle, which picks a different variant at each cold launch. Each variant's look is designed in one appearance, light or dark, and the app uses that appearance while the variant is active; every other theme follows the system. The design is in [`docs/costume-launch/`](../../../docs/costume-launch/README.md). A costume changes the look inside the app only. It follows the same symbol allow-list, contrast, touch-target and Reduce Motion rules as the other themes, and it does not change the app icon, the app name or the default reminder text.
+- Light and dark follow the system; dark appearance is not designed yet. Animations are at most 0.6 s and become instant when Reduce Motion is on. The one exception is a costume variant's start-up animation (Req 11.10): it plays once per cold launch after unlock, a tap skips it, and it never plays with Reduce Motion on. See `docs/costume-launch/`. Every tap gives haptic and visual feedback inside 100 ms because writes run off the main thread and the UI updates optimistically (Req 11.4 to 11.8).
 - The Circle list shows each person, their label and their enabled categories, and is one tap from Today (Req 8.14).
 - Wording is friendly and plain. There are no streaks and no guilt copy (Req 11.9). A lint test scans the copy catalogue for banned terms.
 
@@ -504,7 +504,7 @@ Cards and fields are white (`#FFFFFF`) in every theme. Text on `accent` and on `
 
 ##### Tracker and category colours
 
-These do not change with the theme. `soft` is the card or chip fill; `strong` is the dot, the selected option fill and the switch-on fill. White text on `strong` passes 4.5:1 in every case.
+These do not change with the theme, except that a costume variant may replace them with its own set while it is active. Each costume variant has one, matched to its look. A replacement set meets the same contrast pairs listed in `FixedColors.swift`, and the same colour still marks a tracker, its category and that category in a Viewer's view on the same phone. `soft` is the card or chip fill; `strong` is the dot, the selected option fill and the switch-on fill. White text on `strong` passes 4.5:1 in every case.
 
 | Tracker | Share category | `soft` | `strong` |
 |---|---|---|---|
@@ -1169,7 +1169,7 @@ Property-based testing applies to `CycleCore` and `ShareCrypto`, which are pure 
 - Theme tokens: in all six neutral themes every text and background pair is at least 4.5:1, white on every tracker `strong` colour is at least 4.5:1, and the borders of fields and unselected options are at least 3:1 (Req 11.7).
 - Viewer cards: with a network path, a card shows the checking state until the first sync completes (Req 12.4).
 - The privacy summary is at most 200 words and contains the lost-phone statement. The delete dialog contains "cannot be undone" (Req 9.8, 9.9).
-- Animation constant is at most 0.6 s, and Reduce Motion disables it (Req 11.4, 11.5).
+- Animation constant is at most 0.6 s, and Reduce Motion disables it (Req 11.4, 11.5). Start-up animations are excluded and have their own checks (Req 11.10).
 - Navigation has exactly four destinations, and the Circle list is two taps from Today (Req 8.14, 11.3).
 - Ten years of data derives in under 50 ms on a mid-range device. Logging a tap updates the visible state in under 100 ms (Req 11.8).
 - Service authorization: a Viewer `PUT snapshot` returns 403 (Req 8.11).
