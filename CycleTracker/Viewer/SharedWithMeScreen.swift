@@ -14,14 +14,26 @@ struct SharedWithMeScreen: View {
     let isActive: Bool
     let placement: SharedWithMePlacement
 
+    /// The connection whose reminder page is open (step 25f).
+    @State private var reminderFor: ReminderPageRequest?
+
     var body: some View {
-        SharedWithMeView(cards: model.cards, placement: placement)
+        SharedWithMeView(cards: model.cards, placement: placement,
+                         onOpenReminder: { reminderFor = ReminderPageRequest(id: $0) })
             .refreshable { await model.refresh() }
             .task(id: isActive) {
                 guard isActive else { return }
                 await model.run()
             }
+            .sheet(item: $reminderFor) { request in
+                ViewerReminderPage(model: model, connectionID: request.id) { reminderFor = nil }
+                    .modifier(SheetShield())
+            }
     }
+}
+
+private struct ReminderPageRequest: Identifiable {
+    let id: UUID
 }
 
 /// Where "Shared with me" is shown. The cards, the checking state, the offline
@@ -46,6 +58,9 @@ enum SharedWithMePlacement {
 struct SharedWithMeView: View {
     let cards: [SharedWithMeCard]
     var placement: SharedWithMePlacement = .viewerOnly(onOpenSettings: {}, onStartTracking: {})
+    /// Opens the reminder page for a connection (step 25f). nil hides the
+    /// "Reminder" rows, for previews.
+    var onOpenReminder: ((UUID) -> Void)?
     /// false lays the screen out without its scroll view, for render tests.
     var scrolls = true
 
@@ -68,13 +83,21 @@ struct SharedWithMeView: View {
                     // The timeline's date is the start of the minute; a sync
                     // can be later than that.
                     let now = max(context.date, Date())
+                    let today = LocalDayCalendar.day(containing: now, in: timeZone)
                     VStack(alignment: .leading, spacing: 16) {
                         ForEach(cards) { card in
-                            ViewerSnapshotCard(owner: card.owner, slots: card.card.slots,
-                                               today: LocalDayCalendar.day(containing: now, in: timeZone),
-                                               statusLine: ViewerCardText.statusLine(card, now: now, locale: locale),
-                                               notice: card.isOffline ? ViewerCardText.offline(card) : nil,
-                                               unnamedTitle: text(.viewerUnnamedOwner))
+                            VStack(alignment: .leading, spacing: 8) {
+                                ViewerSnapshotCard(owner: card.owner, slots: card.card.slots,
+                                                   today: today,
+                                                   statusLine: ViewerCardText.statusLine(card, now: now, locale: locale),
+                                                   notice: card.isOffline ? ViewerCardText.offline(card) : nil,
+                                                   unnamedTitle: text(.viewerUnnamedOwner))
+                                // Only while the card shows the owner's cycle and
+                                // prediction (step 25f).
+                                if let onOpenReminder, card.offersReminder {
+                                    ViewerReminderRow(card: card, now: now) { onOpenReminder(card.id) }
+                                }
+                            }
                         }
                     }
                 }

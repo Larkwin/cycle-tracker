@@ -172,6 +172,11 @@ public enum Copy: String, CaseIterable, Sendable {
     case viewerCheckCodeTitle, viewerCheckCodeBody, viewerWaiting
     case viewerRemoveInvite, viewerCouldNotConnectTitle, viewerCouldNotConnectBody
     case viewerCodeField, viewerNamePlaceholder, viewerNotReached, viewerUnnamedOwner, viewerOfflineNoName
+    // A Viewer's reminder about one owner (step 25f; Req 10.7 to 10.11)
+    case viewerReminderRow, viewerReminderOff, viewerReminderSummaryOne, viewerReminderSummaryMany
+    case viewerReminderNoDate, viewerReminderTitle, viewerReminderTitleNoName, viewerReminderSwitch
+    case viewerReminderSwitchNoName, viewerReminderDaysBefore, viewerReminderNoDateNote
+    case circlePredictionReminderNote
 
     // MARK: Lock (Req 9.4, 9.5). Neutral: nothing here says what the app is for.
     case lockTitle, lockWrongPasscode, lockWrongPasscodeWait, lockTryAgainIn, lockTryAgainNow
@@ -727,6 +732,18 @@ public enum Copy: String, CaseIterable, Sendable {
             (.viewer, "Couldn’t reach the server. The app keeps trying while this screen is open, and each time the app opens.")
         case .viewerUnnamedOwner: (.viewer, "Someone who shares with you")
         case .viewerOfflineNoName: (.viewer, "You’re offline. This is what was last shared.")
+        case .viewerReminderRow: (.viewer, "Reminder")
+        case .viewerReminderOff: (.viewer, "Off")
+        case .viewerReminderSummaryOne: (.viewer, "1 day before, {time}")
+        case .viewerReminderSummaryMany: (.viewer, "{count} days before, {time}")
+        case .viewerReminderNoDate: (.viewer, "No upcoming date")
+        case .viewerReminderTitle: (.viewer, "Reminder for {name}")
+        case .viewerReminderTitleNoName: (.viewer, "Reminder")
+        case .viewerReminderSwitch: (.viewer, "Remind me before {name}’s next {bleed}")
+        case .viewerReminderSwitchNoName: (.viewer, "Remind me before the next {bleed}")
+        case .viewerReminderDaysBefore: (.viewer, "Days before")
+        case .viewerReminderNoDateNote: (.viewer, "There’s no upcoming date right now, so nothing is planned. The reminder keeps your choices.")
+        case .circlePredictionReminderNote: (.circle, "People who see your prediction can set a reminder for it.")
 
         // Lock screen and passcode flows (Req 9.4, 9.5). Shown before anything is
         // unlocked, so no entry names the app's purpose, the user or their data.

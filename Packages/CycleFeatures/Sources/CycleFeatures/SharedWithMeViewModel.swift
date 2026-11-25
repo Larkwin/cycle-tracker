@@ -31,16 +31,44 @@ public struct SharedWithMeCard: Identifiable, Hashable, Sendable {
     public let id: UUID
     /// The pure card from `ViewerCache`: owner, freshness, slots, last sync.
     public let card: ViewerCard
+    /// The Viewer's reminder about this owner, nil when none is set (step 25f).
+    public let reminder: ViewerReminderConfig?
+    /// The owner's shared cycle in the newest copy the phone holds, also while
+    /// the card is checking. The reminder is planned from it (step 25f).
+    public let heldCycle: SharedCycle?
 
     public init(_ connection: ViewerConnection) {
         id = connection.id
         card = connection.card
+        reminder = connection.reminder
+        heldCycle = connection.sharedCycle
     }
 
-    /// A card from a cache value, for previews and render tests.
-    public init(id: UUID, card: ViewerCard) {
+    /// A card from a cache value, for previews and render tests. The held
+    /// cycle is what the card shows.
+    public init(id: UUID, card: ViewerCard, reminder: ViewerReminderConfig? = nil) {
         self.id = id
         self.card = card
+        self.reminder = reminder
+        heldCycle = card.slots?[.cycleAndPrediction]?.sharedCycle
+    }
+
+    /// The "Reminder" row shows only while the copy the phone holds has the
+    /// owner's cycle and prediction (step 25f): never from bleed days alone.
+    /// It follows the held copy rather than what the card shows, so it stays
+    /// while the card is checking, for example after iOS's permission prompt,
+    /// and the Viewer can still turn a reminder off while the server can't be
+    /// reached.
+    public var offersReminder: Bool { heldCycle != nil }
+
+    /// Whether the reminder, if it were on, would be planned now: its moment
+    /// (the range's first day minus the days chosen, at the chosen time) is
+    /// still ahead. False while predictions are paused or the range has passed.
+    public func reminderHasUpcomingDate(now: Date, timeZone: TimeZone) -> Bool {
+        var config = reminder ?? ViewerReminderConfig()
+        config.isOn = true
+        return planViewerReminder(connectionID: id, config: config, cycle: heldCycle, now: now, timeZone: timeZone,
+                                  avoiding: []) != nil
     }
 
     /// The owner's last known name, pronouns and word. nil before the first
@@ -107,7 +135,16 @@ public struct ViewerSyncEngine: Sendable {
     /// Fetches all connections in parallel, each with its ETag, and applies
     /// each result as it arrives.
     public func syncAll() async -> ViewerSyncPass {
-        let connections = await store.connections
+        await sync(await store.connections)
+    }
+
+    /// Fetches only the connections in `ids`, as `syncAll()` does. The Viewer
+    /// reminders use it when the app becomes active (step 25f).
+    public func sync(only ids: Set<UUID>) async -> ViewerSyncPass {
+        await sync(await store.connections.filter { ids.contains($0.id) })
+    }
+
+    private func sync(_ connections: [ViewerConnection]) async -> ViewerSyncPass {
         let store = self.store
         let fetcher = self.fetcher
         let now = self.now
@@ -149,7 +186,17 @@ public final class SharedWithMeViewModel {
     /// The last path report: nil before the first one.
     public private(set) var isOnline: Bool?
 
+    /// Why a reminder couldn't be turned on, or why it can't arrive, for the
+    /// connection whose reminder page is open (step 25f).
+    public private(set) var reminderNotice: [UUID: ReminderPermissionNotice] = [:]
+    /// The reminder page's placeholder for each connection: the discreet
+    /// default text its notification would use.
+    public private(set) var defaultReminderTexts: [UUID: String] = [:]
+    /// The connection whose reminder couldn't be saved, for a "not saved" note.
+    public private(set) var reminderSaveFailed: UUID?
+
     @ObservationIgnored private let engine: ViewerSyncEngine
+    @ObservationIgnored private let reminders: ViewerReminderScheduler?
     @ObservationIgnored private let pathMonitor: any NetworkPathMonitoring
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
     @ObservationIgnored private let interval: Duration
@@ -160,11 +207,15 @@ public final class SharedWithMeViewModel {
     /// - Parameters:
     ///   - sleep: waits between polls and throws when cancelled. Tests pass
     ///     one they end by hand.
+    ///   - reminders: the Viewer reminders (step 25f). nil hides the
+    ///     "Reminder" row's actions, for previews.
     public init(engine: ViewerSyncEngine,
                 pathMonitor: any NetworkPathMonitoring,
+                reminders: ViewerReminderScheduler? = nil,
                 sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
                 pollInterval: Duration = SharedWithMeViewModel.pollInterval) {
         self.engine = engine
+        self.reminders = reminders
         self.pathMonitor = pathMonitor
         self.sleep = sleep
         interval = pollInterval
@@ -194,6 +245,40 @@ public final class SharedWithMeViewModel {
         syncTask?.cancel()
         syncTask = nil
         syncTaskID = nil
+    }
+
+    // MARK: Reminders (step 25f)
+
+    /// Saves the reminder for `connection`. Turning it on asks for permission
+    /// first; if notifications aren't allowed, nothing is saved and
+    /// `reminderNotice` says why.
+    public func setReminder(_ config: ViewerReminderConfig, for connection: UUID) async {
+        guard let reminders else { return }
+        do {
+            switch try await reminders.setReminder(config, for: connection) {
+            case .saved:
+                reminderNotice[connection] = nil
+            case .declined:
+                reminderNotice[connection] = .declined
+            case .previouslyDenied:
+                reminderNotice[connection] = .offInSystemSettings
+            }
+            reminderSaveFailed = nil
+        } catch {
+            reminderSaveFailed = connection
+        }
+    }
+
+    /// When the reminder page opens: the placeholder text, and whether a
+    /// reminder that is on can't arrive because notifications are off in iOS
+    /// Settings.
+    public func prepareReminderPage(for connection: UUID) async {
+        guard let reminders else { return }
+        let card = cards.first { $0.id == connection }
+        defaultReminderTexts[connection] = await reminders.defaultText(for: card?.owner)
+        if card?.reminder?.isOn == true, await reminders.authorization() == .denied {
+            reminderNotice[connection] = .offInSystemSettings
+        }
     }
 
     /// Checks every connection now, for pull to refresh, and returns when the

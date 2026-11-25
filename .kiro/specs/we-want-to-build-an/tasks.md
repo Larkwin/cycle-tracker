@@ -333,6 +333,14 @@ Scope follows the design's first version:
     - Tests: the stand-alone rules, each new tracker saving and clearing, reading a store written in the old format, the v8 migration, the export round trip, the projection (the pregnancy test never shared, schema 1 still opening), and render tests of the daily entry with the new trackers at the default and the largest text size
     - _Requirements: 3.1, 3.2, 3.3, 3.5, 3.7, 3.8, 3.9, 5.1, 7.5, 8.5, 8.10, 9.6, 9.7_
 
+  - [x] 8.17 Add a Viewer's "expected soon" reminder about each owner
+    - `planViewerReminder` in CycleCore: once, the chosen days before the shared range, never late; only from a non-empty cycle and prediction slot; default text avoids the owner's name and word and the Viewer's word
+    - `viewer_reminder` (migration v9) in `ViewerStore`: forgotten when a sync shows the slot empty, on the empty result and with the connection
+    - `ViewerReminderScheduler` in `SharingSession`, both modes: follows the store's updates, syncs connections with a reminder on when the app becomes active, `viewer-reminder.` identifiers that never touch the owner's `reminder.` ones, permission when turned on, `removeAll()` for delete everything in viewer-only mode
+    - The "Reminder" row on "Shared with me" and its page; the owner's note under the category switches; taps open "Shared with me"; DEBUG `-ViewerReminderInSeconds`
+    - Tests: planning, the store's forgetting rules, the scheduler (permission, revocation, the sync on becoming active, both kinds kept apart), and renders of the row, the page at the default and largest text size, and the owner's note
+    - _Requirements: 10.1, 10.3, 10.4, 10.5, 10.7, 10.8, 10.9, 10.10, 10.11_
+
 - [ ] 9. Checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 

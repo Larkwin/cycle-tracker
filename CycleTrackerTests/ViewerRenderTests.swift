@@ -29,6 +29,131 @@ final class ViewerRenderTests: XCTestCase {
         try await super.tearDown()
     }
 
+    // MARK: Viewer reminders (step 25f)
+
+    /// The "Reminder" row shows under a card only while it shows the owner's
+    /// cycle and prediction: never from bleed days alone, and not while
+    /// checking. It reads "Off", or the days and time when on.
+    func testTheReminderRowShowsOnlyWithTheOwnersPrediction() async throws {
+        _ = Self.accessibilityAutomation
+        let current = ViewerPreviewFixture.current
+        // The preview's dates are fixed, so the "on" card gets a range ahead of today.
+        let today = LocalDayCalendar.day(containing: Date(), in: .current)
+        let source = ViewerPreviewFixture.snapshot
+        var slots = source.slots
+        slots[.cycleAndPrediction] = .cycleAndPrediction(cycle: SharedCycle(
+            currentCycleDay: 9, phase: .after, predictedRange: (today + 12)...(today + 16)))
+        let ahead = ViewerSnapshot(seq: source.seq, owner: source.owner, slots: slots)
+        var aheadCache = ViewerCache()
+        aheadCache.apply(.syncOK(ahead, at: ViewerPreviewFixture.now))
+        let on = SharedWithMeCard(id: UUID(), card: aheadCache.card,
+                                  reminder: ViewerReminderConfig(isOn: true, daysBefore: 2, time: TimeOfDay(hour: 9)))
+        let passed = SharedWithMeCard(id: UUID(), card: current.card,
+                                      reminder: ViewerReminderConfig(isOn: true, daysBefore: 2, time: TimeOfDay(hour: 9)))
+        XCTAssertTrue(on.reminderHasUpcomingDate(now: Date(), timeZone: .current))
+        XCTAssertFalse(passed.reminderHasUpcomingDate(now: Date(), timeZone: .current),
+                       "the preview's range is in the past")
+        var cache = ViewerCache()
+        cache.apply(.syncOK(ViewerSnapshot(seq: 1, owner: OwnerDisplay(name: "Jo"),
+                                           slots: [.bleedDays: .bleedDays(days: [
+                                               SharedBleedDay(day: CirclePreviewFixture.today - 3, flow: .light)])]),
+                            at: ViewerPreviewFixture.now))
+        let bleedDaysOnly = SharedWithMeCard(id: UUID(), card: cache.card)
+        XCTAssertTrue(current.offersReminder)
+        XCTAssertFalse(bleedDaysOnly.offersReminder)
+        XCTAssertFalse(ViewerPreviewFixture.nothing.offersReminder)
+        // (A card the store makes while checking keeps its held cycle, so its
+        // row stays; ViewerReminderSchedulerTests and the store tests cover that.)
+
+        /// What VoiceOver reads for the row: its label and its value.
+        func reminderRow() throws -> String? {
+            _ = try readLabels()
+            let row = accessibilityElements(in: try XCTUnwrap(window)).first { $0.accessibilityLabel == "Reminder" }
+            return row.map { "\($0.accessibilityLabel ?? ""), \($0.accessibilityValue ?? "")" }
+        }
+
+        try await show(SharedWithMeView(cards: [current], placement: .circle(onBack: {}), onOpenReminder: { _ in })
+            .modifier(ViewerPreviewChrome()))
+        XCTAssertEqual(try reminderRow(), "Reminder, Off")
+
+        try await snapshot(SharedWithMeView(cards: [on], placement: .circle(onBack: {}), onOpenReminder: { _ in })
+            .modifier(ViewerPreviewChrome()), name: "shared-reminder-on")
+        let onRow = try reminderRow()
+        XCTAssertTrue(onRow?.hasPrefix("Reminder, 2 days before, ") == true, "\(String(describing: onRow))")
+
+        try await show(SharedWithMeView(cards: [passed], placement: .circle(onBack: {}), onOpenReminder: { _ in })
+            .modifier(ViewerPreviewChrome()))
+        XCTAssertEqual(try reminderRow(), "Reminder, No upcoming date")
+        var labels: [String]
+
+        for card in [bleedDaysOnly, ViewerPreviewFixture.nothing] {
+            try await show(SharedWithMeView(cards: [card], placement: .circle(onBack: {}), onOpenReminder: { _ in })
+                .modifier(ViewerPreviewChrome()))
+            labels = try readLabels()
+            XCTAssertFalse(labels.contains { $0.hasPrefix("Reminder") }, "\(labels)")
+        }
+    }
+
+    /// "Reminder for Alex", with the owner's name and word on the page only,
+    /// no pronouns, and controls that fit and are big enough at the default and
+    /// the largest text size.
+    func testTheReminderPageAtTheDefaultAndLargestTextSize() async throws {
+        _ = Self.accessibilityAutomation
+        let card = SharedWithMeCard(id: UUID(), card: ViewerPreviewFixture.current.card,
+                                    reminder: ViewerReminderConfig(isOn: true, daysBefore: 2, time: TimeOfDay(hour: 9)))
+        let padding = Theme.default.shapes.screenPadding
+        let width = UIScreen.main.bounds.width
+        for size in [DynamicTypeSize.large, .accessibility5] {
+            let page = ViewerReminderView(card: card, defaultText: "Heads up for the next few days", notice: nil,
+                                          saveFailed: false, onSave: { _ in }, onOpenSystemSettings: {}, onClose: {},
+                                          scrolls: false)
+            try await snapshot(page.cycleTheme(.default).environment(\.dynamicTypeSize, size),
+                               name: "reminder-page-\(size == .large ? "default" : "largest")")
+            let elements = accessibilityElements(in: try XCTUnwrap(window))
+            let labels = elements.compactMap(\.accessibilityLabel)
+            guard !labels.isEmpty else { throw XCTSkip("SwiftUI exposed no accessibility elements in this run") }
+            for expected in ["Reminder for Alex", "Remind me before Alex’s next visitor", "Days before", "Time",
+                             "Your own text"] {
+                XCTAssertTrue(labels.contains { $0.contains(expected) }, "no \(expected) at \(size) in \(labels)")
+            }
+            XCTAssertFalse(labels.contains { $0.contains("they/them") || $0.contains(" their ") }, "\(labels)")
+            for control in elements where control.accessibilityTraits.contains(.button) {
+                let frame = control.accessibilityFrame
+                guard frame.minY < UIScreen.main.bounds.height else { continue }
+                let description = "\(control.accessibilityLabel ?? "") at \(size), frame \(frame)"
+                XCTAssertGreaterThanOrEqual(frame.height, 43.5, description)
+                XCTAssertGreaterThanOrEqual(frame.minX, padding - 0.5, description)
+                XCTAssertLessThanOrEqual(frame.maxX, width - padding + 0.5, description)
+            }
+        }
+
+        // An owner with no name: no "Someone who shares with you's", and no pronoun.
+        var cache = ViewerCache()
+        var unnamed = ViewerPreviewFixture.snapshot
+        unnamed.owner = OwnerDisplay(name: nil, lexicon: Lexicon(periodWord: "visitor"))
+        cache.apply(.syncOK(unnamed, at: ViewerPreviewFixture.now))
+        let page = ViewerReminderView(card: SharedWithMeCard(id: UUID(), card: cache.card), defaultText: "",
+                                      notice: nil, saveFailed: false, onSave: { _ in }, onOpenSystemSettings: {},
+                                      onClose: {})
+        try await show(page.cycleTheme(.default))
+        let labels = try readLabels()
+        XCTAssertTrue(labels.contains { $0.contains("Remind me before the next visitor") }, "\(labels)")
+        XCTAssertTrue(labels.contains("Reminder"), "\(labels)")
+    }
+
+    /// The owner is told, under the categories on Add a person and a person's
+    /// page (step 25f).
+    func testTheCategorySwitchesSayAViewerCanSetAReminder() async throws {
+        _ = Self.accessibilityAutomation
+        try await show(CircleCategorySwitches(categories: [.cycleAndPrediction],
+                                              text: CircleText(lexicon: Lexicon(), locale: Locale(identifier: "en_GB")),
+                                              onChange: { _, _ in })
+            .cycleTheme(.default))
+        let labels = try readLabels()
+        XCTAssertTrue(labels.contains { $0.contains("People who see your prediction can set a reminder for it.") },
+                      "\(labels)")
+    }
+
     func testSharedWithMeRendersEachState() async throws {
         for (name, cards) in ViewerPreviewFixture.all {
             let image = try await snapshot(SharedWithMeView(cards: cards).modifier(ViewerPreviewChrome()),

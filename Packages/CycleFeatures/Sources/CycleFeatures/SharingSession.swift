@@ -48,6 +48,9 @@ public struct SharingEnvironment {
     /// Waits between retries. Tests pass one that returns at once.
     public var sleeper: any DeleteRetrySleeper
     public var clock: @Sendable () -> Date
+    /// DEBUG builds only, from `-ViewerReminderInSeconds`: every Viewer
+    /// reminder fires this many seconds after it is planned (step 25f).
+    public var viewerReminderTestDelay: TimeInterval?
 
     public init(baseURL: URL,
                 session: URLSession,
@@ -109,6 +112,8 @@ public final class SharingSession {
     public let invites: InviteSecrets
     public let viewerStore: ViewerStore
     public let viewerSync: ViewerSyncEngine
+    /// The Viewer's "expected soon" reminders, in both modes (step 25f).
+    public let viewerReminders: ViewerReminderScheduler
     /// Tracker mode only.
     public let outbox: Outbox?
     /// Tracker mode only. After approving a person, call `flushNow()`.
@@ -133,11 +138,14 @@ public final class SharingSession {
 
     init(client: SyncClient, invites: InviteSecrets, viewerStore: ViewerStore, outbox: Outbox?,
          uploads: ShareUploadCoordinator?, pathMonitor: any NetworkPathMonitoring,
-         backgroundSync: BackgroundShareSync?, secrets: any SecretStore, serviceHost: String?) {
+         backgroundSync: BackgroundShareSync?, secrets: any SecretStore, serviceHost: String?,
+         makeViewerReminders: (ViewerSyncEngine) -> ViewerReminderScheduler) {
         self.client = client
         self.invites = invites
         self.viewerStore = viewerStore
-        viewerSync = ViewerSyncEngine(store: viewerStore, fetcher: client)
+        let viewerSync = ViewerSyncEngine(store: viewerStore, fetcher: client)
+        self.viewerSync = viewerSync
+        viewerReminders = makeViewerReminders(viewerSync)
         self.outbox = outbox
         self.uploads = uploads
         self.pathMonitor = pathMonitor
@@ -149,8 +157,11 @@ public final class SharingSession {
     /// The services for `database`: with the uploads side when `store` is
     /// given (tracker mode), without it in viewer-only mode. Throws when the
     /// Keychain cannot be read.
+    ///
+    /// `notifications` schedules the Viewer reminders. In tracker mode their
+    /// default text also avoids the user's own word, read from `store`.
     static func make(_ environment: SharingEnvironment, database: AppDatabase, store: (any LogStore)?,
-                     clock: DayClock) throws -> SharingSession {
+                     clock: DayClock, notifications: any UserNotificationCenter) throws -> SharingSession {
         let viewerStore = try ViewerStore(database: database, secrets: environment.secrets)
         let client = SyncClient(baseURL: environment.baseURL, session: environment.session, database: database,
                                 secrets: environment.secrets, viewerStore: viewerStore, clock: environment.clock,
@@ -168,7 +179,39 @@ public final class SharingSession {
         return SharingSession(client: client, invites: InviteSecrets(database: database, secrets: environment.secrets),
                               viewerStore: viewerStore, outbox: outbox, uploads: uploads, pathMonitor: pathMonitor,
                               backgroundSync: environment.backgroundSync, secrets: environment.secrets,
-                              serviceHost: environment.host)
+                              serviceHost: environment.host,
+                              makeViewerReminders: { sync in
+                                  let viewerWord: @Sendable () async -> String?
+                                  var wordChanges: (@Sendable () async -> AsyncStream<String?>)?
+                                  if let store {
+                                      viewerWord = { try? await store.snapshot().settings.periodWord }
+                                      wordChanges = { Self.wordChanges(of: store) }
+                                  } else {
+                                      viewerWord = { nil }
+                                  }
+                                  return ViewerReminderScheduler(store: viewerStore, sync: sync, center: notifications,
+                                                                 clock: clock, viewerWord: viewerWord,
+                                                                 wordChanges: wordChanges,
+                                                                 testDelay: environment.viewerReminderTestDelay)
+                              })
+    }
+
+    /// The user's own word as typed, each time it changes, for the Viewer
+    /// reminders' default text (step 25f).
+    nonisolated static func wordChanges(of store: any LogStore) -> AsyncStream<String?> {
+        AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            let task = Task {
+                var last: String??
+                for await log in store.observe() {
+                    let word = log.settings.periodWord
+                    guard last != .some(word) else { continue }
+                    last = .some(word)
+                    continuation.yield(word)
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
     }
 
     // MARK: Running
@@ -179,12 +222,15 @@ public final class SharingSession {
         guard services == nil else { return }
         backgroundSync?.uploads = uploads
         backgroundSync?.viewer = viewerSync
+        backgroundSync?.viewerReminders = viewerReminders
         let uploads = self.uploads
+        let viewerReminders = self.viewerReminders
         services = Task { [weak self] in
             await withTaskGroup(of: Void.self) { group in
                 if let uploads {
                     group.addTask { await uploads.run() }
                 }
+                group.addTask { await viewerReminders.run() }
                 group.addTask { await self?.openApp() }
             }
         }
@@ -194,6 +240,7 @@ public final class SharingSession {
     func stop() async {
         backgroundSync?.uploads = nil
         backgroundSync?.viewer = nil
+        backgroundSync?.viewerReminders = nil
         guard let running = services else { return }
         services = nil
         running.cancel()

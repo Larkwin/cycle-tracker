@@ -90,6 +90,14 @@ struct TrackerRootView: View {
                 }
             }
         }
+        // A tap on a Viewer reminder (step 25f): the Circle, then "Shared with me".
+        // In every build, not only Debug.
+        .onChange(of: NotificationTaps.shared.opensSharedWithMe, initial: true) { _, opens in
+            guard opens, NotificationTaps.shared.takeSharedWithMe() else { return }
+            selection = .circle
+            path.removeAll()
+            openSharedWithMe()
+        }
         #if DEBUG
         .onAppear(perform: openDebugScreen)
         #endif

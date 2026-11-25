@@ -25,6 +25,11 @@ import os
 ///   model as the confirmation screen would (only without an app passcode), so
 ///   it ERASES the data. For checking screens without tapping.
 ///
+/// - `-ViewerReminderInSeconds <n>` (step 25f): every Viewer reminder fires n
+///   seconds after it is planned, instead of on its day, so a reminder about
+///   someone who shares with you can be seen arriving. Send the app to the
+///   background to see it; the app shows no notification while it is open.
+///
 /// They are read from the launch arguments' user defaults domain, so they last
 /// only for that launch.
 enum DebugLaunchOptions {
@@ -37,6 +42,11 @@ enum DebugLaunchOptions {
 
     static var sampleScenarioName: String? {
         UserDefaults.standard.string(forKey: "SampleHistory")
+    }
+
+    static var viewerReminderTestDelay: TimeInterval? {
+        let seconds = UserDefaults.standard.double(forKey: "ViewerReminderInSeconds")
+        return seconds > 0 ? seconds : nil
     }
 
     static var startTab: AppTab? {

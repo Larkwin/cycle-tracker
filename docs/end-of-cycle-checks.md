@@ -70,6 +70,11 @@ Every open item gets a **Due:** step: the step that touches that code anyway, or
   **Added at step 25e (Kiro, finished by Claude, 25 November)**, for the new trackers. The option lists themselves are Diya's:
   - `pregnancyTestNeverShared`: "Never shared with anyone." (under the Pregnancy test card's title and on its row in Settings > Trackers)
   - `moodPickAny`: "Pick any" is now the subtitle of every card that takes several choices, not only Mood
+  **Added at step 25f (Claude, 25 November)**, for a Viewer's reminder. "Reminder", "Off", "Reminder for {name}", "Remind me before {name}’s next {bleed}", "Days before" and the owner's note "People who see your prediction can set a reminder for it." are from the 25f prompt Diya approved. Claude wrote these:
+  - `viewerReminderSummaryOne` and `viewerReminderSummaryMany`: "1 day before, {time}" and "{count} days before, {time}" (the row's value when on)
+  - `viewerReminderNoDate`: "No upcoming date" (the row's value while predictions are paused or the range has passed)
+  - `viewerReminderNoDateNote`: "There’s no upcoming date right now, so nothing is planned. The reminder keeps your choices." (on the page, in the same case)
+  - `viewerReminderTitleNoName` and `viewerReminderSwitchNoName`: "Reminder" and "Remind me before the next {bleed}" (an owner with no name, without a pronoun)
 
   The preview's Viewer card also puts the tracker names from the daily entry before values, as "Energy: Okay", and joins a day's values with " · ".
 

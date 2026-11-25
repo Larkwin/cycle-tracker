@@ -195,6 +195,11 @@ These three choices shape the rest of this document. The team decided them on 11
 4. THE app SHALL let the user write their own text for each reminder.
 5. THE app SHALL let the user choose the time of day for each reminder, and how many days ahead the "expected soon" reminder fires, from one to five.
 6. WHILE predictions are paused THE app SHALL NOT send the "expected soon" reminder, and SHALL keep sending the daily log and medication reminders the user has turned on.
+7. WHEN a Viewer can see an owner's cycle phase and prediction THEN the app SHALL let the Viewer turn on an "expected soon" reminder about that owner, from the owner's card in "Shared with me", in tracker mode and in viewer-only mode. It SHALL have its own switch, how many days before the predicted range it fires (one to five), the time of day and optional text, as in 10.4 and 10.5, and SHALL be separate from the Viewer's own reminders.
+8. THE Viewer's reminder SHALL be offered only while the newest copy the Viewer holds includes the owner's cycle phase and prediction, never from any other category. It SHALL be planned on the Viewer's phone from that copy's predicted range, SHALL fire at most once for that range, and SHALL NOT be sent late. While that copy has no upcoming range, for example while the owner's predictions are paused, it SHALL keep the Viewer's choices and send nothing.
+9. WHEN a sync shows that the owner stopped sharing their cycle phase and prediction, or removed the Viewer, THEN the app SHALL cancel the Viewer's reminder and forget its choices. IF the owner shares it again THEN the reminder SHALL show as off until the Viewer turns it on.
+10. THE default text of a Viewer's reminder SHALL follow 10.3, and SHALL also leave out the owner's name and the owner's word. Turning the first Viewer reminder on SHALL be what asks iOS for permission (10.1).
+11. WHERE an owner chooses what to share with a person THEN the app SHALL say that people who see their prediction can set a reminder for it.
 
 ### Requirement 11: Simple, fun, polished experience
 
@@ -254,3 +259,5 @@ These are left out of the first version and may be revisited later.
 - A decoy screen and scheduled auto-delete.
 - Custom trackers (Requirement 3.4), and sharing them per person (Requirement 8.19).
 - The insight that shows where in the cycle a tracker's entries most often fall (Requirement 6.2).
+- Alerts on a Viewer's phone when the owner logs something, such as mood. These need push notifications from the server.
+- Closing the gap where a Viewer's 'expected soon' reminder that was already scheduled still fires once after the owner stops sharing their prediction or removes the Viewer, because the Viewer's phone was offline or hadn't synced since. This needs push notifications from the server. Diya and Ian will decide on it later.

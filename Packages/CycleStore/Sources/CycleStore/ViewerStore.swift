@@ -41,6 +41,13 @@ import GRDB
 // ETags are kept in memory only. The first fetch after a launch downloads the
 // blob in full (a few KiB), and later polls can answer 304.
 //
+// Viewer reminders (step 25f; Req 10.7 to 10.11). Each connection can hold
+// the Viewer's "expected soon" reminder settings in `viewer_reminder`. They
+// can be set only while the newest copy held has the owner's cycle and
+// prediction, and they are forgotten (the row deleted) as soon as a sync
+// shows that slot empty or returns the empty result, and with the
+// connection. Sharing the category again shows the reminder as off.
+//
 // Creating connections: `addConnection(grantID:grantKey:)` is for the invite
 // flow (task 8.9), once the owner has approved and the wrapped grant key has
 // been unwrapped. Do not create a connection before its key exists: an empty
@@ -53,8 +60,25 @@ public struct ViewerConnection: Hashable, Sendable, Identifiable {
     public let grantID: GrantID
     /// What the card shows. Render this, never the cached snapshot itself.
     public var card: ViewerCard { cache.card }
+    /// The Viewer's reminder about this owner, nil when none is set (step 25f).
+    public let reminder: ViewerReminderConfig?
 
     let cache: ViewerCache
+
+    /// The owner's shared cycle from the newest copy held, including while the
+    /// card is checking. nil when that slot is empty or nothing is held. The
+    /// Viewer's reminder is planned from this, and can be set only while it
+    /// is there.
+    public var sharedCycle: SharedCycle? {
+        cache.visible?.snapshot[.cycleAndPrediction].sharedCycle
+    }
+
+    init(id: UUID, grantID: GrantID, cache: ViewerCache, reminder: ViewerReminderConfig? = nil) {
+        self.id = id
+        self.grantID = grantID
+        self.cache = cache
+        self.reminder = reminder
+    }
 }
 
 /// What `ViewerStore.apply(_:to:at:)` did.
@@ -75,6 +99,9 @@ public enum ViewerStoreError: Error, Hashable, Sendable {
     case connectionExists(GrantID)
     /// A stored row cannot be read.
     case unreadableRow(String)
+    /// A reminder was set for a connection whose newest copy has no cycle and
+    /// prediction (step 25f).
+    case noSharedPrediction
 }
 
 /// The Viewer's connections and their caches. See the file header.
@@ -86,6 +113,8 @@ public actor ViewerStore {
         var cache: ViewerCache
         /// The sealed blob behind `cache`'s snapshot, nil when none is held.
         var blob: Data?
+        /// The Viewer's reminder about this owner (step 25f).
+        var reminder: ViewerReminderConfig?
     }
 
     private let database: AppDatabase
@@ -119,7 +148,7 @@ public actor ViewerStore {
 
     /// Every connection, in the order the connections were made.
     public var connections: [ViewerConnection] {
-        entries.map { ViewerConnection(id: $0.id, grantID: $0.grantID, cache: $0.cache) }
+        entries.map { ViewerConnection(id: $0.id, grantID: $0.grantID, cache: $0.cache, reminder: $0.reminder) }
     }
 
     /// The current list at once, then the new list after each change, until
@@ -178,11 +207,38 @@ public actor ViewerStore {
         guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
         let grantID = entries[index].grantID
         try database.writer.write { db in
+            try db.execute(sql: "DELETE FROM viewer_reminder WHERE connection_id = ?", arguments: [id.uuidString])
             try db.execute(sql: "DELETE FROM viewer_connection WHERE connection_id = ?", arguments: [id.uuidString])
         }
         entries.remove(at: index)
         etags[id] = nil
         try? GrantKeys.remove(for: grantID, from: secrets)
+        publish()
+    }
+
+    // MARK: Reminders (step 25f)
+
+    /// Saves the Viewer's reminder about `connection`'s owner.
+    ///
+    /// - Throws: `ViewerStoreError.noSharedPrediction` when the newest copy
+    ///   held has no cycle and prediction, so a reminder can never be set from
+    ///   anything else the owner shares; or when the row can't be written.
+    public func setReminder(_ config: ViewerReminderConfig, for connection: UUID) throws {
+        guard let index = entries.firstIndex(where: { $0.id == connection }) else { return }
+        guard entries[index].cache.visible?.snapshot[.cycleAndPrediction].sharedCycle != nil else {
+            throw ViewerStoreError.noSharedPrediction
+        }
+        try database.writer.write { db in
+            try db.execute(sql: """
+                INSERT INTO viewer_reminder (connection_id, is_on, days_before, hour, minute, custom_text)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(connection_id) DO UPDATE SET
+                    is_on = excluded.is_on, days_before = excluded.days_before, hour = excluded.hour,
+                    minute = excluded.minute, custom_text = excluded.custom_text
+                """, arguments: [connection.uuidString, config.isOn, config.daysBefore, config.time.hour,
+                                 config.time.minute, config.customText])
+        }
+        entries[index].reminder = config
         publish()
     }
 
@@ -223,7 +279,9 @@ public actor ViewerStore {
                 return .discarded  // an older seq: a replay
             }
             entry.blob = blob
-            try persist(entry)
+            let forgetsReminder = entry.reminder != nil && snapshot[.cycleAndPrediction].sharedCycle == nil
+            if forgetsReminder { entry.reminder = nil }
+            try persist(entry, forgettingReminder: forgetsReminder)
             entries[index] = entry
             etags[connection] = etag
             publish()
@@ -243,8 +301,10 @@ public actor ViewerStore {
         case .empty:
             entry.cache.apply(.syncEmpty(at: date))
             entry.blob = nil
+            let forgetsReminder = entry.reminder != nil
+            entry.reminder = nil
             // The blob goes first, then the key.
-            try persist(entry)
+            try persist(entry, forgettingReminder: forgetsReminder)
             entries[index] = entry
             etags[connection] = nil
             if !entry.cache.keepsGrantKey {
@@ -267,7 +327,7 @@ public actor ViewerStore {
         if changed { publish() }
     }
 
-    private func persist(_ entry: Entry) throws {
+    private func persist(_ entry: Entry, forgettingReminder: Bool = false) throws {
         let cache = entry.cache
         let owner = try cache.owner.map { owner -> String in
             let encoder = JSONEncoder()
@@ -281,6 +341,10 @@ public actor ViewerStore {
                 WHERE connection_id = ?
                 """, arguments: [owner, entry.blob, cache.lastSyncedAt, cache.lastSeq.map { Int64(clamping: $0) },
                                  entry.id.uuidString])
+            if forgettingReminder {
+                try db.execute(sql: "DELETE FROM viewer_reminder WHERE connection_id = ?",
+                               arguments: [entry.id.uuidString])
+            }
         }
     }
 
@@ -330,6 +394,19 @@ public actor ViewerStore {
                 )
             }
         }
+        let reminders = try database.writer.read { db in
+            try Row.fetchAll(db, sql: """
+                SELECT connection_id, is_on, days_before, hour, minute, custom_text FROM viewer_reminder
+                """).reduce(into: [UUID: ViewerReminderConfig]()) { found, row in
+                guard let id = UUID(uuidString: try row.decode(String.self, forColumn: "connection_id")) else { return }
+                found[id] = ViewerReminderConfig(
+                    isOn: try row.decode(Bool.self, forColumn: "is_on"),
+                    daysBefore: try row.decode(Int.self, forColumn: "days_before"),
+                    time: TimeOfDay(hour: try row.decode(Int.self, forColumn: "hour"),
+                                    minute: try row.decode(Int.self, forColumn: "minute")),
+                    customText: try row.decode(String?.self, forColumn: "custom_text"))
+            }
+        }
         // Blobs are opened outside the database read, because each needs a
         // Keychain read. A Keychain failure is thrown; a blob that does not
         // open is dropped.
@@ -347,7 +424,7 @@ public actor ViewerStore {
                 ?? ViewerCache(owner: row.owner, snapshot: nil, lastSyncedAt: row.lastSyncedAt, lastSeq: row.lastSeq)
                 ?? ViewerCache()
             return Entry(id: row.id, grantID: row.grantID, position: row.position, cache: cache,
-                         blob: cache.visible == nil ? nil : row.blob)
+                         blob: cache.visible == nil ? nil : row.blob, reminder: reminders[row.id])
         }
     }
 }

@@ -36,6 +36,7 @@ enum Schema {
         migrator.registerMigration("v6", migrate: v6)
         migrator.registerMigration("v7", migrate: v7)
         migrator.registerMigration("v8", migrate: v8)
+        migrator.registerMigration("v9", migrate: v9)
         return migrator
     }
 
@@ -43,7 +44,7 @@ enum Schema {
     static let tables = [
         "day_entry", "tracker_def", "tracker_value", "medication_item", "medication_taken",
         "note", "pause_span", "settings", "circle_member", "invite_local",
-        "viewer_connection", "outbox", "grant_upload",
+        "viewer_connection", "outbox", "grant_upload", "viewer_reminder",
     ]
 
     private static func v1(_ db: Database) throws {
@@ -315,6 +316,22 @@ enum Schema {
                 ('physicalActivity', 'physicalActivity', 0),
                 ('digestion', 'digestion', 0),
                 ('pregnancyTest', 'pregnancyTest', 0)
+            """)
+    }
+
+    /// Step 25f: a Viewer's "expected soon" reminder about one owner, one row
+    /// per connection at most (Req 10.7 to 10.11). A row exists only while
+    /// the Viewer has chosen something; deleting the connection deletes it.
+    private static func v9(_ db: Database) throws {
+        try db.execute(sql: """
+            CREATE TABLE viewer_reminder (
+                connection_id TEXT PRIMARY KEY REFERENCES viewer_connection(connection_id) ON DELETE CASCADE,
+                is_on INTEGER NOT NULL,
+                days_before INTEGER NOT NULL,
+                hour INTEGER NOT NULL,
+                minute INTEGER NOT NULL,
+                custom_text TEXT
+            ) STRICT
             """)
     }
 }

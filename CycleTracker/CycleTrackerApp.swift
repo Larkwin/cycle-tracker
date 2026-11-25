@@ -1,6 +1,7 @@
 import CycleFeatures
 import CycleTheme
 import SwiftUI
+import UserNotifications
 
 @main
 struct CycleTrackerApp: App {
@@ -11,6 +12,8 @@ struct CycleTrackerApp: App {
 
     init() {
         backgroundSync.register()
+        // Taps on a Viewer reminder open "Shared with me" (step 25f).
+        UNUserNotificationCenter.current().delegate = NotificationTaps.shared
     }
 
     var body: some Scene {

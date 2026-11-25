@@ -9,7 +9,7 @@ final class SchemaTests: XCTestCase {
     func testMigratesAnEmptyDatabaseToTheDesignSchema() throws {
         let test = try TestStore(self)
         try test.writer.read { db in
-            XCTAssertEqual(try Schema.migrator.appliedMigrations(db), ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8"])
+            XCTAssertEqual(try Schema.migrator.appliedMigrations(db), ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9"])
             XCTAssertTrue(try Schema.migrator.hasCompletedMigrations(db))
             for table in Schema.tables {
                 XCTAssertTrue(try db.tableExists(table), "missing table \(table)")
@@ -52,7 +52,7 @@ final class SchemaTests: XCTestCase {
         let log = try await GRDBLogStore(database: second.database).snapshot()
         XCTAssertEqual(log.days[day0]?.bleed, Bleed(flow: .light, origin: .user))
         let migrations = try await second.database.writer.read { db in try Schema.migrator.appliedMigrations(db) }
-        XCTAssertEqual(migrations, ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8"])
+        XCTAssertEqual(migrations, ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9"])
     }
 
     /// v8 adds the trackers of step 25e with their defaults (Req 3.8): symptoms

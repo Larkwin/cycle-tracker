@@ -49,6 +49,10 @@ struct ViewerOnlyRootView: View {
             SharedWithMeScreen(model: models.sharedWithMe, isActive: scenePhase == .active,
                                placement: .viewerOnly(onOpenSettings: openSettings,
                                                       onStartTracking: { Task { await composition.startTracking() } }))
+                // A tap on a Viewer reminder (step 25f): this is already the screen.
+                .onChange(of: NotificationTaps.shared.opensSharedWithMe, initial: true) { _, opens in
+                    if opens { _ = NotificationTaps.shared.takeSharedWithMe() }
+                }
         }
     }
 
