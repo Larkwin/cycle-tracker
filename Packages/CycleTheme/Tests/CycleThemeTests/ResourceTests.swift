@@ -11,14 +11,17 @@ import AppKit
 final class ResourceTests: XCTestCase {
     func testBundledFontsRegister() {
         XCTAssertEqual(ThemeFonts.unavailableFaces, [])
-        for role in TypeRole.allCases {
-            XCTAssertTrue(FontFace.bundled.contains(Typography.standard.style(role).face), "\(role)")
+        XCTAssertEqual(FontFace.bundled.count, 7)
+        for theme in Theme.all {
+            for role in TypeRole.allCases {
+                XCTAssertTrue(FontFace.bundled.contains(theme.typography.style(role).face), "\(theme.name): \(role)")
+            }
         }
     }
 
     func testFontLicencesShipWithTheFonts() {
         let names = Set(ThemeFonts.licenceURLs.map(\.lastPathComponent))
-        XCTAssertEqual(names, ["Fraunces-OFL.txt", "DMSans-OFL.txt"])
+        XCTAssertEqual(names, ["Fraunces-OFL.txt", "DMSans-OFL.txt", "BebasNeue-OFL.txt", "CormorantGaramond-OFL.txt"])
     }
 
     func testEveryAllowListedSymbolExists() {

@@ -25,7 +25,7 @@ Needs Xcode 27.2 or later. The app targets iOS 17. If `xcode-select -p` points a
 - Pure logic and property tests: `cd Packages/CycleCore && swift test`
 - The same tests on the iOS simulator: `cd Packages/CycleCore && xcodebuild test -scheme CycleCore -destination 'platform=iOS Simulator,name=iPhone 17'`
 - Encrypted storage (`LogStore` on GRDB and SQLCipher): `cd Packages/CycleStore && swift test`, or the same `xcodebuild test` with `-scheme CycleStore`. `Packages/GRDB.swift` is GRDB 7.12.0 patched to link SQLCipher; regenerate it with `spikes/grdb-sqlcipher/scripts/fetch-grdb-sqlcipher.sh Packages/GRDB.swift` (see `docs/spike-grdb-sqlcipher.md`).
-- Themes, colours, type, symbols and motion (`CycleTheme`): `cd Packages/CycleTheme && swift test`, or the same `xcodebuild test` with `-scheme CycleTheme`. The fonts in `Packages/CycleTheme/Sources/CycleTheme/Fonts` are Fraunces and DM Sans under the SIL Open Font License; the licence texts sit beside them.
+- Themes, colours, type, symbols and motion (`CycleTheme`): `cd Packages/CycleTheme && swift test`, or the same `xcodebuild test` with `-scheme CycleTheme`. The fonts in `Packages/CycleTheme/Sources/CycleTheme/Fonts` are Fraunces, DM Sans, Cormorant Garamond and Bebas Neue under the SIL Open Font License; the licence texts sit beside them, and `FontRegistration.swift` records where each came from.
 - App and app tests: `xcodebuild test -project CycleTracker.xcodeproj -scheme CycleTracker -destination 'platform=iOS Simulator,name=iPhone 17'`
 
 ## Hackathon constraints

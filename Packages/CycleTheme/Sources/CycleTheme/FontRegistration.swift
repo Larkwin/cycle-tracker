@@ -4,13 +4,28 @@ import Foundation
 // Registers the bundled fonts for this process, so the app needs no
 // `UIAppFonts` entry in its Info.plist.
 //
-// The files in Fonts/ are the official static builds from Google Fonts,
-// unmodified, downloaded on 13 November 2026:
+// The files in Fonts/ are official static builds, unmodified. All are under
+// the SIL Open Font License 1.1, and each licence text ships in the same
+// folder.
+//
+// From Google Fonts, downloaded on 13 November 2026:
 // - Fraunces_72pt-SemiBold.ttf, Copyright 2018 The Fraunces Project Authors.
+//   Licence: Fraunces-OFL.txt.
 // - DMSans-Regular, -Medium, -SemiBold and -Bold.ttf, Copyright 2014 The DM Sans
-//   Project Authors.
-// Both are under the SIL Open Font License 1.1. The licence texts,
-// Fraunces-OFL.txt and DMSans-OFL.txt, ship in the same folder.
+//   Project Authors. Licence: DMSans-OFL.txt.
+//
+// For the costume variants, downloaded on 25 November 2026 and checked against
+// the git blob hashes GitHub lists for them:
+// - BebasNeue-Regular.ttf (the Shower), Copyright 2019 The Bebas Neue Project
+//   Authors, from github.com/google/fonts, branch main, ofl/bebasneue (last
+//   changed in commit 1e42f68), blob c328c6e0. Licence: BebasNeue-OFL.txt,
+//   that folder's OFL.txt, blob da957148.
+// - CormorantGaramond-Bold.ttf (the Coffin), Copyright 2015 The Cormorant
+//   Project Authors, from github.com/CatharsisFonts/Cormorant, release tag
+//   v4.002, fonts/ttf, blob 13058016. Google Fonts ships only the variable
+//   font, so the static Bold comes from upstream. Licence:
+//   CormorantGaramond-OFL.txt, the repository's OFL.txt at v4.002, blob
+//   507d70f4.
 
 /// The bundled fonts.
 public enum ThemeFonts {

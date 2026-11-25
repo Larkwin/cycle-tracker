@@ -9,8 +9,8 @@
 // the Coffin and the Shower. Each is pinned to the appearance it was designed
 // in, may replace the fixed colours, and has a start-up animation. Their state
 // changes still go through `ThemeMotion`, so the 600 ms cap holds for them; the
-// start-up animation is the one exception (Req 11.10). Until their looks are
-// built, the costumes carry Dusk's tokens.
+// start-up animation is the one exception (Req 11.10). Their palettes and
+// fixed colours are in CostumePalettes.swift and CostumeFixedColors.swift.
 
 /// A stable name for a theme. The raw value is what Settings stores, so it
 /// must not change.
@@ -109,11 +109,15 @@ extension Theme {
     public static let sky = makeNeutral(.sky, name: "Sky", palette: .sky)
     public static let plum = makeNeutral(.plum, name: "Plum", palette: .plum)
 
-    // PLACEHOLDER until their looks are built (implementation plan, phase 3):
-    // the costumes carry Dusk's tokens and the standard fixed colours.
-    public static let costumeElevator = makeCostume(.costumeElevator, name: "Elevator", appearance: .light)
-    public static let costumeVampire = makeCostume(.costumeVampire, name: "Coffin", appearance: .dark)
-    public static let costumeSlasher = makeCostume(.costumeSlasher, name: "Shower", appearance: .light)
+    /// The elevator: paper, ink and blood, in Dusk's type. Light only.
+    public static let costumeElevator = makeCostume(.costumeElevator, name: "Elevator", palette: .elevator,
+                                                    typography: .standard, fixedColors: .elevator, appearance: .light)
+    /// The gothic vampire: night, bone and crimson. Dark only.
+    public static let costumeVampire = makeCostume(.costumeVampire, name: "Coffin", palette: .vampire,
+                                                   typography: .vampire, fixedColors: .vampire, appearance: .dark)
+    /// The slasher, in film greys. Light only.
+    public static let costumeSlasher = makeCostume(.costumeSlasher, name: "Shower", palette: .slasher,
+                                                   typography: .slasher, fixedColors: .slasher, appearance: .light)
 
     /// The six neutral themes, in the order Settings lists them.
     public static let neutral: [Theme] = [.dusk, .lagoon, .moss, .saffron, .sky, .plum]
@@ -132,8 +136,10 @@ extension Theme {
         Theme(id: id, name: name, palette: palette, typography: .standard, shapes: .standard, motion: .standard, sound: nil)
     }
 
-    private static func makeCostume(_ id: ThemeID, name: String, appearance: Appearance) -> Theme {
-        Theme(id: id, name: name, palette: .dusk, typography: .standard, shapes: .standard, motion: .standard,
-              sound: nil, appearance: appearance)
+    /// Shapes, spacing, motion and the hero blob are Dusk's in every costume.
+    private static func makeCostume(_ id: ThemeID, name: String, palette: ThemePalette, typography: Typography,
+                                    fixedColors: FixedColorSet, appearance: Appearance) -> Theme {
+        Theme(id: id, name: name, palette: palette, typography: typography, shapes: .standard, motion: .standard,
+              sound: nil, fixedColors: fixedColors, appearance: appearance)
     }
 }

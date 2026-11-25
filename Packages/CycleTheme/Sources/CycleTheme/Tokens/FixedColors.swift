@@ -29,9 +29,15 @@ import CycleCore
 // - the theme's `ink` and `muted` on `soft`, at least 4.5:1;
 // - the set's `onStrong` on `strong` and on its `bleed`, at least 4.5:1;
 // - `optionBorder` against `soft` and the theme's `card`, at least 3:1;
+// - the set's `onStrong` against `optionBorder`, at least 3:1, so a family
+//   switch's thumb shows on its track when off;
 // - the set's `bleed` against the theme's `ground` and `card`, at least 3:1,
 //   so the dashed "predicted" ring is visible.
-// `strong` is not a text colour on `soft` or on theme surfaces.
+// `strong` is not a text colour on `soft` or on theme surfaces. `logButtonDot`
+// is decoration beside the button's text and has no pair here; a costume set
+// keeps it at 3:1 or more on its `primaryFill` (CostumeThemeTests), as it
+// keeps `onStrong` against `link` and `fieldBorder` for the theme switch's
+// thumb.
 
 /// One fixed colour set. Several trackers can share a family (sex drive and
 /// sexual activity), and a share category uses the family of its first tracker.

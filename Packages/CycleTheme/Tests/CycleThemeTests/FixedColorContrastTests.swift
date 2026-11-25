@@ -23,6 +23,8 @@ final class FixedColorContrastTests: XCTestCase {
                     assertRatio(fixed.onStrong, colors.strong, Contrast.minimumForText, "\(where_): onStrong on \(family) strong")
                     assertRatio(border, soft, Contrast.minimumForNonText, "\(where_): \(family) optionBorder on soft")
                     assertRatio(border, card, Contrast.minimumForNonText, "\(where_): \(family) optionBorder on card")
+                    assertRatio(fixed.onStrong, border, Contrast.minimumForNonText,
+                                "\(where_): onStrong against \(family) optionBorder")
                 }
                 assertRatio(fixed.onStrong, fixed.bleed, Contrast.minimumForText, "\(where_): onStrong on bleed")
                 assertRatio(fixed.bleed, ground, Contrast.minimumForNonText, "\(where_): bleed on ground")
