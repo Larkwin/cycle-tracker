@@ -114,6 +114,7 @@ Add a sub-task for the shared start-up player, section 4 below.
   - Leftovers such as drips and spatter are part of the variant's Today look whenever that variant is active, drawn at their final size.
   - The start-up animation is the only time they move.
   - At the largest Dynamic Type size they never cover text, icons or touch targets.
+  - They never cover the status bar either (Ian, 25 November 2026). What each variant's README places on "the top edge" hangs from where the status bar ends. Each variant keeps just enough room there for its top pieces, and Today's header starts below that room.
 
 ## 4. Architecture
 

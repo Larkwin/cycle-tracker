@@ -154,6 +154,7 @@ Each track in `timeline.json` uses `startFrame` plus a list of values. `values[i
   - Measure the hero's frame rather than using the reference numbers.
 - **The Today dressing**, anchored to the real UI:
   - The hanging bats hang from the screen's top edge at x = 238 and 288 in the reference. Scale x with width / 390. They must stay clear of the settings button and the header text.
+  - The "top edge" is where the status bar ends, and the cobweb's corner is there too: nothing covers the status bar (Ian, 25 November 2026). Today's header moves down to make room for a hanging bat.
   - The perched bat sits on the `FloatingTabBar`'s top edge at 87.2% of its width, in empty space above the Circle tab.
   - The cobweb is anchored to the screen's top-right corner and stays above the settings button.
   - With Reduce Motion on, all three show in their final state, and nothing moves.
