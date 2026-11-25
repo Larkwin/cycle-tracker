@@ -34,6 +34,11 @@ struct SettingsThemePicker: View {
     @ScaledMetric(relativeTo: .body) private var minimumWidth: CGFloat = 92
     @ScaledMetric(relativeTo: .body) private var minimumOptionWidth: CGFloat = 68
 
+    /// The colour of Shuffle's symbol, from the screen's palette, drawn on
+    /// the screen's `ground`. Not `accent`: the Coffin's crimson is 2.4:1 on
+    /// its night.
+    static let shuffleSymbolToken: PaletteToken = .link
+
     /// Whether "Play start-up" shows: there is a way to play, and neither
     /// Reduce Motion nor VoiceOver is on.
     static func showsPlayStartUp(canPlay: Bool, reduceMotion: Bool, voiceOver: Bool) -> Bool {
@@ -185,7 +190,7 @@ private struct SettingsThemeSwatch: View {
         case .symbol(let symbol):
             Image(symbol: symbol)
                 .font(.system(size: size * 0.6, weight: .semibold))
-                .foregroundStyle(current.colors.accent)
+                .foregroundStyle(Color(current.palette[SettingsThemePicker.shuffleSymbolToken]))
         }
     }
 }
