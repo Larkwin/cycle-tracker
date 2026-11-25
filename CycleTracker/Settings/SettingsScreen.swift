@@ -34,6 +34,9 @@ import UIKit
 /// temporary file is deleted when the share sheet closes.
 struct SettingsScreen: View {
     let model: SettingsViewModel
+    /// "Play start-up": the tabs close Settings and play. Nil in viewer-only
+    /// mode, where no start-up plays.
+    let onPlayStartUp: (() -> Void)?
     let onClose: () -> Void
 
     @State private var path: [SettingsPage]
@@ -46,8 +49,10 @@ struct SettingsScreen: View {
 
     /// - Parameter initialPage: a page to open on top of the main page, such
     ///   as `.trackers` for "Manage trackers". Back goes to the main page.
-    init(model: SettingsViewModel, initialPage: SettingsPage? = nil, onClose: @escaping () -> Void) {
+    init(model: SettingsViewModel, initialPage: SettingsPage? = nil, onPlayStartUp: (() -> Void)? = nil,
+         onClose: @escaping () -> Void) {
         self.model = model
+        self.onPlayStartUp = onPlayStartUp
         self.onClose = onClose
         _path = State(initialValue: initialPage.map { [$0] } ?? [])
     }
@@ -153,7 +158,13 @@ struct SettingsScreen: View {
             editName: { model.editName($0) },
             editPronouns: { model.editPronouns($0) },
             flushText: { Task { await model.flushText() } },
-            selectTheme: { id in Task { await model.selectTheme(id.rawValue) } },
+            selectTheme: { selection in Task { await model.selectTheme(selection.storedValue) } },
+            playStartUp: onPlayStartUp.map { play in
+                {
+                    Task { await model.flushText() }
+                    play()
+                }
+            },
             setTracker: { tracker, isOn in Task { await model.setTracker(tracker, enabled: isOn) } },
             setRemindersOn: { isOn in Task { await model.setRemindersOn(isOn) } },
             setReminder: { kind, isOn in Task { await model.setReminder(kind, isOn: isOn) } },

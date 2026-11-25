@@ -26,7 +26,11 @@ struct SettingsActions {
     var editPronouns: (String) -> Void = { _ in }
     /// Saves typed text now: a field was submitted or a page closed.
     var flushText: () -> Void = {}
-    var selectTheme: (ThemeID) -> Void = { _ in }
+    var selectTheme: (ThemeSelection) -> Void = { _ in }
+    /// "Play start-up" in the Costume row: closes Settings and plays the
+    /// start-up on Today. Nil where none can play (viewer-only mode,
+    /// previews), which hides the button.
+    var playStartUp: (() -> Void)?
     var setTracker: (BuiltinTracker, Bool) -> Void = { _, _ in }
     var setRemindersOn: (Bool) -> Void = { _ in }
     var setReminder: (ReminderKind, Bool) -> Void = { _, _ in }
@@ -55,7 +59,8 @@ struct SettingsActions {
 ///
 /// - You: "Your word" (opens the word page), then the name and pronouns
 ///   fields, which save as you type.
-/// - Theme: a swatch per theme, applied at once.
+/// - Theme: a swatch per theme and one for Costume, applied at once. Costume
+///   shows Shuffle, each variant and "Play start-up".
 /// - Trackers and Reminders: rows with the current state that open their pages.
 /// - Predictions: pause or resume, with what pausing does.
 /// - Privacy and security: the passcode switch, "Change passcode", the
@@ -132,9 +137,8 @@ struct SettingsView: View {
             switch section {
             case .you: you(content, text)
             case .theme:
-                SettingsThemePicker(selected: Theme.resolved(themeId: content.themeId,
-                                                             costumePick: content.costumeLastPick).id,
-                                    onSelect: actions.selectTheme)
+                SettingsThemePicker(themeId: content.themeId, costumePick: content.costumeLastPick, text: text,
+                                    onSelect: actions.selectTheme, onPlayStartUp: actions.playStartUp)
             case .trackers, .reminders: EmptyView()
             case .predictions: predictions(content, text)
             case .privacy: privacy(content, text)
