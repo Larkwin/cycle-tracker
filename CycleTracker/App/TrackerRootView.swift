@@ -40,7 +40,10 @@ import SwiftUI
 /// Start-up: the first time the tabs show with the stored theme known, the
 /// launch's flag is consumed, and a costume's start-up animation plays over
 /// Today if `StartUpGate` allows it (StartUpPlayer.swift). It never plays again
-/// after a lock and unlock: the flag lives above the lock.
+/// after a lock and unlock: the flag lives above the lock. "Play start-up" in
+/// Settings closes Settings and anything it was opened over, selects Today,
+/// and plays once the sheet has gone, under the same gate. A request never
+/// outlives the tabs that made it: showing the tabs again drops one.
 ///
 /// Theme: the stored theme (`Theme.resolved`, with Shuffle's pick) once the
 /// shared log has its first value, so a change in Settings shows everywhere at
@@ -102,8 +105,8 @@ struct TrackerRootView: View {
                 }
         }
         .environment(\.sheetShielded, lock.isShielded)
-        .sheet(item: $settings) { request in
-            SettingsScreen(model: request.model, initialPage: request.page) {
+        .sheet(item: $settings, onDismiss: playRequestedStartUp) { request in
+            SettingsScreen(model: request.model, initialPage: request.page, onPlayStartUp: requestStartUp) {
                 settings = nil
             }
             // The gate's own shield cannot cover a sheet; `SceneShield` covers
@@ -189,18 +192,41 @@ struct TrackerRootView: View {
     // MARK: Start-up
 
     /// Consumes the launch's flag, whether or not the animation then plays,
-    /// and plays it if the gate allows.
+    /// and plays it if the gate allows. A "Play start-up" request left from
+    /// before a lock is dropped, so closing Settings later never plays it.
     private func beginStartUp(_ theme: Theme) {
-        let firstTime = startUp.consume()
+        _ = startUp.takeReplay()
+        play(theme, firstTime: startUp.consume(), isReplay: false)
+    }
+
+    /// "Play start-up" in Settings: closes Settings and whatever it was
+    /// opened over, and selects Today. The animation starts once the sheet
+    /// has gone (`playRequestedStartUp`).
+    private func requestStartUp() {
+        startUp.requestReplay()
+        settings = nil
+        path.removeAll()
+        selection = .today
+    }
+
+    /// Settings has closed: plays the start-up if "Play start-up" closed it.
+    private func playRequestedStartUp() {
+        guard startUp.takeReplay(), let settings = models.log.state?.log.settings else { return }
+        play(Theme.resolved(themeId: settings.themeId, costumePick: settings.costumeLastPick),
+             firstTime: false, isReplay: true)
+    }
+
+    private func play(_ theme: Theme, firstTime: Bool, isReplay: Bool) {
         var startUpSequence = theme.startUp
         var destinationIsToday = selection == .today && startUp.nothingOverToday
         #if DEBUG
         if startUpSequence == nil, theme.isCostume { startUpSequence = DebugLaunchOptions.startUpStandIn(for: theme) }
-        if DebugLaunchOptions.hasOpenScreenRequest { destinationIsToday = false }
+        if !isReplay, DebugLaunchOptions.hasOpenScreenRequest { destinationIsToday = false }
         #endif
         let conditions = StartUpGate.Conditions(
             theme: theme, startUp: startUpSequence, isTrackerMode: true, destinationIsToday: destinationIsToday,
-            isUnlocked: true, isFirstTimeThisLaunch: firstTime, reduceMotion: reduceMotion, voiceOver: voiceOver)
+            isUnlocked: true, isFirstTimeThisLaunch: firstTime, isReplay: isReplay,
+            reduceMotion: reduceMotion, voiceOver: voiceOver)
         guard StartUpGate.shouldPlay(conditions), let startUpSequence else { return }
         var frozenFrame: Int?
         #if DEBUG
