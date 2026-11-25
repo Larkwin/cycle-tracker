@@ -337,6 +337,81 @@ final class AppCompositionTests: XCTestCase {
         XCTAssertNotNil(scope.content)
     }
 
+    // MARK: Costume Shuffle and the start-up animation (docs/costume-launch/)
+
+    func testAShufflePickIsSavedAtLaunchAndConsecutiveLaunchesDiffer() async throws {
+        let device = try Device(self)
+        try await device.previousRun { store in
+            try await store.updateSettings {
+                $0.onboardingCompletedDay = Self.today - 30
+                $0.themeId = "costumeShuffle"
+            }
+        }
+        var picks: [String?] = []
+        for _ in 0..<3 {
+            let composition = device.makeComposition()
+            await composition.launch()
+            guard case .tracker(let session, _) = composition.phase else {
+                return XCTFail("expected the tabs, got \(composition.phase.kind)")
+            }
+            let settings = try await session.store.snapshot().settings
+            XCTAssertEqual(settings.themeId, "costumeShuffle", "Shuffle stays the choice")
+            picks.append(settings.costumeLastPick)
+            try await device.quit(session)
+        }
+        XCTAssertEqual(picks, ["costumeElevator", "costumeVampire", "costumeSlasher"])
+    }
+
+    func testANonShuffleThemeWritesNoPick() async throws {
+        let device = try Device(self)
+        try await device.previousRun { store in
+            try await store.updateSettings {
+                $0.onboardingCompletedDay = Self.today - 30
+                $0.themeId = "costumeVampire"
+            }
+        }
+        let composition = device.makeComposition()
+        await composition.launch()
+        guard case .tracker(let session, _) = composition.phase else { return XCTFail() }
+        let settings = try await session.store.snapshot().settings
+        XCTAssertEqual(settings.themeId, "costumeVampire")
+        XCTAssertNil(settings.costumeLastPick)
+    }
+
+    func testTheStartUpIsConsumedOnceAndSurvivesLockAndUnlock() async throws {
+        let device = try Device(self)
+        let composition = device.makeComposition()
+        try await device.launchToTabs(composition)
+        guard case .tracker(let session, let scope) = composition.phase else { return XCTFail() }
+
+        XCTAssertTrue(composition.consumeStartUp(), "the first unlocked tracker appearance")
+        XCTAssertFalse(composition.consumeStartUp(), "once per cold launch")
+
+        try await session.lock.setPasscode("2468")
+        session.lock.scenePhaseChanged(to: .background)
+        XCTAssertNil(scope.content)
+        session.lock.scenePhaseChanged(to: .active)
+        _ = try await session.lock.unlock(passcode: "2468")
+        XCTAssertNotNil(scope.content)
+        XCTAssertFalse(composition.consumeStartUp(), "unlocking again never replays it")
+    }
+
+    func testPlayStartUpIsARequestTakenOnce() async throws {
+        let device = try Device(self)
+        let composition = device.makeComposition()
+        try await device.launchToTabs(composition)
+        XCTAssertTrue(composition.consumeStartUp())
+        XCTAssertFalse(composition.startUpReplayRequested)
+
+        composition.requestStartUpReplay()
+
+        XCTAssertTrue(composition.startUpReplayRequested)
+        XCTAssertTrue(composition.takeStartUpReplay())
+        XCTAssertFalse(composition.startUpReplayRequested)
+        XCTAssertFalse(composition.takeStartUpReplay())
+        XCTAssertFalse(composition.consumeStartUp(), "a replay is not a new cold launch")
+    }
+
     // MARK: Invite links (task 7.9)
 
     func testAValidInviteLinkIsKeptUntilTakenAndAnythingElseIsIgnored() async throws {
@@ -477,7 +552,8 @@ final class Device {
     static let serviceHost = "sharing.example"
 
     func makeComposition(serviceHost: String? = Device.serviceHost,
-                         sharing: SharingEnvironment? = nil) -> AppComposition {
+                         sharing: SharingEnvironment? = nil,
+                         costumeShuffler: CostumeShuffler? = .inOrder) -> AppComposition {
         AppComposition(environment: AppEnvironment(
             makeDeleteExecutor: { [unowned self] in
                 DeleteExecutor(databaseURL: databaseURL, intent: DeleteIntentFile(url: intentURL),
@@ -502,7 +578,8 @@ final class Device {
             exportWriter: TemporaryExportFileWriter(directory: folder.appendingPathComponent("Export")),
             // With sharing, links are read for its host.
             serviceHost: sharing?.host ?? serviceHost,
-            sharing: sharing
+            sharing: sharing,
+            costumeShuffler: costumeShuffler
         ))
     }
 
@@ -512,6 +589,13 @@ final class Device {
         let database = try StoreBootstrap(databaseURL: databaseURL, secrets: secrets, marker: marker).open().database
         try await write(GRDBLogStore(database: database))
         try database.close()
+    }
+
+    /// Ends a launch's session as quitting the app would: its services stop
+    /// and its database closes, so the next composition is a cold launch.
+    func quit(_ session: AppSession) async throws {
+        await session.stopServices()
+        try session.database.close()
     }
 
     /// Launches a fresh install and finishes onboarding with Skip.

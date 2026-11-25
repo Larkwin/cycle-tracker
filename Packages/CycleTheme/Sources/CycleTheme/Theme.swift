@@ -1,12 +1,16 @@
 // A theme is one value: colours, type, corner and mark shapes, motion and
 // optional sound (design.md, "Rules that hold on every screen"). Tracker,
-// category and bleed colours sit outside it (FixedColors.swift).
+// category and bleed colours are the standard set (FixedColors.swift) unless a
+// theme brings its own.
 //
 // The six neutral themes are below, with Dusk as the default; none is pink
-// (Req 7.3). The Kiroween costume (task 8.13) is meant to be one more `Theme`
-// value: add a `ThemeID` case, build its palette, typography, shapes, motion
-// and sound, and append it to `Theme.all`. Its motion goes through
-// `ThemeMotion`, so the 600 ms cap holds for it too.
+// (Req 7.3). The Kiroween costume (task 8.13; docs/costume-launch/) is a
+// family of variants, each a full `Theme` in `Theme.costumes`: the Elevator,
+// the Coffin and the Shower. Each is pinned to the appearance it was designed
+// in, may replace the fixed colours, and has a start-up animation. Their state
+// changes still go through `ThemeMotion`, so the 600 ms cap holds for them; the
+// start-up animation is the one exception (Req 11.10). Until their looks are
+// built, the costumes carry Dusk's tokens.
 
 /// A stable name for a theme. The raw value is what Settings stores, so it
 /// must not change.
@@ -17,6 +21,15 @@ public enum ThemeID: String, Codable, CaseIterable, Hashable, Sendable {
     case saffron
     case sky
     case plum
+    /// The elevator, named "Elevator" in Settings.
+    case costumeElevator
+    /// The gothic vampire, named "Coffin" in Settings.
+    case costumeVampire
+    /// The slasher, named "Shower" in Settings.
+    case costumeSlasher
+
+    /// The costume variants, in the order Settings lists them.
+    public static let costumes: [ThemeID] = [.costumeElevator, .costumeVampire, .costumeSlasher]
 
     public var theme: Theme {
         switch self {
@@ -26,6 +39,9 @@ public enum ThemeID: String, Codable, CaseIterable, Hashable, Sendable {
         case .saffron: .saffron
         case .sky: .sky
         case .plum: .plum
+        case .costumeElevator: .costumeElevator
+        case .costumeVampire: .costumeVampire
+        case .costumeSlasher: .costumeSlasher
         }
     }
 }
@@ -50,10 +66,20 @@ public struct Theme: Identifiable, Hashable, Sendable {
     public let shapes: ThemeShapes
     public let motion: ThemeMotion
     public let sound: ThemeSound?
+    /// The theme's own tracker, category and bleed colours, replacing the
+    /// standard set while it is active. Read them through `fixed`.
+    public let fixedColors: FixedColorSet?
+    /// The start-up animation played once per cold launch (Req 11.10). Only
+    /// costume variants have one.
+    public let startUp: StartUp?
+    /// The appearance the theme is pinned to, whatever the device setting.
+    /// nil follows the device (Req 11.6), as every neutral theme does.
+    public let appearance: Appearance?
 
     public init(
         id: ThemeID, name: String, palette: ThemePalette, typography: Typography,
-        shapes: ThemeShapes, motion: ThemeMotion, sound: ThemeSound?
+        shapes: ThemeShapes, motion: ThemeMotion, sound: ThemeSound?,
+        fixedColors: FixedColorSet? = nil, startUp: StartUp? = nil, appearance: Appearance? = nil
     ) {
         self.id = id
         self.name = name
@@ -62,7 +88,17 @@ public struct Theme: Identifiable, Hashable, Sendable {
         self.shapes = shapes
         self.motion = motion
         self.sound = sound
+        self.fixedColors = fixedColors
+        self.startUp = startUp
+        self.appearance = appearance
     }
+
+    /// The tracker, category and bleed colours to draw with: the theme's own
+    /// set, or the standard one.
+    public var fixed: FixedColorSet { fixedColors ?? .standard }
+
+    /// Whether this is one of the costume variants.
+    public var isCostume: Bool { ThemeID.costumes.contains(id) }
 }
 
 extension Theme {
@@ -73,16 +109,31 @@ extension Theme {
     public static let sky = makeNeutral(.sky, name: "Sky", palette: .sky)
     public static let plum = makeNeutral(.plum, name: "Plum", palette: .plum)
 
+    // PLACEHOLDER until their looks are built (implementation plan, phase 3):
+    // the costumes carry Dusk's tokens and the standard fixed colours.
+    public static let costumeElevator = makeCostume(.costumeElevator, name: "Elevator", appearance: .light)
+    public static let costumeVampire = makeCostume(.costumeVampire, name: "Coffin", appearance: .dark)
+    public static let costumeSlasher = makeCostume(.costumeSlasher, name: "Shower", appearance: .light)
+
     /// The six neutral themes, in the order Settings lists them.
     public static let neutral: [Theme] = [.dusk, .lagoon, .moss, .saffron, .sky, .plum]
 
+    /// The costume variants, in the order Settings lists them. None is ever
+    /// the default (Req 7.9).
+    public static let costumes: [Theme] = [.costumeElevator, .costumeVampire, .costumeSlasher]
+
     /// Every theme the user can choose.
-    public static let all: [Theme] = neutral
+    public static let all: [Theme] = neutral + costumes
 
     /// The theme a new install starts in.
     public static let `default`: Theme = .dusk
 
     private static func makeNeutral(_ id: ThemeID, name: String, palette: ThemePalette) -> Theme {
         Theme(id: id, name: name, palette: palette, typography: .standard, shapes: .standard, motion: .standard, sound: nil)
+    }
+
+    private static func makeCostume(_ id: ThemeID, name: String, appearance: Appearance) -> Theme {
+        Theme(id: id, name: name, palette: .dusk, typography: .standard, shapes: .standard, motion: .standard,
+              sound: nil, appearance: appearance)
     }
 }

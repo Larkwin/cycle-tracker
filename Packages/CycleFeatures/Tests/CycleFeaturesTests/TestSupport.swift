@@ -257,3 +257,13 @@ final class StateRecorder {
         if let value, values.last != value { values.append(value) }
     }
 }
+
+extension CostumeShuffler {
+    /// Shuffle that takes the costume after the last pick, in Settings order,
+    /// so tests are repeatable. It never repeats the last pick.
+    static let inOrder = CostumeShuffler(shuffleValue: "costumeShuffle") { last in
+        let costumes = ["costumeElevator", "costumeVampire", "costumeSlasher"]
+        guard let last, let index = costumes.firstIndex(of: last) else { return costumes[0] }
+        return costumes[(index + 1) % costumes.count]
+    }
+}

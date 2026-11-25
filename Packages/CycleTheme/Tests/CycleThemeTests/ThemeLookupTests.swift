@@ -14,5 +14,12 @@ final class ThemeLookupTests: XCTestCase {
         XCTAssertEqual(Theme.stored(""), Theme.default)
         XCTAssertEqual(Theme.stored("Lagoon"), Theme.default, "ids are exact raw values")
         XCTAssertEqual(Theme.stored("no-such-theme"), Theme.default)
+        XCTAssertEqual(Theme.stored("costumeShuffle"), Theme.default, "Shuffle needs its pick: Theme.resolved")
+    }
+
+    func testTheCostumesAreFoundByTheirStoredIDs() {
+        XCTAssertEqual(Theme.stored("costumeElevator").name, "Elevator")
+        XCTAssertEqual(Theme.stored("costumeVampire").name, "Coffin")
+        XCTAssertEqual(Theme.stored("costumeSlasher").name, "Shower")
     }
 }

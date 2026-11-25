@@ -44,7 +44,7 @@ struct InsightsRangeStrip: View {
         let distinct = Array(Set(lengths)).sorted()
         let shortest = distinct.first ?? 0
         let longest = distinct.last ?? 0
-        let colors = family.colors
+        let colors = theme.fixed[family]
         // The family's `strong` is too dark on the dark `soft` fill, so dark
         // appearance uses its option border, which reaches 3:1 there.
         let dotColor = colorScheme == .dark ? Color(colors.optionBorder.dark) : Color(colors.strong)

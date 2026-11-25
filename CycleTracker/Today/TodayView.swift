@@ -118,7 +118,7 @@ struct TodayView: View {
                     Chip(text(.todayCycleDayChip, [.day: text.number(day)]))
                 }
                 if let bleed = chips.lastBleed {
-                    Chip(text(.todayLastBleedChip, [.dates: text.range(bleed, .short)]), dot: Color(FixedColors.bleed))
+                    Chip(text(.todayLastBleedChip, [.dates: text.range(bleed, .short)]), dot: Color(theme.fixed.bleed))
                 }
             }
         }
@@ -131,7 +131,7 @@ struct TodayView: View {
         if content.isTodayLogged {
             loggedButton(text)
         } else {
-            PrimaryButton(text(.todayLogButton), dot: Color(FixedColors.logButtonDot), action: actions.logToday)
+            PrimaryButton(text(.todayLogButton), dot: Color(theme.fixed.logButtonDot), action: actions.logToday)
         }
 
         if content.saveFailed {

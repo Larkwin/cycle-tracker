@@ -2,8 +2,11 @@ import SwiftUI
 
 // How screens reach the theme. The app root applies `cycleTheme(_:)` once; every
 // view below reads `@Environment(\.theme)` and `@Environment(\.motionPolicy)`,
-// or uses `themeFont(_:)` and `themedAnimation(_:value:)`. Nothing here sets a
-// colour scheme, so light and dark follow the device (Req 11.6).
+// or uses `themeFont(_:)` and `themedAnimation(_:value:)`. `cycleTheme(_:)`
+// sets no colour scheme, so light and dark follow the device (Req 11.6). A
+// costume variant is pinned to one appearance instead: the roots that apply
+// the stored theme also apply `pinnedAppearance(_:)`, so the status bar and
+// system controls match it.
 
 private struct ThemeKey: EnvironmentKey {
     static let defaultValue: Theme = .default
@@ -31,6 +34,13 @@ extension View {
         return environment(\.theme, theme)
             .tint(Color(theme.palette.link))
             .foregroundStyle(Color(theme.palette.ink))
+    }
+
+    /// Asks for the theme's pinned appearance (`Theme.appearance`), or for
+    /// none, so the device setting applies, when it has none. It is a
+    /// preference: it changes the window or sheet this view is presented in.
+    public func pinnedAppearance(_ theme: Theme) -> some View {
+        preferredColorScheme(theme.preferredColorScheme)
     }
 
     /// Sets the font for a type role from the current theme, scaled with
@@ -62,5 +72,12 @@ private struct ThemedAnimationModifier<Value: Equatable>: ViewModifier {
 
     func body(content: Content) -> some View {
         content.animation(motion.animation(token), value: value)
+    }
+}
+
+extension Theme {
+    /// The colour scheme the theme is pinned to, or nil to follow the device.
+    public var preferredColorScheme: ColorScheme? {
+        appearance.map { $0 == .dark ? .dark : .light }
     }
 }

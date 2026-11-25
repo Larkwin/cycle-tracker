@@ -50,7 +50,7 @@ private struct ThemeSwitchBody: View {
             .frame(width: 51, height: 31)
             .overlay(alignment: configuration.isOn ? .trailing : .leading) {
                 Circle()
-                    .fill(Color(FixedColors.onStrong))
+                    .fill(Color(theme.fixed.onStrong))
                     .padding(2.5)
                     .shadow(color: .black.opacity(0.18), radius: 2, y: 1)
             }

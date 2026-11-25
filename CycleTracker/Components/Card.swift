@@ -6,7 +6,7 @@ import SwiftUI
 /// Pass a fill to tint it, such as a tracker family's `soft`.
 ///
 ///     Card { Text("Pause predictions?") }
-///     Card(fill: Color(ColorFamily.flow.colors.soft)) { … }
+///     Card(fill: Color(theme.fixed[.flow].soft)) { … }
 struct Card<Content: View>: View {
     var fill: Color?
     var padding: CGFloat

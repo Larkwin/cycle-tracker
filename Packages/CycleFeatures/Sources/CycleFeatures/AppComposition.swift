@@ -18,6 +18,8 @@ import Observation
 //    when the Keychain can't be read (for example a launch while the phone is
 //    locked). That is not a missing key: the app shows a neutral retry screen
 //    (`.unavailable`) and tries again when the scene becomes active.
+//    Then, once per process, Costume with Shuffle picks this launch's variant
+//    and stores it (`CostumeShuffler`), so every themed view draws in it.
 // 3. `AppLock`, made only now, after first-launch cleanup, so a passcode left by
 //    an earlier install is gone before the lock reads it (task 6.6).
 // 4. The mode, from `settings` without a `LogStore` (`AppModeRecord`):
@@ -75,6 +77,16 @@ import Observation
 //   to the start screen a new install shows.
 // The owner's side (task 8.8) uses `TrackerModels.sharing`.
 //
+// The costume start-up animation
+// ------------------------------
+// A costume variant's start-up animation plays at most once per cold launch
+// (Req 11.10). The flag lives here, above the lock, and is not persisted:
+// `AppLockGate` drops its content when it locks, so a flag kept there would
+// replay the animation after every unlock. The first unlocked tracker
+// appearance calls `consumeStartUp()` whether or not the animation then plays
+// (Reduce Motion, VoiceOver, an invite over the tabs). "Play start-up" in
+// Settings is `requestStartUpReplay()`, which the tabs take once.
+//
 // Delete everything (`DeleteEverythingPerforming`)
 // ------------------------------------------------
 // Stop the reminder coordinator, sharing and the shared log, drop the session
@@ -111,6 +123,9 @@ public struct AppEnvironment {
     /// The Sharing Service. Nil: no sharing, no viewer-only mode, and an
     /// invite link stays pending.
     public var sharing: SharingEnvironment?
+    /// Costume with Shuffle. Nil: the stored pick is never changed, so
+    /// Shuffle shows the same variant every launch.
+    public var costumeShuffler: CostumeShuffler?
 
     public init(makeDeleteExecutor: @escaping @MainActor () throws -> DeleteExecutor,
                 openDatabase: @escaping @MainActor () throws -> AppDatabase,
@@ -122,7 +137,8 @@ public struct AppEnvironment {
                 exportWriter: any ExportFileWriting = TemporaryExportFileWriter(),
                 prepareStore: @escaping @MainActor (any LogStore) async -> Void = { _ in },
                 serviceHost: String? = nil,
-                sharing: SharingEnvironment? = nil) {
+                sharing: SharingEnvironment? = nil,
+                costumeShuffler: CostumeShuffler? = nil) {
         self.makeDeleteExecutor = makeDeleteExecutor
         self.openDatabase = openDatabase
         self.makeAppLock = makeAppLock
@@ -134,12 +150,14 @@ public struct AppEnvironment {
         self.prepareStore = prepareStore
         self.serviceHost = serviceHost ?? sharing?.host
         self.sharing = sharing
+        self.costumeShuffler = costumeShuffler
     }
 
     /// The app's real locations, the Keychain, `LocalAuthentication`, the
     /// system notification center and the Sharing Service in the Info.plist.
     /// Making it touches nothing; `launch()` does.
-    public static func live(prepareStore: @escaping @MainActor (any LogStore) async -> Void = { _ in },
+    public static func live(costumeShuffler: CostumeShuffler,
+                            prepareStore: @escaping @MainActor (any LogStore) async -> Void = { _ in },
                             backgroundSync: BackgroundShareSync? = nil) -> AppEnvironment {
         let sharing = SharingEnvironment.live(backgroundSync: backgroundSync)
         // The executor is made before the database opens, so its server step
@@ -151,7 +169,8 @@ public struct AppEnvironment {
             makeAppLock: { AppLock.live() },
             makeNotificationCenter: { SystemUserNotificationCenter() },
             prepareStore: prepareStore,
-            sharing: sharing
+            sharing: sharing,
+            costumeShuffler: costumeShuffler
         )
     }
 }
@@ -286,13 +305,16 @@ public final class TrackerModels {
     private let session: AppSession
     private let deleter: any DeleteEverythingPerforming
     private let exportWriter: any ExportFileWriting
+    private let costumeShuffler: CostumeShuffler?
     /// The run of `log`. Cancelled by `stopFollowing()` or when this is dropped.
     nonisolated(unsafe) private var following: Task<Void, Never>?
 
-    init(session: AppSession, deleter: any DeleteEverythingPerforming, exportWriter: any ExportFileWriting) {
+    init(session: AppSession, deleter: any DeleteEverythingPerforming, exportWriter: any ExportFileWriting,
+         costumeShuffler: CostumeShuffler? = nil) {
         self.session = session
         self.deleter = deleter
         self.exportWriter = exportWriter
+        self.costumeShuffler = costumeShuffler
         log = LogViewModel(store: session.store, clock: session.clock)
         today = TodayViewModel(store: session.store, log: log, runsLog: false)
         calendar = CalendarViewModel(log: log, runsLog: false)
@@ -334,7 +356,8 @@ public final class TrackerModels {
     /// Settings, on the session's store, lock and scheduler.
     public func makeSettings() -> SettingsViewModel {
         SettingsViewModel(store: session.store, appLock: session.lock, scheduler: session.scheduler,
-                          deleter: deleter, mode: .tracker, clock: session.clock, exportWriter: exportWriter)
+                          deleter: deleter, mode: .tracker, clock: session.clock, exportWriter: exportWriter,
+                          costumeShuffler: costumeShuffler)
     }
 
     /// Derives what the screens show again for the current day.
@@ -377,27 +400,37 @@ public final class ViewerOnlyModels {
     /// active.
     public let sharedWithMe: SharedWithMeViewModel
     public let sharing: SharingSession
-    /// The stored theme's id, for `Theme.stored`, followed while `run()` runs.
+    /// The stored theme choice, for `Theme.resolved`, followed while `run()`
+    /// runs.
     public private(set) var themeID: String?
+    /// The stored Shuffle pick, for `Theme.resolved`, followed while `run()`
+    /// runs.
+    public private(set) var costumePick: String?
 
     @ObservationIgnored private let session: ViewerOnlySession
     @ObservationIgnored private let settings: SettingsRecordStore
     @ObservationIgnored private let deleter: any DeleteEverythingPerforming
+    @ObservationIgnored private let costumeShuffler: CostumeShuffler?
 
-    init(session: ViewerOnlySession, deleter: any DeleteEverythingPerforming) {
+    init(session: ViewerOnlySession, deleter: any DeleteEverythingPerforming, costumeShuffler: CostumeShuffler? = nil) {
         self.session = session
         self.deleter = deleter
+        self.costumeShuffler = costumeShuffler
         sharing = session.sharing
         settings = SettingsRecordStore(database: session.database)
         sharedWithMe = SharedWithMeViewModel(engine: session.sharing.viewerSync,
                                              pathMonitor: session.sharing.pathMonitor)
-        themeID = try? settings.current().themeId
+        let stored = try? settings.current()
+        themeID = stored?.themeId
+        costumePick = stored?.costumeLastPick
     }
 
-    /// Follows the stored theme until the calling task is cancelled.
+    /// Follows the stored theme choice and pick until the calling task is
+    /// cancelled.
     public func run() async {
-        for await value in settings.observe() where value.themeId != themeID {
-            themeID = value.themeId
+        for await value in settings.observe() {
+            if value.themeId != themeID { themeID = value.themeId }
+            if value.costumeLastPick != costumePick { costumePick = value.costumeLastPick }
         }
     }
 
@@ -405,7 +438,8 @@ public final class ViewerOnlyModels {
     /// summary and delete everything. Each call makes a new one; the sheet
     /// that shows it keeps it.
     public func makeSettings() -> SettingsViewModel {
-        SettingsViewModel(viewerOnly: settings, appLock: session.lock, deleter: deleter, clock: session.clock)
+        SettingsViewModel(viewerOnly: settings, appLock: session.lock, deleter: deleter, clock: session.clock,
+                          costumeShuffler: costumeShuffler)
     }
 
     /// The recipient's screens for `route`. Each call makes a new one, which
@@ -488,9 +522,16 @@ public final class AppComposition {
     /// one in progress at launch. Nil when there is none to show.
     public private(set) var recipientInvite: RecipientInviteRoute?
 
+    /// "Play start-up" was tapped and the tabs have not taken it yet.
+    public private(set) var startUpReplayRequested = false
+
     @ObservationIgnored private let environment: AppEnvironment
     private var executor: DeleteExecutor?
     @ObservationIgnored private var launchTask: Task<Void, Never>?
+    /// This process already resolved Shuffle (or found it not chosen).
+    @ObservationIgnored private var costumeResolved = false
+    /// This cold launch's start-up animation was already taken.
+    @ObservationIgnored private var startUpConsumed = false
 
     public init(environment: AppEnvironment) {
         self.environment = environment
@@ -615,6 +656,29 @@ public final class AppComposition {
         environment.sharing?.scheduleBackgroundSync()
     }
 
+    // MARK: The costume start-up animation
+
+    /// Takes this cold launch's start-up animation: true the first time it is
+    /// called in this process, false ever after, locks and unlocks included.
+    /// The first unlocked tracker appearance calls it whether or not the
+    /// animation then plays.
+    public func consumeStartUp() -> Bool {
+        defer { startUpConsumed = true }
+        return !startUpConsumed
+    }
+
+    /// "Play start-up" in Settings: the tabs close Settings, select Today and
+    /// play the active variant.
+    public func requestStartUpReplay() {
+        startUpReplayRequested = true
+    }
+
+    /// Takes a "Play start-up" request: true once per request.
+    public func takeStartUpReplay() -> Bool {
+        defer { startUpReplayRequested = false }
+        return startUpReplayRequested
+    }
+
     /// Waits for a launch or a start-again in progress. For tests.
     func waitForLaunch() async {
         await launchTask?.value
@@ -643,6 +707,7 @@ public final class AppComposition {
             }
             let database = try environment.openDatabase()
             do {
+                await resolveCostumeShuffle(database)
                 let lock = environment.makeAppLock()
                 if let viewer = try openViewerOnlySessionIfNeeded(database: database, lock: lock) {
                     viewer.startServices()
@@ -667,6 +732,27 @@ public final class AppComposition {
         // A link opened before or during the launch: stored and shown now,
         // and on a phone with nothing else on it, viewer-only mode.
         await handlePendingInviteLink()
+    }
+
+    /// With Costume with Shuffle chosen, picks this launch's variant, never the
+    /// last one, and stores it before anything themed is drawn. Once per
+    /// process: done once the pick is written, or once the settings show
+    /// another theme. A failed read or write leaves the stored pick, so the
+    /// app shows the last variant, and the next launch attempt tries again.
+    private func resolveCostumeShuffle(_ database: AppDatabase) async {
+        guard !costumeResolved, let shuffler = environment.costumeShuffler else { return }
+        let settings = SettingsRecordStore(database: database)
+        do {
+            if shuffler.isShuffle(try settings.current()) {
+                try await settings.update { stored in
+                    guard shuffler.isShuffle(stored) else { return }
+                    stored.costumeLastPick = shuffler.pick(stored.costumeLastPick)
+                }
+            }
+            costumeResolved = true
+        } catch {
+            // Shown with the stored pick; retried at the next launch attempt.
+        }
     }
 
     /// Viewer-only mode when it is saved, or, on a phone with nothing else on
@@ -732,8 +818,10 @@ public final class AppComposition {
         }
         let exportWriter = environment.exportWriter
         let center = environment.notificationCenter
+        let shuffler = environment.costumeShuffler
         let scope = UnlockedScope(lock: session.lock) {
-            let models = TrackerModels(session: session, deleter: deleter, exportWriter: exportWriter)
+            let models = TrackerModels(session: session, deleter: deleter, exportWriter: exportWriter,
+                                       costumeShuffler: shuffler)
             models.startFollowing(changesOn: center)
             return models
         }
@@ -746,8 +834,9 @@ public final class AppComposition {
             guard let self else { throw CompositionReleased() }
             try await self.deleteEverything()
         }
+        let shuffler = environment.costumeShuffler
         let scope = UnlockedScope(lock: session.lock) {
-            ViewerOnlyModels(session: session, deleter: deleter)
+            ViewerOnlyModels(session: session, deleter: deleter, costumeShuffler: shuffler)
         }
         watchConnections(of: session.sharing)
         phase = .viewerOnly(session, scope)

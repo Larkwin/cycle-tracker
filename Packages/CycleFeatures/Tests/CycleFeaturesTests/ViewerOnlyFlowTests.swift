@@ -215,6 +215,28 @@ final class ViewerOnlyFlowTests: XCTestCase {
         XCTAssertEqual(device.storesMade, 0)
     }
 
+    /// Shuffle resolves at launch in viewer-only mode too, and the screens
+    /// follow both the choice and the pick.
+    func testViewerOnlyModeShufflesAtLaunchAndFollowsThePick() async throws {
+        let device = try Device(self)
+        try await device.previousRunDatabase { database in
+            try database.saveAppMode(.viewerOnly)
+            try await SettingsRecordStore(database: database).update { $0.themeId = "costumeShuffle" }
+        }
+        let composition = device.makeComposition(sharing: device.sharing(SharingStubService()))
+        await composition.launch()
+        let models = try viewerModels(composition)
+        XCTAssertEqual(models.themeID, "costumeShuffle")
+        XCTAssertEqual(models.costumePick, "costumeElevator", "picked before the first themed view")
+
+        let following = Task { await models.run() }
+        defer { following.cancel() }
+        guard case .viewerOnly(let session, _) = composition.phase else { return XCTFail() }
+        try await SettingsRecordStore(database: session.database).update { $0.costumeLastPick = "costumeSlasher" }
+        try await waitUntil("the pick to reach the viewer-only screens") { models.costumePick == "costumeSlasher" }
+        XCTAssertEqual(device.storesMade, 0)
+    }
+
     /// Delete everything works in viewer-only mode too (Req 9.7): the same
     /// executor, with no `LogStore`, and then "Start again".
     func testDeleteEverythingInViewerOnlyMode() async throws {

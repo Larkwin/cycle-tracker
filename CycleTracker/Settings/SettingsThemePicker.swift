@@ -1,9 +1,11 @@
 import CycleTheme
 import SwiftUI
 
-/// The theme choice (Req 7.3): one swatch per theme in `Theme.all`, drawn
-/// from that theme's own palette, so each one previews the theme. The
-/// Kiroween costume (task 8.13) shows here once it is in `Theme.all`.
+/// The theme choice (Req 7.3): one swatch per neutral theme, drawn from that
+/// theme's own palette, so each one previews the theme. The costume variants
+/// are in `Theme.all` but not listed yet: the Costume swatch, with Shuffle and
+/// a row of variants, comes with the costume picker (docs/costume-launch/
+/// implementation-plan.md, phase 6).
 ///
 /// Each swatch is a button with the theme's name and the selected trait;
 /// the selected one also has a `link` outline and a checkmark, so colour is
@@ -17,7 +19,7 @@ struct SettingsThemePicker: View {
 
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: minimumWidth), spacing: 12)], spacing: 12) {
-            ForEach(Theme.all) { theme in
+            ForEach(Theme.neutral) { theme in
                 SettingsThemeSwatch(theme: theme, isSelected: theme.id == selected) {
                     onSelect(theme.id)
                 }

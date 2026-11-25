@@ -25,8 +25,9 @@ import UIKit
 /// "Manage trackers". The view model is built inside the unlocked scope and
 /// dropped when the sheet closes; its `run()` runs while the screen is shown.
 ///
-/// The screen applies the stored theme to itself, so a new choice shows at
-/// once; the app root applies `Theme.stored(log.settings.themeId)` to the rest.
+/// The screen applies the stored theme (`Theme.resolved`) to itself, and its
+/// pinned appearance, so a new choice shows at once; the app root applies the
+/// same to the rest.
 ///
 /// It presents, as sheets of its own: the passcode flows (`PasscodeFlowView`),
 /// the delete confirmation, and the share sheet for an export, whose
@@ -52,7 +53,7 @@ struct SettingsScreen: View {
     }
 
     var body: some View {
-        let theme = Theme.stored(model.content?.themeId)
+        let theme = Theme.resolved(themeId: model.content?.themeId, costumePick: model.content?.costumeLastPick)
         let text = SettingsText(lexicon: model.content?.lexicon ?? Lexicon(), locale: locale)
         NavigationStack(path: $path) {
             SettingsView(content: model.content, actions: actions)
@@ -64,6 +65,7 @@ struct SettingsScreen: View {
         }
         .tint(theme.colors.link)
         .cycleTheme(theme)
+        .pinnedAppearance(theme)
         .task { await model.run() }
         .task { await model.refreshSystemState() }
         .onChange(of: scenePhase) { _, phase in
@@ -86,6 +88,7 @@ struct SettingsScreen: View {
                                  passcodeSheet = nil
                              })
                 .cycleTheme(theme)
+                .pinnedAppearance(theme)
         }
         .sheet(isPresented: $showsDeleteConfirm) {
             let model = self.model
@@ -97,6 +100,7 @@ struct SettingsScreen: View {
                 onStarted: { showsDeleteConfirm = false }
             )
             .cycleTheme(theme)
+            .pinnedAppearance(theme)
         }
         .sheet(item: exportFile, onDismiss: { model.finishExport() }) { file in
             SettingsShareSheet(url: file.url) { model.finishExport() }

@@ -132,7 +132,9 @@ struct SettingsView: View {
             switch section {
             case .you: you(content, text)
             case .theme:
-                SettingsThemePicker(selected: Theme.stored(content.themeId).id, onSelect: actions.selectTheme)
+                SettingsThemePicker(selected: Theme.resolved(themeId: content.themeId,
+                                                             costumePick: content.costumeLastPick).id,
+                                    onSelect: actions.selectTheme)
             case .trackers, .reminders: EmptyView()
             case .predictions: predictions(content, text)
             case .privacy: privacy(content, text)

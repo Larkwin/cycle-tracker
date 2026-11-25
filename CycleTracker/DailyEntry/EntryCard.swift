@@ -31,7 +31,7 @@ struct EntryCard<Content: View>: View {
     @ScaledMetric(relativeTo: .body) private var dotSize: CGFloat = 10
 
     var body: some View {
-        let colors = family.colors
+        let colors = theme.fixed[family]
         Card(fill: Color(colors.soft), padding: 18) {
             VStack(alignment: .leading, spacing: 12) {
                 // "Saved" sits after the title when both fit on one line,

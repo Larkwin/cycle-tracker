@@ -28,11 +28,11 @@ struct InsightsStatCard<Extra: View>: View {
         // above its baseline.
         let dot = dotSize
         let baselineOffset = dot * 0.55
-        Card(fill: Color(family.colors.soft)) {
+        Card(fill: Color(theme.fixed[family].soft)) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Circle()
-                        .fill(Color(family.colors.strong))
+                        .fill(Color(theme.fixed[family].strong))
                         .frame(width: dot, height: dot)
                         .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + baselineOffset }
                         .accessibilityHidden(true)
