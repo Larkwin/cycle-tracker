@@ -139,6 +139,48 @@ final class ThemeSelectionTests: XCTestCase {
     }
 }
 
+/// The Costume swatch and its row in the theme picker
+/// (docs/costume-launch/README.md, section 4; implementation plan, phase 6).
+final class CostumePickerTests: XCTestCase {
+    func testShuffleAndEveryVariantAreCostume() {
+        XCTAssertTrue(ThemeSelection.costumeShuffle.isCostume)
+        for id in ThemeID.costumes {
+            XCTAssertTrue(ThemeSelection.theme(id).isCostume, "\(id)")
+        }
+        for theme in Theme.neutral {
+            XCTAssertFalse(ThemeSelection.theme(theme.id).isCostume, "\(theme.id)")
+        }
+    }
+
+    func testTheRowIsShuffleThenEachVariant() {
+        XCTAssertEqual(ThemeSelection.costumeOptions,
+                       [.costumeShuffle, .theme(.costumeElevator), .theme(.costumeVampire), .theme(.costumeSlasher)])
+    }
+
+    /// Shuffle is selected when Costume is chosen from another theme. With a
+    /// costume already chosen, the Costume swatch changes nothing.
+    func testChoosingCostumeSelectsShuffleFromAnotherTheme() {
+        for theme in Theme.neutral {
+            XCTAssertEqual(ThemeSelection.theme(theme.id).choosingCostume, .costumeShuffle, "\(theme.id)")
+        }
+        XCTAssertNil(ThemeSelection.costumeShuffle.choosingCostume)
+        for id in ThemeID.costumes {
+            XCTAssertNil(ThemeSelection.theme(id).choosingCostume, "\(id)")
+        }
+    }
+
+    /// The Costume swatch shows the costume on screen, or the first costume
+    /// while another theme is chosen.
+    func testTheCostumeSwatchShowsTheCostumeOnScreen() {
+        XCTAssertEqual(Theme.costumeSwatch(themeId: nil, costumePick: nil).id, .costumeElevator)
+        XCTAssertEqual(Theme.costumeSwatch(themeId: "lagoon", costumePick: "costumeSlasher").id, .costumeElevator)
+        XCTAssertEqual(Theme.costumeSwatch(themeId: "costumeVampire", costumePick: "costumeSlasher").id,
+                       .costumeVampire)
+        XCTAssertEqual(Theme.costumeSwatch(themeId: "costumeShuffle", costumePick: "costumeSlasher").id,
+                       .costumeSlasher)
+    }
+}
+
 /// SplitMix64, so the Shuffle tests are repeatable.
 struct SeededGenerator: RandomNumberGenerator {
     private var state: UInt64

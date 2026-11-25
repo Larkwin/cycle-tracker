@@ -37,6 +37,26 @@ public enum ThemeSelection: Hashable, Sendable {
         case .costumeShuffle: Self.costumeShuffleValue
         }
     }
+
+    // MARK: The theme picker's Costume swatch
+
+    /// Costume: Shuffle or one of the variants.
+    public var isCostume: Bool {
+        switch self {
+        case .theme(let id): ThemeID.costumes.contains(id)
+        case .costumeShuffle: true
+        }
+    }
+
+    /// The row Costume shows: Shuffle, then each variant.
+    public static let costumeOptions: [ThemeSelection] = [.costumeShuffle] + ThemeID.costumes.map { .theme($0) }
+
+    /// What a tap on the Costume swatch chooses: Shuffle from any other
+    /// theme, as nothing records which variant was chosen before, and nothing
+    /// while Costume is already chosen.
+    public var choosingCostume: ThemeSelection? {
+        isCostume ? nil : .costumeShuffle
+    }
 }
 
 extension Theme {
@@ -58,6 +78,13 @@ extension Theme {
         case nil:
             return .default
         }
+    }
+
+    /// The look of the theme picker's Costume swatch: the costume on screen,
+    /// or the first costume while another theme is chosen.
+    public static func costumeSwatch(themeId: String?, costumePick: String?) -> Theme {
+        let theme = resolved(themeId: themeId, costumePick: costumePick)
+        return theme.isCostume ? theme : costumes[0]
     }
 }
 
