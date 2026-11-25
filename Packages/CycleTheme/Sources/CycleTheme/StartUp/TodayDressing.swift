@@ -154,7 +154,8 @@ public enum TodayDressing {
         guard let frame else { return final }
         switch variant {
         case .elevator: return DressingMotion.elevator(final, at: frame, CostumeTimelines.elevator)
-        case .vampire, .slasher: return final
+        case .vampire: return DressingMotion.vampire(final, at: frame, in: input)
+        case .slasher: return final
         }
     }
 }
@@ -185,7 +186,70 @@ enum DressingMotion {
     }
 }
 
+extension DressingMotion {
+    /// The vampire's dressing comes in once Today shows under the second
+    /// flash: the cobweb draws itself in, two bats drop in from above and
+    /// sway, and one flies in and lands on the tab bar (vampire/README.md,
+    /// section 2).
+    static func vampire(_ items: [TodayDressingItem], at frame: Int, in input: TodayDressingInput) -> [TodayDressingItem] {
+        let scene = VampireScene.shared
+        guard frame >= scene.todayAppearFrame else { return [] }
+        return items.compactMap { item -> TodayDressingItem? in
+            switch item.part {
+            case .cobweb:
+                guard let progress = Track(startFrame: scene.cobweb.startFrame, values: scene.cobweb.drawOn)
+                    .value(at: frame) else { return nil }
+                return item.drawnIn(to: progress)
+            case .hangingBat(let i):
+                let step = frame - scene.hangingBats[i].startFrame
+                guard step >= 0, !scene.hangingBatMotion.isEmpty else { return nil }
+                let swing = scene.hangingBatMotion[min(step, scene.hangingBatMotion.count - 1)]
+                // Turned about its feet on the top edge, then dropped by offsetY.
+                let feet = CGPoint(x: item.bounds.midX, y: 0)
+                return item.transformed(CGAffineTransform(translationX: -feet.x, y: -feet.y)
+                    .concatenating(CGAffineTransform(rotationAngle: swing.rotationDeg * .pi / 180))
+                    .concatenating(CGAffineTransform(translationX: feet.x, y: feet.y + swing.offsetY)))
+            case .perchedBat:
+                if frame >= scene.perch.startFrame {
+                    let squash = Track(startFrame: scene.perch.startFrame, values: scene.perch.scale)[frame]
+                    let feet = CGPoint(x: item.bounds.midX, y: item.bounds.maxY)
+                    return item.transformed(CGAffineTransform(translationX: -feet.x, y: -feet.y)
+                        .concatenating(CGAffineTransform(scaleX: squash[0], y: squash[1]))
+                        .concatenating(CGAffineTransform(translationX: feet.x, y: feet.y)))
+                }
+                // Before it lands it flies in, in its flying pose, along the
+                // timeline's path mapped onto the measured tab bar.
+                let flight = scene.perchFlight
+                let step = frame - flight.startFrame
+                guard step >= 0, let tabBar = input.tabBar, !flight.frames.isEmpty else { return nil }
+                let at = flight.frames[min(step, flight.frames.count - 1)]
+                let reference = TodayDressing.referenceTabBar
+                let x = tabBar.minX + (at.x - reference.minX) * tabBar.width / reference.width
+                let y = tabBar.minY + (at.y - reference.minY)
+                let place = CGAffineTransform(scaleX: at.scale, y: at.scale)
+                    .concatenating(CGAffineTransform(translationX: x, y: y))
+                let bat = FlyingBat(shape: scene.shapes.bat, colors: scene.colors)
+                let up = FlyingBat.wingsUp(frame: frame, startFrame: flight.startFrame, phase: 0)
+                return TodayDressingItem(part: .perchedBat, layers: bat.layers(wingsUp: up, transform: place, outlineScale: 1),
+                                         clip: nil, length: nil)
+            default:
+                return item
+            }
+        }.filter { !$0.bounds.isNull && $0.bounds.width > 0 && $0.bounds.height > 0 }
+    }
+}
+
 extension TodayDressingItem {
+    /// Each stroked layer drawn in from its start to `progress`.
+    func drawnIn(to progress: Double) -> TodayDressingItem {
+        TodayDressingItem(part: part, layers: layers.map { layer in
+            switch layer.paint {
+            case .stroke: Layer(path: layer.path.trimmedPath(from: 0, to: progress), paint: layer.paint)
+            case .fill: layer
+            }
+        }, clip: clip, length: length)
+    }
+
     /// Slid down by `dy` (up when negative), inside the same clip.
     func moved(dy: CGFloat) -> TodayDressingItem {
         transformed(CGAffineTransform(translationX: 0, y: dy))
