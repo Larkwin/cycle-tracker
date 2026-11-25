@@ -80,6 +80,9 @@ struct TrackerRootView: View {
                 .onChange(of: reduceMotion) { _, on in if on { playback?.finish() } }
                 .onChange(of: voiceOver) { _, on in if on { playback?.finish() } }
                 .onChange(of: playback?.isFinished) { _, finished in if finished == true { playback = nil } }
+                // Leaving the app mid-play ends it (not on inactive: a Face ID
+                // unlock is inactive, and the clock waits for it instead).
+                .onChange(of: scenePhase) { _, phase in if phase == .background { playback?.sceneEnteredBackground() } }
         } else {
             // A moment at most, until the shared log's first value. Waiting
             // avoids showing the default theme and then the stored one.

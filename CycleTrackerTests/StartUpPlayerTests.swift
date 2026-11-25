@@ -77,6 +77,31 @@ final class StartUpPlaybackTests: XCTestCase {
         XCTAssertEqual(playback.frame, 24)
     }
 
+    /// The clock starts at the first drawing actually shown, not when the
+    /// playback is made: after a Face ID unlock the scene may still be under
+    /// the shield for a moment, and the opening must not play unseen.
+    func testTheClockStartsAtTheFirstAdvance() {
+        let playback = StartUpPlayback(StartUp(StartUpTestSequence(variant: .elevator)))
+        let shown = at(42)
+        playback.advance(to: shown)
+        XCTAssertEqual(playback.frame, 0)
+        playback.advance(to: shown.addingTimeInterval(1.0))
+        XCTAssertEqual(playback.frame, 12)
+    }
+
+    /// Leaving the app mid-play ends the animation, so coming back never fires
+    /// the remaining cues in one burst.
+    func testGoingToTheBackgroundFinishesIt() {
+        let playback = playback()
+        var fired: [StartUpCue] = []
+        playback.onCues = { fired += $0 }
+        playback.advance(to: at(1.0 / 12))
+        playback.sceneEnteredBackground()
+        XCTAssertTrue(playback.isFinished)
+        playback.advance(to: at(30))
+        XCTAssertEqual(fired, [], "no burst of cues on return")
+    }
+
     func testAFrozenDrawingHolds() {
         let playback = StartUpPlayback(StartUp(StartUpTestSequence(variant: .elevator)), start: start, frozenFrame: 9)
         XCTAssertEqual(playback.frame, 9)

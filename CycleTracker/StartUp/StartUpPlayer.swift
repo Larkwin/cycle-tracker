@@ -61,15 +61,21 @@ struct StartUpSceneView: View {
     }
 }
 
-/// Advances the playback from wall-clock time.
+/// Advances the playback from wall-clock time. While the scene is shielded
+/// (inactive, as during a Face ID unlock) it waits, so the clock starts with
+/// the first drawing anyone can see; once started, the wall clock runs.
 private struct StartUpTicker: View {
     let playback: StartUpPlayback
+    @Environment(\.sheetShielded) private var shielded
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: playback.isFinished)) { context in
+        let waiting = shielded && playback.clock == nil
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: playback.isFinished || waiting)) { context in
             Color.clear
                 .allowsHitTesting(false)
-                .onChange(of: context.date, initial: true) { _, date in playback.advance(to: date) }
+                .onChange(of: context.date, initial: true) { _, date in
+                    if !(shielded && playback.clock == nil) { playback.advance(to: date) }
+                }
         }
     }
 }
