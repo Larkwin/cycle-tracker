@@ -9,7 +9,7 @@ import SwiftUI
 ///
 /// Public so the costume start-up animations can draw the hero blob and land
 /// exactly on it (docs/costume-launch/README.md, section 4).
-public struct OrganicBlobShape: Shape {
+public struct OrganicBlobShape: Shape, Equatable {
     /// Horizontal radii as fractions of the width: top left, top right,
     /// bottom right, bottom left.
     public var horizontal: [CGFloat]
