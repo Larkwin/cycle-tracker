@@ -151,7 +151,7 @@ struct ViewerSnapshotCard: View {
         .padding(14)
         .background(
             RoundedRectangle(cornerRadius: theme.shapes.smallCardCornerRadius, style: .continuous)
-                .fill(Color(category.colorFamily.colors.soft))
+                .fill(Color(theme.fixed[category.colorFamily].soft))
         )
         .accessibilityElement(children: .combine)
     }

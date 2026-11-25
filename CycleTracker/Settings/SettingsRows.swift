@@ -292,7 +292,7 @@ struct SettingsToggleRow: View {
         HStack(spacing: 14) {
             if let family {
                 Circle()
-                    .fill(Color(family.colors.strong))
+                    .fill(Color(theme.fixed[family].strong))
                     .frame(width: dotSize, height: dotSize)
                     .frame(width: SettingsRowIcon.size)
                     .accessibilityHidden(true)

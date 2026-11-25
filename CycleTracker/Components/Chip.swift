@@ -6,8 +6,8 @@ import SwiftUI
 /// text; the dot is decorative, so the text must carry the meaning.
 ///
 ///     Chip("Cycle day 11")
-///     Chip("Bleed 1–5 Nov", dot: Color(FixedColors.bleed))
-///     Chip("Notes", fill: Color(ColorFamily.notes.colors.soft))
+///     Chip("Bleed 1–5 Nov", dot: Color(theme.fixed.bleed))
+///     Chip("Notes", fill: Color(theme.fixed[.notes].soft))
 struct Chip: View {
     let title: String
     var dot: Color?

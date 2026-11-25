@@ -13,7 +13,8 @@ import SwiftUI
 ///   invite" returns to the start screen a new install shows.
 /// - Otherwise "Shared with me", with Settings in a sheet: the theme, the app
 ///   lock, the privacy summary and delete everything.
-/// - The stored theme applies here, as the tabs apply it in tracker mode.
+/// - The stored theme (`Theme.resolved`, with Shuffle's pick) and its pinned
+///   appearance apply here, as the tabs apply them in tracker mode.
 struct ViewerOnlyRootView: View {
     let models: ViewerOnlyModels
     let composition: AppComposition
@@ -27,8 +28,10 @@ struct ViewerOnlyRootView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        let theme = Theme.resolved(themeId: models.themeID, costumePick: models.costumePick)
         content
-            .cycleTheme(Theme.stored(models.themeID))
+            .cycleTheme(theme)
+            .pinnedAppearance(theme)
             .environment(\.sheetShielded, lock.isShielded)
             .task { await models.run() }
             .sheet(item: $settings) { request in

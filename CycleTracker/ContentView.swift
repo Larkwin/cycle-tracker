@@ -14,10 +14,12 @@ struct ContentView: View {
     init(backgroundSync: BackgroundShareSync) {
         #if DEBUG
         _composition = State(initialValue: AppComposition(
-            environment: .live(prepareStore: DebugLaunchOptions.prepareStore, backgroundSync: backgroundSync)))
+            environment: .live(costumeShuffler: .live, prepareStore: DebugLaunchOptions.prepareStore,
+                               backgroundSync: backgroundSync)))
         startTab = DebugLaunchOptions.startTab ?? .today
         #else
-        _composition = State(initialValue: AppComposition(environment: .live(backgroundSync: backgroundSync)))
+        _composition = State(initialValue: AppComposition(
+            environment: .live(costumeShuffler: .live, backgroundSync: backgroundSync)))
         startTab = .today
         #endif
     }

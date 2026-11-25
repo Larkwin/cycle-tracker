@@ -269,8 +269,8 @@ struct CalendarKey: View {
 
     var body: some View {
         WrapLayout(spacing: 16, lineSpacing: 8) {
-            item(theme.shapes.loggedBleedMark, color: Color(FixedColors.bleed), title: render(.calendarKeyBleed, lexicon: lexicon))
-            item(theme.shapes.predictedBleedMark, color: Color(FixedColors.bleed),
+            item(theme.shapes.loggedBleedMark, color: Color(theme.fixed.bleed), title: render(.calendarKeyBleed, lexicon: lexicon))
+            item(theme.shapes.predictedBleedMark, color: Color(theme.fixed.bleed),
                  title: render(.calendarKeyPredicted, lexicon: lexicon))
             item(theme.shapes.otherEntryMark, color: theme.colors.muted, title: render(.calendarKeyOther, lexicon: lexicon),
                  glyphSize: sample * 6 / 16)

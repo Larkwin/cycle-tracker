@@ -42,7 +42,7 @@ struct CalendarDayMark: View {
                     .fill(theme.colors.accent)
             }
             if logged {
-                CalendarMarkGlyph(shape: theme.shapes.loggedBleedMark, color: Color(FixedColors.bleed), size: size - 2 * inset)
+                CalendarMarkGlyph(shape: theme.shapes.loggedBleedMark, color: Color(theme.fixed.bleed), size: size - 2 * inset)
                 if isToday {
                     Circle()
                         .strokeBorder(theme.colors.onAccentPrimary, lineWidth: 1.5)
@@ -50,7 +50,7 @@ struct CalendarDayMark: View {
                 }
             } else if predicted {
                 CalendarMarkGlyph(shape: theme.shapes.predictedBleedMark,
-                                  color: isToday ? theme.colors.onAccentPrimary : Color(FixedColors.bleed),
+                                  color: isToday ? theme.colors.onAccentPrimary : Color(theme.fixed.bleed),
                                   size: size - 2 * inset)
             }
             Text(number)
@@ -62,7 +62,7 @@ struct CalendarDayMark: View {
                 .offset(y: other ? -size * 0.08 : 0)
             if other {
                 CalendarMarkGlyph(shape: theme.shapes.otherEntryMark,
-                                  color: onFill ? Color(FixedColors.onStrong) : theme.colors.muted,
+                                  color: onFill ? Color(theme.fixed.onStrong) : theme.colors.muted,
                                   size: size * 6 / 36)
                     .offset(y: size * 0.27)
             }
@@ -72,7 +72,7 @@ struct CalendarDayMark: View {
 
     private var numberColor: Color {
         if isToday { return theme.colors.onAccentPrimary }
-        if logged { return Color(FixedColors.onStrong) }
+        if logged { return Color(theme.fixed.onStrong) }
         return isLater ? theme.colors.muted : theme.colors.ink
     }
 }

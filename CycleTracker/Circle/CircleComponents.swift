@@ -128,10 +128,12 @@ struct CircleCategoryChips: View {
     let categories: Set<ShareCategory>
     let text: CircleText
 
+    @Environment(\.theme) private var theme
+
     var body: some View {
         WrapLayout(spacing: 6, lineSpacing: 6) {
             ForEach(ShareCategory.allCases.filter(categories.contains), id: \.self) { category in
-                let colors = category.colorFamily.colors
+                let colors = theme.fixed[category.colorFamily]
                 Chip(text.name(category), dot: Color(colors.strong), fill: Color(colors.soft))
             }
         }
@@ -182,8 +184,8 @@ struct CircleCategoryRow: View {
         Toggle(isOn: Binding(get: { isOn }, set: { onChange($0) })) {
             HStack(spacing: 14) {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color(family.colors.soft))
-                    .overlay(Circle().fill(Color(family.colors.strong)).padding(tileSize * 0.32))
+                    .fill(Color(theme.fixed[family].soft))
+                    .overlay(Circle().fill(Color(theme.fixed[family].strong)).padding(tileSize * 0.32))
                     .frame(width: tileSize, height: tileSize)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {

@@ -175,6 +175,45 @@ final class SettingsViewModelTests: XCTestCase {
         XCTAssertEqual(h.model.content?.savedCount(.theme), 1)
     }
 
+    func testChoosingShuffleWithNoPickYetMakesOneAtOnce() async throws {
+        let h = try SettingsHarness(self)
+        try await h.start()
+        XCTAssertNil(h.model.content?.costumeLastPick)
+
+        await h.model.selectTheme("costumeShuffle")
+
+        XCTAssertEqual(h.model.content?.themeId, "costumeShuffle")
+        XCTAssertEqual(h.model.content?.costumeLastPick, "costumeElevator", "shown with its pick, never without")
+        let stored = try await h.base.snapshot().settings
+        XCTAssertEqual(stored.themeId, "costumeShuffle")
+        XCTAssertEqual(stored.costumeLastPick, "costumeElevator")
+        XCTAssertEqual(h.model.content?.savedCount(.theme), 1)
+    }
+
+    func testChoosingShuffleKeepsAnEarlierPick() async throws {
+        let h = try SettingsHarness(self)
+        try await h.base.updateSettings { $0.costumeLastPick = "costumeSlasher" }
+        try await h.start()
+
+        await h.model.selectTheme("costumeShuffle")
+
+        XCTAssertEqual(h.model.content?.costumeLastPick, "costumeSlasher")
+        let stored = try await h.base.snapshot().settings
+        XCTAssertEqual(stored.themeId, "costumeShuffle")
+        XCTAssertEqual(stored.costumeLastPick, "costumeSlasher")
+    }
+
+    func testChoosingAnotherThemeLeavesThePickAlone() async throws {
+        let h = try SettingsHarness(self)
+        try await h.start()
+        await h.model.selectTheme("costumeVampire")
+        await h.model.selectTheme("moss")
+
+        let stored = try await h.base.snapshot().settings
+        XCTAssertEqual(stored.themeId, "moss")
+        XCTAssertNil(stored.costumeLastPick)
+    }
+
     // MARK: Trackers
 
     func testSwitchingATrackerOffHidesItAndKeepsItsData() async throws {
@@ -628,7 +667,7 @@ final class SettingsHarness {
     private let testCase: XCTestCase
 
     init(_ testCase: XCTestCase, center: InMemoryUserNotificationCenter = InMemoryUserNotificationCenter(),
-         exportWriter: (any ExportFileWriting)? = nil) throws {
+         exportWriter: (any ExportFileWriting)? = nil, costumeShuffler: CostumeShuffler? = .inOrder) throws {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("settings-tests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -665,6 +704,7 @@ final class SettingsHarness {
         model = SettingsViewModel(store: store, appLock: lock, scheduler: scheduler, deleter: deleter,
                                   clock: clock.dayClock,
                                   exportWriter: exportWriter ?? TemporaryExportFileWriter(directory: exportFolder),
+                                  costumeShuffler: costumeShuffler,
                                   textSaveDelay: Self.textDelay,
                                   sleep: { try await timer.sleep(for: $0) })
     }

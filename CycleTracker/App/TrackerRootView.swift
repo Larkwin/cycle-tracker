@@ -37,8 +37,10 @@ import SwiftUI
 /// Everything here is under the lock gate, so locking drops this view, its
 /// navigation state and every view model it holds.
 ///
-/// Theme: the stored theme (`Theme.stored(themeId)`) once the shared log has
-/// its first value, so a change in Settings shows everywhere at once.
+/// Theme: the stored theme (`Theme.resolved`, with Shuffle's pick) once the
+/// shared log has its first value, so a change in Settings shows everywhere at
+/// once. A costume variant pinned to one appearance also sets the preferred
+/// colour scheme, so the status bar and system controls match it.
 struct TrackerRootView: View {
     let models: TrackerModels
     /// For the shield over the Settings sheet.
@@ -57,7 +59,10 @@ struct TrackerRootView: View {
 
     var body: some View {
         if let state = models.log.state {
-            stack.cycleTheme(Theme.stored(state.log.settings.themeId))
+            let theme = Theme.resolved(themeId: state.log.settings.themeId,
+                                       costumePick: state.log.settings.costumeLastPick)
+            stack.cycleTheme(theme)
+                .pinnedAppearance(theme)
         } else {
             // A moment at most, until the shared log's first value. Waiting
             // avoids showing the default theme and then the stored one.
