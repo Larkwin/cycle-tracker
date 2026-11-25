@@ -292,14 +292,19 @@ public struct SlasherTimeline: Decodable, Sendable {
             public let cy: Double
             public let w: Double
             public let h: Double
+            /// `OrganicBlobShape` radii fractions.
+            public let horizontal: [Double]
+            public let vertical: [Double]
+
+            public var rect: CGRect { CGRect(x: cx - w / 2, y: cy - h / 2, width: w, height: h) }
+            public var shape: OrganicBlobShape {
+                OrganicBlobShape(horizontal: horizontal.map { CGFloat($0) }, vertical: vertical.map { CGFloat($0) })
+            }
         }
     }
 
     /// The Today hero's frame in the reference: the dot's last frame.
-    public var referenceHero: CGRect {
-        guard let last = dot.grow.frames.last else { return .zero }
-        return CGRect(x: last.cx - last.w / 2, y: last.cy - last.h / 2, width: last.w, height: last.h)
-    }
+    public var referenceHero: CGRect { dot.grow.frames.last?.rect ?? .zero }
 
     public struct Dressing: Decodable, Sendable {
         public let rod: Rod

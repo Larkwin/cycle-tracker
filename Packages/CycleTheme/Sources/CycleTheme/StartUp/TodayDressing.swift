@@ -155,7 +155,7 @@ public enum TodayDressing {
         switch variant {
         case .elevator: return DressingMotion.elevator(final, at: frame, CostumeTimelines.elevator)
         case .vampire: return DressingMotion.vampire(final, at: frame, in: input)
-        case .slasher: return final
+        case .slasher: return DressingMotion.slasher(final, at: frame)
         }
     }
 }
@@ -542,5 +542,38 @@ private struct Layout {
 
         items += heroSpatter(timeline.dressing.spatter[...], reference: timeline.referenceHero, color: blood)
         return items
+    }
+}
+
+extension DressingMotion {
+    /// The slasher's dressing comes in once the dot has started to grow: the
+    /// rod draws in along the top edge, three rings drop onto it and swing to
+    /// rest about where they hang, and the spatter pops (slasher/README.md,
+    /// section 2).
+    static func slasher(_ items: [TodayDressingItem], at frame: Int) -> [TodayDressingItem] {
+        let scene = SlasherScene.shared
+        guard frame >= scene.todayAppearFrame else { return [] }
+        let dressing = scene.dressing
+        return items.compactMap { item -> TodayDressingItem? in
+            switch item.part {
+            case .rod:
+                return Track(startFrame: dressing.rod.drawOnStart, values: dressing.rod.drawOn)
+                    .value(at: frame).map { item.drawnIn(to: $0) }
+            case .ring(let i):
+                let step = frame - dressing.rings[i].startFrame
+                guard step >= 0, !dressing.ringMotion.isEmpty else { return nil }
+                let swing = dressing.ringMotion[min(step, dressing.ringMotion.count - 1)]
+                // Turned about where it hangs on the rod, then dropped by offsetY.
+                let hook = CGPoint(x: item.bounds.midX, y: dressing.rod.y)
+                return item.transformed(CGAffineTransform(translationX: -hook.x, y: -hook.y)
+                    .concatenating(CGAffineTransform(rotationAngle: swing.rotationDeg * .pi / 180))
+                    .concatenating(CGAffineTransform(translationX: hook.x, y: hook.y + swing.offsetY)))
+            case .heroSpatter(let i):
+                return Track(startFrame: dressing.spatter[i].startFrame, values: dressing.spatterScale)
+                    .value(at: frame).map { item.scaled($0) }
+            default:
+                return item
+            }
+        }.filter { !$0.bounds.isNull && $0.bounds.width > 0 && $0.bounds.height > 0 }
     }
 }

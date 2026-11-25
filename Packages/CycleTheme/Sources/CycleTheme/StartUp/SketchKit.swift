@@ -57,6 +57,7 @@ public final class SVGPathCache: @unchecked Sendable {
 
     private let lock = NSLock()
     private var paths: [String: Path] = [:]
+    private var markups: [String: [Path]] = [:]
 
     /// The path for `data`, with `transform` applied. Malformed data, which
     /// the tests rule out for every bundled shape, gives an empty path.
@@ -69,6 +70,16 @@ public final class SVGPathCache: @unchecked Sendable {
         if let transform, let matrix = try? SVGTransform.parse(transform) { path = path.applying(matrix) }
         paths[key] = path
         return path
+    }
+
+    /// The paths for a run of SVG markup (`SVGMarkup`), one per element.
+    public func markup(_ text: String) -> [Path] {
+        lock.lock()
+        defer { lock.unlock() }
+        if let parts = markups[text] { return parts }
+        let parts = (try? SVGMarkup.parse(text)) ?? []
+        markups[text] = parts
+        return parts
     }
 }
 
