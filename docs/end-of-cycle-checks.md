@@ -68,7 +68,7 @@ Every open item gets a **Due:** step: the step that touches that code anyway, or
   - `circleStopAllPending`: "Sharing hasn’t stopped yet because the app couldn’t reach our server. It stops for everyone the next time the app is open and online."
   - `viewerMoreEntries`: "{count} more in the last 90 days" (the Viewer card in Circle's preview, under a category's latest three days)
   **Added at step 25e (Kiro, finished by Claude, 25 November)**, for the new trackers. The option lists themselves are Diya's:
-  - `pregnancyTestNeverShared`: "Never shared with anyone." (under the Pregnancy test card's title and on its row in Settings > Trackers)
+  - `pregnancyTestNeverShared`: "Only you can see this for now. Sharing is coming in a future update." (under the Pregnancy test card's title and on its row in Settings > Trackers). Changed 25 November from "Never shared with anyone.", as Diya asked.
   - `moodPickAny`: "Pick any" is now the subtitle of every card that takes several choices, not only Mood
   **Added at step 25f (Claude, 25 November)**, for a Viewer's reminder. "Reminder", "Off", "Reminder for {name}", "Remind me before {name}’s next {bleed}", "Days before" and the owner's note "People who see your prediction can set a reminder for it." are from the 25f prompt Diya approved. Claude wrote these:
   - `viewerReminderSummaryOne` and `viewerReminderSummaryMany`: "1 day before, {time}" and "{count} days before, {time}" (the row's value when on)
@@ -213,7 +213,7 @@ Diya's retest of steps 25e and 25f on the two simulators. Fixed by Claude as ste
 - [x] **"symptom" was accepted as the word while "symptoms" was refused.** **Done:** the singular or plural of any reserved word is refused too ("symptom", "moods", "note", "hormone"), and "pregnancy" alone is reserved (Req 7.5). `LexiconTests.testTheSingularOrPluralOfAReservedWordIsRefused`.
 - [x] **Tapping a Viewer reminder didn't open the app.** It did open it, and the app stopped at once: the crash report shows UIKit's assertion that the tap handler finish on the main thread, which the `async` form of `didReceive` didn't. **Done:** `NotificationTaps` uses the completion-handler form and calls it on the main thread. `NotificationTapsTests`.
 - [x] **A second test reminder didn't arrive within 30 seconds.** The test setting lived only in the app process Claude launched with it. Once the app was opened again from the Home Screen or the notification, reminders went back to their real day (the log shows 11 December, 09:00). **Done:** in DEBUG builds `-ViewerReminderInSeconds` is remembered until `-ViewerReminderInSeconds 0`, so the check can be repeated.
-- [ ] **Should the pregnancy test be shareable?** Claude chose "never shared" in the 25e prompt without asking Diya. Open: Diya decides.
+- [x] **Should the pregnancy test be shareable?** Claude chose "never shared" in the 25e prompt without asking Diya. **Decided by Diya (25 November):** not in the first version. The note under the card now says "Only you can see this for now. Sharing is coming in a future update.", and the plan for the next version is in requirements.md, "Out of scope for the first version".
 
 ## Manual checks not done yet
 

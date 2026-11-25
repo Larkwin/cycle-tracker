@@ -642,7 +642,7 @@ The log button once today is logged (Req 2.1, 2.7, 11.1): it keeps the log butto
 | Pregnancy test (off by default) | one | Positive, Negative, Unclear |
 
 - Each option is a button that carries the selected trait when chosen, so VoiceOver reads it as selected or not. Options wrap onto as many lines as they need, and a label longer than the card wraps inside its button, so nothing is cut off at the largest text sizes.
-- Pregnancy test: under its title, "Never shared with anyone." It belongs to no share category and is never projected (see "Sharing categories"). Nothing in the app prompts, reminds or suggests anyone to take a test (Req 7.5).
+- Pregnancy test: under its title, "Only you can see this for now. Sharing is coming in a future update." It belongs to no share category and is never projected (see "Sharing categories"). Nothing in the app prompts, reminds or suggests anyone to take a test (Req 7.5).
 
 - Medication and hormones: a list of the user's named items (the sample shows "Testosterone gel" and "Iron tablet"), each with a "Mark taken" / "Taken" toggle, and "Add an item".
 - Note: a text field and a switch "Share this note", described as "Only people who can see notes will see it" (Req 8.7).

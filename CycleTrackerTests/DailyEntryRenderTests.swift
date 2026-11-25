@@ -169,7 +169,7 @@ final class DailyEntryRenderTests: XCTestCase {
             guard !elements.isEmpty else { throw XCTSkip("SwiftUI exposed no accessibility elements in this run") }
             let labels = elements.map { $0.accessibilityLabel ?? "" }
             for header in ["Symptoms", "Physical activity", "Digestion and stool", "Pregnancy test",
-                           "Never shared with anyone."] {
+                           "Only you can see this for now. Sharing is coming in a future update."] {
                 XCTAssertTrue(labels.contains { $0.contains(header) }, "no \(header) at \(size) in \(labels)")
             }
             for (label, selected) in expected {

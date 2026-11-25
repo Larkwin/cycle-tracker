@@ -432,7 +432,7 @@ public enum Copy: String, CaseIterable, Sendable {
         case .pregnancyTestUnclear: (.dailyEntry, "Unclear")
         // Under the pregnancy test card's title and its Settings row. Draft:
         // listed in docs/end-of-cycle-checks.md, "Draft copy needs a review".
-        case .pregnancyTestNeverShared: (.dailyEntry, "Never shared with anyone.")
+        case .pregnancyTestNeverShared: (.dailyEntry, "Only you can see this for now. Sharing is coming in a future update.")
         case .sexualActivitySolo: (.dailyEntry, "Solo")
         case .sexualActivityPartnered: (.dailyEntry, "Partnered")
         case .sexualActivityOral: (.dailyEntry, "Oral")
