@@ -2,8 +2,9 @@ import CycleCore
 import XCTest
 @testable import CycleTheme
 
-/// The six neutral themes carry the design's tokens and keep their contrast
-/// promises (Req 7.3, 11.6, 11.7). The full token audit is task 8.2.
+/// The six neutral themes carry the design's tokens, and every theme, the
+/// costumes included, keeps the palette's contrast promises (Req 7.3, 7.9,
+/// 11.6, 11.7). The full token audit is task 8.2.
 final class NeutralThemeTests: XCTestCase {
     func testSixNeutralThemesWithDuskAsDefault() {
         XCTAssertEqual(Theme.neutral.map(\.name), ["Dusk", "Lagoon", "Moss", "Saffron", "Sky", "Plum"])
@@ -39,7 +40,7 @@ final class NeutralThemeTests: XCTestCase {
     }
 
     func testEveryContrastRuleHoldsInBothAppearances() {
-        for theme in Theme.neutral {
+        for theme in Theme.all {
             for appearance in Appearance.allCases {
                 for rule in ThemePalette.contrastRules {
                     let ratio = theme.palette.ratio(of: rule, in: appearance)

@@ -6,13 +6,18 @@ import SwiftUI
 ///
 /// Each mark has its own shape, from the theme's `ThemeShapes`, so colour is
 /// never the only signal:
-/// - logged bleed: a filled circle in the bleed colour, white number;
+/// - logged bleed: a filled circle in the theme's bleed colour, with the
+///   number in its `onStrong`;
 /// - predicted: a dashed ring in the bleed colour;
 /// - other entries: a small square under the number, `muted` on plain days and
-///   white on a filled shape so it stays visible;
-/// - today: a rounded square in `accent` with a white number. A logged or
-///   predicted mark on today sits inside the square, with a white edge so it
-///   stands out from the accent.
+///   in the colour for the filled shape under it otherwise, so it stays
+///   visible;
+/// - today: a rounded square in `accent` with the number in `onAccentPrimary`.
+///   A logged or predicted mark on today sits inside the square, with an
+///   `onAccentPrimary` edge so it stands out from the accent.
+///
+/// The standard set's `onStrong` and `onAccentPrimary` are both white; a
+/// costume's may differ, so each colour follows the surface it sits on.
 ///
 /// Later days have `muted` numbers, as a quiet hint that they cannot be
 /// tapped. The mark is decoration: the cell around it carries the VoiceOver
@@ -30,8 +35,6 @@ struct CalendarDayMark: View {
     private var logged: Bool { marks.contains(.loggedBleed) }
     private var predicted: Bool { marks.contains(.predictedBleed) && !logged }
     private var other: Bool { marks.contains(.otherEntry) }
-    /// The number sits on a filled shape and is white.
-    private var onFill: Bool { isToday || logged }
     /// Marks drawn inside today's square leave this much of it showing.
     private var inset: CGFloat { isToday ? size * 0.12 : 0 }
 
@@ -62,7 +65,7 @@ struct CalendarDayMark: View {
                 .offset(y: other ? -size * 0.08 : 0)
             if other {
                 CalendarMarkGlyph(shape: theme.shapes.otherEntryMark,
-                                  color: onFill ? Color(theme.fixed.onStrong) : theme.colors.muted,
+                                  color: color(Self.otherEntryInk(isToday: isToday, logged: logged)),
                                   size: size * 6 / 36)
                     .offset(y: size * 0.27)
             }
@@ -71,9 +74,41 @@ struct CalendarDayMark: View {
     }
 
     private var numberColor: Color {
-        if isToday { return theme.colors.onAccentPrimary }
-        if logged { return Color(theme.fixed.onStrong) }
-        return isLater ? theme.colors.muted : theme.colors.ink
+        color(Self.numberInk(isToday: isToday, logged: logged, isLater: isLater))
+    }
+
+    /// Where a colour comes from: the surface it is drawn on.
+    enum Ink: Equatable {
+        /// On the bleed circle: the fixed set's `onStrong`.
+        case onBleed
+        /// On today's accent square: `onAccentPrimary`.
+        case onToday
+        case ink
+        case muted
+    }
+
+    /// The day number's colour. On a logged today the number sits on the bleed
+    /// circle inside the square.
+    static func numberInk(isToday: Bool, logged: Bool, isLater: Bool) -> Ink {
+        if logged { return .onBleed }
+        if isToday { return .onToday }
+        return isLater ? .muted : .ink
+    }
+
+    /// The "other entries" square's colour. It sits inside the bleed circle on
+    /// a logged day.
+    static func otherEntryInk(isToday: Bool, logged: Bool) -> Ink {
+        if logged { return .onBleed }
+        return isToday ? .onToday : .muted
+    }
+
+    private func color(_ ink: Ink) -> Color {
+        switch ink {
+        case .onBleed: Color(theme.fixed.onStrong)
+        case .onToday: theme.colors.onAccentPrimary
+        case .ink: theme.colors.ink
+        case .muted: theme.colors.muted
+        }
     }
 }
 
