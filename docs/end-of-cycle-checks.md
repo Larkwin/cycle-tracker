@@ -205,6 +205,16 @@ Diya tested the Debug build on two simulators with the simulator testing guide. 
   - **Spec:** design.md's Today states table says where the button sits.
   - **Test:** `TodayRenderTests.testMoreReasonsIsCentredOnTheScreenAtEveryTextSize` shows the later state at five text sizes, from the default to the largest, on the simulator's screen. It also runs three of them in a 375 pt column. Each time it checks that the button's centre is within 1 pt of the screen's centre, that it stays inside the side padding and that it is at least 48 pt high. At the default size it checks the button is at its own width, not the column's, and in the narrow column at the largest size it checks the label really wraps. Before the fix the test failed at every size (the button's centre was 96 pt from the left at the default size, against a centre of 201 pt).
 
+## Found in manual testing (Diya, 25 November)
+
+Diya's retest of steps 25e and 25f on the two simulators. Fixed by Claude as step 25g on the branch `steps-25e-25f`.
+
+- [x] **"Bleed on this day" looks the same off as on.** The switch's track used the bleed family's `optionBorder` when off and its `strong` colour when on, two close oranges. **Done:** off is now the theme's grey `fieldBorder`, as iOS draws an off switch, still at least 3:1 against the card (`EntrySwitchToggleStyle`, every switch row on a tracker card).
+- [x] **"symptom" was accepted as the word while "symptoms" was refused.** **Done:** the singular or plural of any reserved word is refused too ("symptom", "moods", "note", "hormone"), and "pregnancy" alone is reserved (Req 7.5). `LexiconTests.testTheSingularOrPluralOfAReservedWordIsRefused`.
+- [x] **Tapping a Viewer reminder didn't open the app.** It did open it, and the app stopped at once: the crash report shows UIKit's assertion that the tap handler finish on the main thread, which the `async` form of `didReceive` didn't. **Done:** `NotificationTaps` uses the completion-handler form and calls it on the main thread. `NotificationTapsTests`.
+- [x] **A second test reminder didn't arrive within 30 seconds.** The test setting lived only in the app process Claude launched with it. Once the app was opened again from the Home Screen or the notification, reminders went back to their real day (the log shows 11 December, 09:00). **Done:** in DEBUG builds `-ViewerReminderInSeconds` is remembered until `-ViewerReminderInSeconds 0`, so the check can be repeated.
+- [ ] **Should the pregnancy test be shareable?** Claude chose "never shared" in the 25e prompt without asking Diya. Open: Diya decides.
+
 ## Manual checks not done yet
 
 - [ ] **In the simulator, by hand:** the lock screen with a passcode and with Face ID; the task-switcher shield; the reminder permission prompt and a reminder arriving; the export share sheet; "Start again" after "Delete everything".

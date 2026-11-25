@@ -128,8 +128,10 @@ private struct EntryTakenToggleBody: View {
 }
 
 /// A switch row on a tracker card: the label, and a switch drawn in the
-/// family's colours (`strong` when on, `optionBorder` when off, both at
-/// least 3:1 against the card). The whole row is the tap target, at least
+/// family's `strong` colour when on and the theme's grey `fieldBorder` when
+/// off, as iOS draws an off switch in grey (both at least 3:1 against the
+/// card). Off used to be the family's `optionBorder`, which on the bleed card
+/// looked the same as on (Diya's retest, 25 November). The whole row is the tap target, at least
 /// 44 pt high; the system switch alone is smaller and ignores taps on its
 /// label. VoiceOver reads it as a standard switch. The change is instant,
 /// as option and switch taps are in the design's motion rules.
@@ -172,7 +174,7 @@ private struct EntrySwitchToggleBody: View {
         let colors = family.colors
         let isOn = configuration.isOn
         return Capsule()
-            .fill(isOn ? Color(colors.strong) : Color(colors.optionBorder))
+            .fill(isOn ? Color(colors.strong) : theme.colors.fieldBorder)
             // On the provisional dark cards some `strong` colours are close
             // to `soft`, so the on track keeps an `optionBorder` edge (3:1).
             .overlay(Capsule().strokeBorder(Color(colors.optionBorder), lineWidth: 1))

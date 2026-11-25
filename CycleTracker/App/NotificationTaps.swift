@@ -1,4 +1,5 @@
 import CycleCore
+import Foundation
 import Observation
 import UserNotifications
 
@@ -9,6 +10,11 @@ import UserNotifications
 ///
 /// Only `didReceive` is implemented. Without `willPresent`, iOS still shows no
 /// notification while the app is open, as before.
+///
+/// The completion-handler form is used, and the handler is called on the main
+/// thread. UIKit asserts that it runs there: the `async` form returned from a
+/// background thread and stopped the app on every tap (found in Diya's retest,
+/// 25 November).
 @MainActor
 @Observable
 final class NotificationTaps: NSObject, UNUserNotificationCenterDelegate {
@@ -24,10 +30,23 @@ final class NotificationTaps: NSObject, UNUserNotificationCenterDelegate {
         return true
     }
 
+    /// Records a tap on the notification with `identifier`.
+    func received(_ identifier: String) {
+        if identifier.hasPrefix(ViewerReminderRequest.identifierPrefix) {
+            opensSharedWithMe = true
+        }
+    }
+
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                            didReceive response: UNNotificationResponse) async {
+                                            didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
         let identifier = response.notification.request.identifier
-        guard identifier.hasPrefix(ViewerReminderRequest.identifierPrefix) else { return }
-        await MainActor.run { opensSharedWithMe = true }
+        nonisolated(unsafe) let done = completionHandler
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                NotificationTaps.shared.received(identifier)
+            }
+            done()
+        }
     }
 }
