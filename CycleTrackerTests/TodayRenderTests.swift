@@ -132,6 +132,63 @@ final class TodayRenderTests: XCTestCase {
         return atRest > barTop
     }
 
+    /// "More reasons" in the later-than-usual state is centred on the screen,
+    /// under the centred hero, at its own width (step 25d). Up to the largest
+    /// text size it stays centred and inside the screen's side padding. On
+    /// this simulator's screen the label fits on one line at every size, so
+    /// the largest sizes also run at an iPhone SE's width, 375 pt, where it
+    /// wraps.
+    func testMoreReasonsIsCentredOnTheScreenAtEveryTextSize() async throws {
+        _ = Self.accessibilityAutomation
+        let cases: [(DynamicTypeSize, CGFloat?)] = [
+            (.large, nil), (.xxxLarge, nil), (.accessibility1, nil), (.accessibility3, nil), (.accessibility5, nil),
+            (.large, 375), (.accessibility3, 375), (.accessibility5, 375),
+        ]
+        var frames: [String: CGRect] = [:]
+        for (size, width) in cases {
+            let name = "later at \(size)" + (width.map { ", \(Int($0)) pt wide" } ?? "")
+            frames[name] = try await moreReasonsFrame(size: size, width: width, name: name)
+        }
+        // Its own width at the default size, not the column's.
+        let defaultSize = try XCTUnwrap(frames["later at large"])
+        let column = UIScreen.main.bounds.width - 2 * Theme.default.shapes.screenPadding
+        XCTAssertLessThan(defaultSize.width, column - 40, "\(defaultSize)")
+        // The narrow, largest case really wraps, so centring a wrapped label is checked.
+        let oneLine = try XCTUnwrap(frames["later at accessibility5"]).height
+        let narrow = try XCTUnwrap(frames["later at accessibility5, 375 pt wide"]).height
+        XCTAssertGreaterThan(narrow, oneLine + 20, "the label wraps at 375 pt: \(narrow) against \(oneLine)")
+    }
+
+    /// Shows the later state at `size`, in a column `width` wide centred in
+    /// the window (the whole window when nil), and checks "More reasons" is
+    /// centred in it and inside its side padding.
+    /// - Returns: the button's frame.
+    private func moreReasonsFrame(size: DynamicTypeSize, width: CGFloat?, name: String,
+                                  file: StaticString = #filePath, line: UInt = #line) async throws -> CGRect {
+        let screen = UIScreen.main.bounds
+        let width = width ?? screen.width
+        let fileName = "later-more-reasons-\(size)-\(Int(width))"
+        try await snapshot(TodayView(content: TodayPreviewFixture.later).modifier(TodayPreviewChrome())
+            .environment(\.dynamicTypeSize, size)
+            .frame(width: width), name: fileName)
+        let elements = try readElements()
+        let button = try XCTUnwrap(elements.first { labelText(of: $0) == "More reasons" },
+                                   "\(name): no More reasons in \(elements.map(labelText(of:)))", file: file, line: line)
+        XCTAssertTrue(button.accessibilityTraits.contains(.button), name, file: file, line: line)
+        let frame = button.accessibilityFrame
+        let left = (screen.width - width) / 2
+        let padding = Theme.default.shapes.screenPadding
+        XCTAssertEqual(frame.midX, screen.midX, accuracy: 1,
+                       "\(name): centred at \(frame.midX), the screen's centre is \(screen.midX) (\(frame))",
+                       file: file, line: line)
+        XCTAssertGreaterThanOrEqual(frame.minX, left + padding - 0.5, "\(name): past the left padding (\(frame))",
+                                    file: file, line: line)
+        XCTAssertLessThanOrEqual(frame.maxX, left + width - padding + 0.5, "\(name): past the right padding (\(frame))",
+                                 file: file, line: line)
+        XCTAssertGreaterThanOrEqual(frame.height, 48, name, file: file, line: line)
+        return frame
+    }
+
     /// Option buttons carry the selected trait. Once today is logged, the log
     /// button stays in place, looks like the log button, stays enabled, and
     /// VoiceOver reads what a tap does (step 25c; design.md, "Accessibility").
