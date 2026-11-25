@@ -1,8 +1,10 @@
 /// A per-frame track from a timeline (timeline.json: `startFrame` plus
-/// values). `values[i]` applies on frame `startFrame + i`; after the list ends
-/// the last value holds, and before it starts the first one does. Values are
-/// held, never tweened. Whether the thing a track moves is drawn yet is up to
-/// the sequence's appear frames.
+/// values). `values[i]` applies on frame `startFrame + i`, and after the list
+/// ends the last value holds. Values are held, never tweened.
+///
+/// Before its start, the timeline says the element is hidden unless noted:
+/// `value(at:)` is nil there. The subscript holds the first value instead, for
+/// the noted cases where the element shows before it moves.
 public struct Track<Value: Sendable>: Sendable {
     public let startFrame: Int
     public let values: [Value]
@@ -15,6 +17,11 @@ public struct Track<Value: Sendable>: Sendable {
 
     /// The frame after which the value no longer changes.
     public var endFrame: Int { startFrame + values.count - 1 }
+
+    /// The value at `frame`, or nil before the track starts (hidden).
+    public func value(at frame: Int) -> Value? {
+        frame < startFrame ? nil : self[frame]
+    }
 
     public subscript(frame: Int) -> Value {
         values[min(max(frame - startFrame, 0), values.count - 1)]

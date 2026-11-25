@@ -116,12 +116,17 @@ public struct ElevatorTimeline: Decodable, Sendable {
     public let heroDrips: [Drip]
     /// The first six sit round the hero, the last two above the tab bar.
     public let spatter: [TimelineSpatter]
+    /// Each spatter dot's pop from its start frame.
+    public let spatterScale: [Double]
+    /// The dressing appears under the red on this frame.
+    public let leftoversAppearFrame: Int
     /// The red layer draining into the hero. Its last frame is the hero blob
     /// in the reference.
     public let drain: Drain
     public let shapes: Shapes
 
     public struct Drain: Decodable, Sendable {
+        public let startFrame: Int
         public let frames: [Frame]
 
         public struct Frame: Decodable, Sendable {
@@ -129,6 +134,14 @@ public struct ElevatorTimeline: Decodable, Sendable {
             public let y: Double
             public let w: Double
             public let h: Double
+            /// `OrganicBlobShape` radii fractions.
+            public let horizontal: [Double]
+            public let vertical: [Double]
+
+            public var rect: CGRect { CGRect(x: x, y: y, width: w, height: h) }
+            public var shape: OrganicBlobShape {
+                OrganicBlobShape(horizontal: horizontal.map { CGFloat($0) }, vertical: vertical.map { CGFloat($0) })
+            }
         }
     }
 
