@@ -27,7 +27,10 @@ import UIKit
 ///
 /// The screen applies the stored theme (`Theme.resolved`) to itself, and its
 /// pinned appearance, so a new choice shows at once; the app root applies the
-/// same to the rest.
+/// same to the rest. When the theme pins no appearance, the screen asks for
+/// the presenter's colour scheme instead of none, so leaving a costume pinned
+/// to dark turns it light at once when the device is light
+/// (`pinnedAppearance(_:otherwise:)`).
 ///
 /// It presents, as sheets of its own: the passcode flows (`PasscodeFlowView`),
 /// the delete confirmation, and the share sheet for an export, whose
@@ -37,6 +40,9 @@ struct SettingsScreen: View {
     /// "Play start-up": the tabs close Settings and play. Nil in viewer-only
     /// mode, where no start-up plays.
     let onPlayStartUp: (() -> Void)?
+    /// The presenting view's colour scheme, used while the theme pins none.
+    /// Nil in previews and tests that show the screen on its own.
+    let presenterColorScheme: ColorScheme?
     let onClose: () -> Void
 
     @State private var path: [SettingsPage]
@@ -50,9 +56,10 @@ struct SettingsScreen: View {
     /// - Parameter initialPage: a page to open on top of the main page, such
     ///   as `.trackers` for "Manage trackers". Back goes to the main page.
     init(model: SettingsViewModel, initialPage: SettingsPage? = nil, onPlayStartUp: (() -> Void)? = nil,
-         onClose: @escaping () -> Void) {
+         presenterColorScheme: ColorScheme? = nil, onClose: @escaping () -> Void) {
         self.model = model
         self.onPlayStartUp = onPlayStartUp
+        self.presenterColorScheme = presenterColorScheme
         self.onClose = onClose
         _path = State(initialValue: initialPage.map { [$0] } ?? [])
     }
@@ -70,7 +77,7 @@ struct SettingsScreen: View {
         }
         .tint(theme.colors.link)
         .cycleTheme(theme)
-        .pinnedAppearance(theme)
+        .pinnedAppearance(theme, otherwise: presenterColorScheme)
         .task { await model.run() }
         .task { await model.refreshSystemState() }
         .onChange(of: scenePhase) { _, phase in

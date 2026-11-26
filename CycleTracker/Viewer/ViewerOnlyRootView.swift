@@ -26,6 +26,8 @@ struct ViewerOnlyRootView: View {
 
     @State private var settings: ViewerSettingsRequest?
     @Environment(\.scenePhase) private var scenePhase
+    /// The window's colour scheme, for Settings while the theme pins none.
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let theme = Theme.resolved(themeId: models.themeID, costumePick: models.costumePick)
@@ -35,7 +37,7 @@ struct ViewerOnlyRootView: View {
             .environment(\.sheetShielded, lock.isShielded)
             .task { await models.run() }
             .sheet(item: $settings) { request in
-                SettingsScreen(model: request.model) { settings = nil }
+                SettingsScreen(model: request.model, presenterColorScheme: colorScheme) { settings = nil }
                     .modifier(SheetShield())
             }
     }
