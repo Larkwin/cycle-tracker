@@ -75,14 +75,15 @@ These three choices shape the rest of this document. The team decided them on 11
 
 #### Acceptance criteria
 
-1. THE app SHALL provide these built-in trackers: flow, pain, mood, energy, sleep, discharge, sex drive, sexual activity, medication and hormones, and free-text notes.
+1. THE app SHALL provide these built-in trackers, in this order on the log screen and in tracker settings: flow, pain, symptoms, mood, energy, sleep, physical activity, discharge, digestion and stool, sex drive, sexual activity, pregnancy test, medication and hormones, and free-text notes.
 2. WHEN the user opens tracker settings THEN the app SHALL let them turn each built-in tracker on or off.
 3. WHEN a tracker is turned off THEN the app SHALL hide it from the log screen and insights, and SHALL keep any data already recorded for it.
 4. **Deferred to a later version, not in the first version:** THE app SHALL let the user create custom trackers with a name, an icon, and one of three types: yes/no, scale of one to five, or pick-from-list.
-5. THE sexual activity tracker SHALL record only whether activity happened and optional user-defined tags, and SHALL NOT ask about a partner's gender or about protection against pregnancy.
+5. THE sexual activity tracker SHALL record only whether activity happened and, when it did, any of the built-in choices Solo, Partnered, Oral, Anal, Touch, Toys, Orgasm and No orgasm, picked together, and optional user-defined tags beside them. It SHALL NOT ask about a partner's gender or about protection against pregnancy. WHEN the user records that activity didn't happen THEN the tracker SHALL record no choices and no tags.
 6. THE medication and hormones tracker SHALL let the user add any item by name, including hormone therapy and contraception, and mark it as taken on a day.
 7. WHEN the user logs any tracker THEN the app SHALL save the value on tap, with no separate save step.
-8. THE sexual activity tracker and the sex drive tracker SHALL be off by default.
+8. THE sex drive, sexual activity, digestion and stool, physical activity and pregnancy test trackers SHALL be off by default. Every other built-in tracker, symptoms included, SHALL be on by default.
+9. THE symptoms, mood, physical activity, discharge, and digestion and stool trackers, and the built-in choices of the sexual activity tracker, SHALL each let the user pick several choices on a day. Flow, pain, energy, sleep and sex drive SHALL each take one choice, and the pregnancy test tracker SHALL take one of Positive, Negative or Unclear. "No symptoms", "All normal", "Rest day" and discharge's "None" SHALL stand alone: WHEN the user picks one THEN the app SHALL clear the tracker's other choices for that day, and WHEN the user picks any other choice of that tracker THEN the app SHALL clear the stand-alone choice.
 
 ### Requirement 4: Predictions
 
@@ -133,7 +134,7 @@ These three choices shape the rest of this document. The team decided them on 11
 2. THE app SHALL use the word the user chose during onboarding everywhere in the app and in what Viewers see, except in default reminder text (Requirement 10.3), and SHALL let the user change that word at any time in settings.
 3. THE app SHALL offer at least four colour themes, and the default theme SHALL NOT be pink.
 4. THE app SHALL NOT use flowers, hearts, or gendered figures as default iconography.
-5. THE app SHALL contain no pregnancy mode, no pregnancy articles, and no prompts to take a pregnancy test. The "More reasons" list in Requirement 4.5 SHALL be the only place the app mentions pregnancy.
+5. THE app SHALL contain no pregnancy mode, no pregnancy articles, and no prompts, reminders or suggestions to take a pregnancy test. Pregnancy SHALL be mentioned only in the "More reasons" list (Requirement 4.5) and in the optional pregnancy test tracker, which is off by default and never shared.
 6. THE app SHALL work for users whose cycles are absent, suppressed, or irregular, including users on hormone therapy or contraception, without showing error or warning states for a lack of bleeds.
 7. WHEN no bleed has been logged for 90 days THEN the app SHALL offer once to pause predictions, and SHALL NOT repeat the offer if declined.
 8. WHEN the user dismisses or ignores the offer to pause predictions THEN the app SHALL treat the offer as declined and SHALL permanently suppress it.
@@ -149,7 +150,7 @@ These three choices shape the rest of this document. The team decided them on 11
 2. THE app SHALL let the user add any number of people to their Circle, and SHALL NOT limit the Circle to one person or label anyone as a "partner".
 3. WHEN the user adds a person THEN the app SHALL let the user give that person a free-text label of the user's choosing.
 4. WHEN the user adds a person THEN the app SHALL create a single-use invite link that expires after seven days, and the invited person SHALL install the iPhone app to accept it.
-5. THE app SHALL offer these share categories, each switchable per person: cycle phase and prediction, bleed days, mood and energy, pain and symptoms, sexual activity and sex drive, medication and hormones, and notes.
+5. THE app SHALL offer these share categories, each switchable per person, holding the data listed: cycle phase and prediction (the cycle day and the predicted range); bleed days (the bleed days and their flow); mood and energy (mood, energy, sleep and physical activity); pain and symptoms (pain, symptoms, discharge, and digestion and stool); sexual activity and sex drive (sexual activity with its choices and tags, and sex drive); medication and hormones (the items taken); and notes (the notes marked shareable). The pregnancy test tracker SHALL belong to no category and SHALL NOT be shared with anyone.
 6. WHEN a new person is added THEN every share category SHALL start switched off for that person.
 7. THE notes category SHALL share only notes the user has marked as shareable, one note at a time.
 8. THE app SHALL let the user preview exactly what a given person sees before and after sending an invite.
@@ -194,6 +195,11 @@ These three choices shape the rest of this document. The team decided them on 11
 4. THE app SHALL let the user write their own text for each reminder.
 5. THE app SHALL let the user choose the time of day for each reminder, and how many days ahead the "expected soon" reminder fires, from one to five.
 6. WHILE predictions are paused THE app SHALL NOT send the "expected soon" reminder, and SHALL keep sending the daily log and medication reminders the user has turned on.
+7. WHEN a Viewer can see an owner's cycle phase and prediction THEN the app SHALL let the Viewer turn on an "expected soon" reminder about that owner, from the owner's card in "Shared with me", in tracker mode and in viewer-only mode. It SHALL have its own switch, how many days before the predicted range it fires (one to five), the time of day and optional text, as in 10.4 and 10.5, and SHALL be separate from the Viewer's own reminders.
+8. THE Viewer's reminder SHALL be offered only while the newest copy the Viewer holds includes the owner's cycle phase and prediction, never from any other category. It SHALL be planned on the Viewer's phone from that copy's predicted range, SHALL fire at most once for that range, and SHALL NOT be sent late. While that copy has no upcoming range, for example while the owner's predictions are paused, it SHALL keep the Viewer's choices and send nothing.
+9. WHEN a sync shows that the owner stopped sharing their cycle phase and prediction, or removed the Viewer, THEN the app SHALL cancel the Viewer's reminder and forget its choices. IF the owner shares it again THEN the reminder SHALL show as off until the Viewer turns it on.
+10. THE default text of a Viewer's reminder SHALL follow 10.3, and SHALL also leave out the owner's name and the owner's word. Turning the first Viewer reminder on SHALL be what asks iOS for permission (10.1).
+11. WHERE an owner chooses what to share with a person THEN the app SHALL say that people who see their prediction can set a reminder for it.
 
 ### Requirement 11: Simple, fun, polished experience
 
@@ -254,3 +260,6 @@ These are left out of the first version and may be revisited later.
 - A decoy screen and scheduled auto-delete.
 - Custom trackers (Requirement 3.4), and sharing them per person (Requirement 8.19).
 - The insight that shows where in the cycle a tracker's entries most often fall (Requirement 6.2).
+- Alerts on a Viewer's phone when the owner logs something, such as mood. These need push notifications from the server.
+- Sharing pregnancy test results. In the first version the pregnancy test tracker is never shared, and its card says "Only you can see this for now. Sharing is coming in a future update." (Diya, 25 November). The plan for the next version: an eighth share category, "Pregnancy tests", off for every person until the owner switches it on, so results are never shared along with anything else. It needs changes to the app and to the shared test fixtures (`fixtures/transitions/`) only, because the Sharing Service doesn't read share categories.
+- Closing the gap where a Viewer's 'expected soon' reminder that was already scheduled still fires once after the owner stops sharing their prediction or removes the Viewer, because the Viewer's phone was offline or hadn't synced since. This needs push notifications from the server. Diya and Ian will decide on it later.

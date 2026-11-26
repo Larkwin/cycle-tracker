@@ -31,15 +31,25 @@ struct SettingsText {
         switch tracker {
         case .flow: self(.trackerFlow)
         case .pain: self(.trackerPain)
+        case .symptoms: self(.trackerSymptoms)
         case .mood: self(.trackerMood)
         case .energy: self(.trackerEnergy)
         case .sleep: self(.trackerSleep)
+        case .physicalActivity: self(.trackerPhysicalActivity)
         case .discharge: self(.trackerDischarge)
+        case .digestion: self(.trackerDigestion)
         case .sexDrive: self(.trackerSexDrive)
         case .sexualActivity: self(.trackerSexualActivity)
+        case .pregnancyTest: self(.trackerPregnancyTest)
         case .medication: self(.trackerMedication)
         case .notes: self(.trackerNotes)
         }
+    }
+
+    /// The line under a tracker's switch, or nil: the pregnancy test says it
+    /// is never shared (Req 7.5).
+    func trackerNote(_ tracker: BuiltinTracker) -> String? {
+        tracker == .pregnancyTest ? self(.pregnancyTestNeverShared) : nil
     }
 
     func reminder(_ kind: ReminderKind) -> String {

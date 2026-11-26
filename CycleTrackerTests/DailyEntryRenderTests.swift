@@ -114,7 +114,8 @@ final class DailyEntryRenderTests: XCTestCase {
         let elements = accessibilityElements(in: try XCTUnwrap(window))
         guard !elements.isEmpty else { throw XCTSkip("SwiftUI exposed no accessibility elements in this run") }
         let labels = elements.map { $0.accessibilityLabel ?? "" }
-        for expected in ["Sex drive", "Sexual activity", "Yes", "solo", "morning", "Add a tag"] {
+        for expected in ["Sex drive", "Sexual activity", "Yes", "Solo", "Partnered", "Orgasm", "relaxed", "morning",
+                         "Add a tag"] {
             XCTAssertTrue(labels.contains(expected), "no \(expected) in \(labels)")
         }
         let yes = try XCTUnwrap(elements.first { $0.accessibilityLabel == "Yes" })
@@ -122,13 +123,68 @@ final class DailyEntryRenderTests: XCTestCase {
         let no = try XCTUnwrap(elements.first { $0.accessibilityLabel == "No" }, "No beside Yes (step 25c)")
         XCTAssertTrue(no.accessibilityTraits.contains(.button))
         XCTAssertFalse(no.accessibilityTraits.contains(.selected))
-        let solo = try XCTUnwrap(elements.first { $0.accessibilityLabel == "solo" })
-        XCTAssertTrue(solo.accessibilityTraits.contains(.selected))
-        let morning = try XCTUnwrap(elements.first { $0.accessibilityLabel == "morning" })
-        XCTAssertFalse(morning.accessibilityTraits.contains(.selected))
+        // Step 25e: the built-in choices sit before the user's own tags, and
+        // each reads as selected or not.
+        for (label, selected) in [("Solo", true), ("Orgasm", true), ("relaxed", true),
+                                  ("Partnered", false), ("No orgasm", false), ("morning", false)] {
+            let element = try XCTUnwrap(elements.first { $0.accessibilityLabel == label }, label)
+            XCTAssertTrue(element.accessibilityTraits.contains(.button), label)
+            XCTAssertEqual(element.accessibilityTraits.contains(.selected), selected, label)
+        }
         XCTAssertTrue(labels.contains("You can switch any tracker on or off in Settings."), "\(labels)")
-        // No partner or protection wording anywhere (Req 3.5).
-        XCTAssertFalse(labels.contains { $0.lowercased().contains("partner") || $0.lowercased().contains("protect") })
+        // No protection wording, and nothing about a partner beyond the
+        // "Partnered" choice Diya chose on 25 November (Req 3.5).
+        XCTAssertFalse(labels.contains { $0.lowercased().contains("protect") })
+        XCTAssertEqual(labels.filter { $0.lowercased().contains("partner") }, ["Partnered"])
+    }
+
+    /// Step 25e: every choice on the new trackers, and the new mood,
+    /// discharge and sexual activity choices, is a button that reads as
+    /// selected exactly when chosen, stays inside the side padding and is at
+    /// least 44 pt tall, at the default and the largest text size.
+    func testTheNewChoicesAreSelectableAndFitAtTheDefaultAndLargestTextSize() async throws {
+        _ = Self.accessibilityAutomation
+        // From `DailyEntryPreviewFixture.allOn`. "None", "Other", "Low" and
+        // "Okay" are left out because other cards use the same words.
+        let expected: [(String, Bool)] = [
+            ("Cramps", true), ("Fatigue", true), ("Headache", false), ("Backache", false), ("Tender chest", false),
+            ("Acne", false), ("Cravings", false), ("Hot flushes", false), ("Brain fog", false), ("No symptoms", false),
+            ("Sensitive", true), ("Stressed", true), ("Confident", false), ("Mood swings", false), ("Unmotivated", false),
+            ("Walking", true), ("Yoga or stretching", true), ("Running", false), ("Cycling", false),
+            ("Swimming", false), ("Strength training", false), ("Dancing", false), ("Team sports", false),
+            ("Rest day", false),
+            ("Creamy", true), ("Stretchy", true), ("Sticky", false), ("Watery", false), ("Clumpy", false),
+            ("Unusual colour", false), ("Unusual smell", false),
+            ("Bloating", true), ("Nausea", false), ("Gas", false), ("Constipation", false), ("Diarrhoea", false),
+            ("Heartburn", false), ("Stomach ache", false), ("Loss of appetite", false), ("All normal", false),
+            ("Solo", true), ("Orgasm", true), ("Partnered", false), ("Oral", false), ("Anal", false),
+            ("Touch", false), ("Toys", false), ("No orgasm", false),
+            ("Negative", true), ("Positive", false), ("Unclear", false),
+        ]
+        let padding = Theme.default.shapes.screenPadding
+        let width = UIScreen.main.bounds.width
+        for size in [DynamicTypeSize.large, .accessibility5] {
+            try await showFullLength(entry(DailyEntryPreviewFixture.allOn).environment(\.dynamicTypeSize, size))
+            let elements = accessibilityElements(in: try XCTUnwrap(window))
+            guard !elements.isEmpty else { throw XCTSkip("SwiftUI exposed no accessibility elements in this run") }
+            let labels = elements.map { $0.accessibilityLabel ?? "" }
+            for header in ["Symptoms", "Physical activity", "Digestion and stool", "Pregnancy test",
+                           "Only you can see this for now. Sharing is coming in a future update."] {
+                XCTAssertTrue(labels.contains { $0.contains(header) }, "no \(header) at \(size) in \(labels)")
+            }
+            for (label, selected) in expected {
+                let matches = elements.filter { $0.accessibilityLabel == label }
+                XCTAssertEqual(matches.count, 1, "\(label) at \(size)")
+                guard let element = matches.first else { continue }
+                let frame = element.accessibilityFrame
+                let description = "\(label) at \(size), frame \(frame)"
+                XCTAssertTrue(element.accessibilityTraits.contains(.button), description)
+                XCTAssertEqual(element.accessibilityTraits.contains(.selected), selected, description)
+                XCTAssertGreaterThanOrEqual(frame.height, 43.5, description)
+                XCTAssertGreaterThanOrEqual(frame.minX, padding - 0.5, description)
+                XCTAssertLessThanOrEqual(frame.maxX, width - padding + 0.5, description)
+            }
+        }
     }
 
     /// "No" chosen (step 25c): No is selected, Yes and the offered tags are
@@ -144,8 +200,12 @@ final class DailyEntryRenderTests: XCTestCase {
         }
         XCTAssertTrue(try element("No").accessibilityTraits.contains(.selected))
         XCTAssertFalse(try element("Yes").accessibilityTraits.contains(.selected))
-        for tag in ["solo", "morning"] {
-            XCTAssertFalse(try element(tag).accessibilityTraits.contains(.selected), tag)
+        for label in ["relaxed", "morning", "Solo", "Orgasm", "Partnered"] {
+            XCTAssertFalse(try element(label).accessibilityTraits.contains(.selected), label)
+        }
+        // The stand-alone choices chosen in this fixture (step 25e).
+        for label in ["No symptoms", "Rest day", "All normal"] {
+            XCTAssertTrue(try element(label).accessibilityTraits.contains(.selected), label)
         }
     }
 

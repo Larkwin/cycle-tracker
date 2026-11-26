@@ -47,4 +47,17 @@ final class LexiconTests: XCTestCase {
         // A reserved word that reaches the Lexicon anyway (for example from another device) is not used.
         XCTAssertEqual(Lexicon(periodWord: "CyClE").word, "bleed")
     }
+
+    /// Diya's retest of step 25e: "symptom" was accepted while "symptoms" was
+    /// refused. The singular or plural of a reserved word is refused too, and
+    /// "pregnancy" alone is reserved (Req 7.5).
+    func testTheSingularOrPluralOfAReservedWordIsRefused() {
+        for word in ["symptom", "Symptoms", "moods", "Notes", "note", "hormone", "pregnancy", "Pregnancy tests",
+                     "physical activities".replacingOccurrences(of: "ies", with: "y"), "insight", "flows"] {
+            XCTAssertTrue(isReserved(word), "\"\(word)\" should be reserved")
+        }
+        for word in ["period", "periods", "bleed", "bleeds", "visitor", "visitors", "moon", "test"] {
+            XCTAssertFalse(isReserved(word), "\"\(word)\" should not be reserved")
+        }
+    }
 }

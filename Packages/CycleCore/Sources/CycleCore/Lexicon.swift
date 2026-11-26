@@ -49,6 +49,10 @@ public struct Lexicon: Equatable, Hashable, Sendable {
         // Built-in trackers
         "flow", "pain", "mood", "energy", "sleep", "discharge",
         "sex drive", "sexual activity", "medication", "hormones", "notes", "note",
+        // Added at step 25e
+        "symptoms", "physical activity", "digestion", "digestion and stool", "pregnancy test",
+        // "Pregnancy" alone would put the word all over the app (Req 7.5).
+        "pregnancy",
     ]
 
     /// The word as stored in settings. `nil` means the user skipped the choice.
@@ -82,9 +86,15 @@ public struct Lexicon: Equatable, Hashable, Sendable {
 /// The comparison ignores letter case, leading and trailing whitespace, and repeated
 /// inner spaces ("  Sex   DRIVE " matches "sex drive"). It matches the whole entry, so
 /// a phrase that only contains a reserved word, such as "my cycle", is accepted.
+///
+/// The singular or plural of a reserved word counts too: "symptom" for
+/// "symptoms", "moods" for "mood" (Diya's retest, 25 November).
 public func isReserved(_ word: String) -> Bool {
     let normalised = word.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
-    return Lexicon.reservedWords.contains(normalised)
+    if Lexicon.reservedWords.contains(normalised) { return true }
+    if Lexicon.reservedWords.contains(normalised + "s") { return true }
+    if normalised.hasSuffix("s"), Lexicon.reservedWords.contains(String(normalised.dropLast())) { return true }
+    return false
 }
 
 /// Values for the placeholders in `Copy` templates other than `{bleed}` and `{Bleed}`.

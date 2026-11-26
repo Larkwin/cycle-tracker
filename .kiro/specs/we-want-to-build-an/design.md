@@ -239,6 +239,22 @@ stateDiagram-v2
 - A viewer-only user can later choose "Start tracking" to move to `.tracker`. Their connections stay, and once onboarding is done they show in the "Shared with me" row at the bottom of Circle. Mutual sharing (Req 8.13) is two independent grants, one in each direction, each with its own key and categories. A tracker who accepts someone's invite finds that connection in the same row.
 - What a Viewer sees follows the owner's chosen word and optional name and pronouns, which travel inside the encrypted snapshot (Req 1.7, 7.2).
 
+### Viewer reminders (Req 10.7 to 10.11)
+
+Added at step 25f (25 November). A Viewer can have an "expected soon" reminder about each owner whose cycle phase and prediction they see. Nothing on the server changes: it is planned on the Viewer's phone from the copy it already holds.
+
+- **Planning** (`planViewerReminder`, CycleCore, pure). It needs the cycle and prediction slot with a predicted range, and fires once at the chosen time on the range's first day minus the days chosen (1 to 5). A moment that has passed is left out, never sent late. No range (predictions paused), a range that has passed (later than usual), or an empty slot plans nothing. There is at most one request per connection, so a stale copy can cause no more than the next reminder.
+- **When it is offered.** Only while the newest copy held has a non-empty cycle and prediction slot. Because withheld and empty look the same (Req 8.10), an owner who shares the category but has no cycle data at all looks the same as one who doesn't share it, and gets no reminder row. A paused prediction still shares the cycle day, so the row stays, with its value "No upcoming date". The row follows the copy the phone holds, not what the card shows, so it stays while a card is checking (after iOS's permission prompt, or while the server can't be reached) and a reminder can always be turned off.
+- **Storage.** `viewer_reminder` (migration v10): one row per connection, holding the switch, days before, hour, minute and text. `ViewerStore` deletes the row when a sync returns a copy whose cycle and prediction slot is empty, when it returns the empty result, and with the connection. So sharing the category again shows the reminder as off.
+- **Scheduling** (`ViewerReminderScheduler`, CycleFeatures). It belongs to `SharingSession`, so it runs in both modes, and follows `ViewerStore.updates()`. That means every sync path re-plans: the poll on "Shared with me", the background refresh task, and the sync that runs when the app becomes active. That sync fetches every connection whose reminder is on, without showing anything, so a Viewer who never opens "Shared with me" still learns of a revocation the next time they open the app. `run()` does the same sync first, because on a cold launch the app becomes active before the session exists. The background refresh task awaits a re-plan after its sync, so iOS can't suspend the app between learning of a revocation and removing the request. Every pass reads the store's current list, and in tracker mode a change of the user's own word also re-plans.
+- **Identifiers.** Viewer reminders use `viewer-reminder.<connection id>`, which the owner's `reminder.` prefix doesn't match, so neither scheduler removes the other's requests. The Viewer scheduler removes requests by identifier for the connections it has seen and never lists pending requests. Delete everything removes every pending notification in both modes, and `ViewerReminderScheduler.removeAll()` suspends Viewer reminders until the services start again, so a pass already under way adds nothing back. If delete everything fails, the restarted scheduler plans afresh.
+- **Permission.** Turning a Viewer reminder on is what asks iOS (Req 10.1). If permission is declined or off in iOS Settings, nothing is saved and the page shows the panel from Settings.
+- **Text.** The default is the discreet "expected soon" text, which also avoids the Viewer's own word, the owner's word and the owner's name (Req 10.3, 10.10). On the page, the owner's name and word appear, with no pronouns: "Reminder for {name}", "Remind me before {name}'s next {bleed}", or "Remind me before the next {bleed}" when the owner has no name.
+- **Tapping the notification** opens "Shared with me": in tracker mode the app switches to the Circle and pushes it, behind the app lock if it is on.
+- **Telling the owner.** Under the category switches on Add a person and on a person's page: "People who see your prediction can set a reminder for it." (Req 10.11)
+- **Testing.** The DEBUG launch argument `-ViewerReminderInSeconds <n>` makes every Viewer reminder fire n seconds after it is planned.
+- **Accepted gap** (requirements.md, "Out of scope for the first version"). If the owner stops sharing while the Viewer's phone is offline, or before it next syncs, the reminder already scheduled can still fire once. It comes from a prediction the Viewer had already seen. Only push from the server could close it, and the first version has none.
+
 ## Components and Interfaces
 
 ### CycleCore (pure)
@@ -337,13 +353,15 @@ Category mapping (assumption 4 and the tracker-to-category choices):
 |---|---|
 | Cycle phase and prediction | current cycle day, phase (`bleeding`, `after`, `beforeNext`; no ovulatory phases), prediction range |
 | Bleed days | bleed days and flow levels |
-| Mood and energy | mood, energy, sleep |
-| Pain and symptoms | pain, discharge |
-| Sexual activity and sex drive | both trackers; for sexual activity only days it happened, with their tags (a No is left out, as if nothing were logged) |
+| Mood and energy | mood, energy, sleep, physical activity |
+| Pain and symptoms | pain, symptoms, discharge, digestion and stool |
+| Sexual activity and sex drive | both trackers; for sexual activity only days it happened, with their built-in choices and tags (a No is left out, as if nothing were logged) |
 | Medication and hormones | items taken |
 | Notes | only notes with `shareable == true` (Req 8.7) |
 
-Data from a tracker that is switched off is not projected. Custom trackers are deferred, so nothing from them is projected.
+Data from a tracker that is switched off is not projected. The pregnancy test tracker belongs to no category (`BuiltinTracker.shareCategory` is nil for it), so it never reaches a projection, a shared copy or the Viewer card, whatever is switched on (Req 7.5, 8.5). Custom trackers are deferred, so nothing from them is projected.
+
+Several-choice values are shared as arrays in their option order: mood, physical activity, symptoms, discharge, digestion and the sexual activity choices. The copy's format is schema 2 since symptoms, digestion, physical activity and the sexual activity choices were added and discharge became a list. A Viewer also opens a schema 1 copy, which lacks those fields: they read as empty, and its single discharge value reads as a one-item list.
 
 ```swift
 struct ViewerSnapshot: Codable, Equatable {
@@ -509,17 +527,18 @@ These do not change with the theme, except that a costume variant may replace th
 | Tracker | Share category | `soft` | `strong` |
 |---|---|---|---|
 | Flow (shown as "{Word} flow") | Bleed days | `#FBE3D6` | `#C2410C` |
-| Pain | Pain and symptoms | `#FCEBCF` | `#B45309` |
+| Pain, symptoms (not mocked) | Pain and symptoms | `#FCEBCF` | `#B45309` |
 | Mood | Mood and energy | `#FBF3C9` | `#8A6D00` |
-| Energy | Mood and energy | `#E1F2D3` | `#3F7A1F` |
+| Energy, physical activity (not mocked) | Mood and energy | `#E1F2D3` | `#3F7A1F` |
 | Sleep | Mood and energy | `#DCE8FA` | `#1D5FA8` |
-| Discharge | Pain and symptoms | `#D7F0EC` | `#0F7669` |
+| Discharge, digestion and stool (not mocked) | Pain and symptoms | `#D7F0EC` | `#0F7669` |
 | Sex drive, sexual activity (not mocked) | Sexual activity and sex drive | `#F3DDF0` | `#8E3A80` |
+| Pregnancy test (not mocked) | (none: never shared) | `#ECEBE6` | `#55534B` |
 | Medication and hormones | Medication and hormones | `#E0E6F8` | `#3B4BA8` |
 | Notes | Notes | `#ECEBE6` | `#55534B` |
 | (none) | Cycle phase and prediction | `#E3E4F8` | `#4A4FC4` |
 
-Where a category covers several trackers (Mood and energy, Pain and symptoms), the category chip uses the colour of its first tracker: Mood for "Mood and energy" and Pain for "Pain and symptoms". The tracker-to-category mapping follows the category mapping table above (sleep sits under Mood and energy, discharge under Pain and symptoms).
+Where a category covers several trackers (Mood and energy, Pain and symptoms), the category chip uses the colour of its first tracker: Mood for "Mood and energy" and Pain for "Pain and symptoms". The tracker-to-category mapping follows the category mapping table above (sleep sits under Mood and energy, discharge under Pain and symptoms). The trackers added later borrow the colours of a tracker in the same category until they are designed: symptoms takes pain's, physical activity energy's, and digestion and stool discharge's. The pregnancy test, which is in no category, takes the neutral notes colours.
 
 Two more fixed colours: the dot on the "Log {word} today" button is `#F08A5D`, and the flow card's unselected option border is `#E2B9A4` (see the contrast fix under "Accessibility").
 
@@ -605,21 +624,30 @@ The log button once today is logged (Req 2.1, 2.7, 11.1): it keeps the log butto
 
 - Back link "Today". Title is the date (for example "Wednesday 11 November"). Subtitle "Each answer saves as you tap. Tap again to clear it."
 - One card per tracker that is switched on, filled with its `soft` colour and marked with a `strong` dot. A selected option fills with `strong` and white text. After a tap, the card shows "Saved" (announced to VoiceOver).
-- Proposed options, for the team to confirm (open question 1). Mood is the only multi-select built-in tracker, so its `tracker_value.value` holds a set:
+- The cards, in this order (Req 3.1), with their options. The first six were proposed for the team to confirm (open question 1); the trackers added later and the longer mood and discharge lists were decided by Diya on 25 November 2026. A tracker that takes any number of choices says "Pick any" under its title and stores a set in `tracker_value.value`. A choice marked "stands alone" clears the card's other choices when it is picked, and picking any other choice clears it (Req 3.9):
 
 | Tracker | Choice | Options |
 |---|---|---|
 | {Word} flow | one | Spotting, Light, Medium, Heavy |
 | Pain | one | None, Mild, Moderate, Strong |
-| Mood | any number ("Pick any") | Calm, Happy, Low, Irritable, Anxious, Sensitive |
+| Symptoms (on by default) | any number ("Pick any") | Cramps, Headache, Backache, Tender chest, Acne, Fatigue, Cravings, Hot flushes, Brain fog, No symptoms (stands alone) |
+| Mood | any number ("Pick any") | Calm, Happy, Confident, Sensitive, Low, Irritable, Anxious, Stressed, Mood swings, Unmotivated |
 | Energy | one | Low, Okay, High |
 | Sleep | one | Poor, Okay, Good |
-| Discharge | one | None, Sticky, Creamy, Watery, Other |
+| Physical activity (off by default) | any number ("Pick any") | Walking, Running, Cycling, Swimming, Yoga or stretching, Strength training, Dancing, Team sports, Rest day (stands alone) |
+| Discharge | any number ("Pick any") | None (stands alone), Sticky, Creamy, Watery, Stretchy, Clumpy, Unusual colour, Unusual smell, Other |
+| Digestion and stool (off by default) | any number ("Pick any") | Nausea, Bloating, Gas, Constipation, Diarrhoea, Heartburn, Stomach ache, Loss of appetite, All normal (stands alone) |
+| Sex drive (off by default) | one | Low, Okay, High |
+| Sexual activity (off by default) | Yes or No; with a yes, any number of choices and tags | Yes, No; then Solo, Partnered, Oral, Anal, Touch, Toys, Orgasm, No orgasm, and the user's own tags |
+| Pregnancy test (off by default) | one | Positive, Negative, Unclear |
+
+- Each option is a button that carries the selected trait when chosen, so VoiceOver reads it as selected or not. Options wrap onto as many lines as they need, and a label longer than the card wraps inside its button, so nothing is cut off at the largest text sizes.
+- Pregnancy test: under its title, "Only you can see this for now. Sharing is coming in a future update." It belongs to no share category and is never projected (see "Sharing categories"). Nothing in the app prompts, reminds or suggests anyone to take a test (Req 7.5).
 
 - Medication and hormones: a list of the user's named items (the sample shows "Testosterone gel" and "Iron tablet"), each with a "Mark taken" / "Taken" toggle, and "Add an item".
 - Note: a text field and a switch "Share this note", described as "Only people who can see notes will see it" (Req 8.7).
 - Footer: "Sex drive and sexual activity are switched off. You can turn them on, or switch any tracker off, in Settings." and a "Manage trackers" link. The sex drive and sexual activity cards are not mocked yet.
-- Sexual activity, as built: "Yes" and "No", then optional tags of the user's own. "No" records that it didn't happen; tapping the chosen answer clears it, as on the other cards. Tags belong to a yes: tapping or adding one records the yes, and choosing "No" removes the day's tags. A No counts as an entry on the Calendar, is exported ("no" in CSV, `"happened": false` in JSON) and is not shared (see "Sharing categories").
+- Sexual activity, as built: "Yes" and "No", then, under "Tags (optional)", the built-in choices Solo, Partnered, Oral, Anal, Touch, Toys, Orgasm and No orgasm, followed by the user's own tags and "Add a tag". "No" records that it didn't happen; tapping the chosen answer clears it, as on the other cards. Choices and tags belong to a yes: tapping one, or adding a tag, records the yes, any number can be picked together, and choosing "No" removes the day's choices and tags. There is no protection field and no question about a partner's gender (Req 3.5). A No counts as an entry on the Calendar, is exported ("no" in CSV, `"happened": false` in JSON) and is not shared (see "Sharing categories").
 - The same screen opens for any past day from the Calendar, titled with that date.
 
 ##### Calendar (artboard "Calendar") — Req 2.4, 2.5, 5.1 to 5.4
@@ -653,8 +681,8 @@ The log button once today is logged (Req 2.1, 2.7, 11.1): it keeps the log butto
 - Seven switch rows, all off at first. Each row has a tile in the category's colour, the name and a one-line description:
   - Cycle phase and prediction: "Cycle day and your next predicted dates"
   - Bleed days (shown as "{Word} days"): "The days you log a {word}"
-  - Mood and energy: "Mood, energy and sleep"
-  - Pain and symptoms: "Pain and discharge"
+  - Mood and energy: "Mood, energy, sleep and activity"
+  - Pain and symptoms: "Pain, symptoms, discharge and digestion"
   - Sexual activity and sex drive: "Only if you track them"
   - Medication and hormones: "What you mark as taken"
   - Notes: "Only notes you mark as shareable"
@@ -682,7 +710,7 @@ The log button once today is logged (Req 2.1, 2.7, 11.1): it keeps the log butto
 - One screen, shown two ways. In viewer-only mode it is the only destination, with no tab bar, a Settings button by the title and the footer below. In tracker mode it is pushed from the row at the bottom of Circle, with the back link "Circle" in place of the Settings button (Settings is on Today) and no footer. The cards, their states and the syncing are the same both ways: it syncs only while it is open and the app is active.
 - Title "Shared with me", and "What people choose to share with you. Nothing here can be changed from your phone."
 - One card per person who shares, in the order the connections were made: avatar, the owner's name with their pronouns after it if they gave any (for example "Morgan · they/them"; not in the mockup), and "Updated just now" or "Last updated 2 hours ago" (the time of the Viewer's last sync).
-- Each shared category is a panel in its category colour, written with the owner's word (the sample owner Alex uses "visitor": "Next visitor in 5–8 days"). The next-bleed line counts days only while the whole predicted range is ahead ("in 1 day" for a count of one). From the range's first day to its last it says "Next visitor expected any day now", and once the range has passed it is left out.
+- Each shared category is a panel in its category colour, with the latest three days, each as the date then its values joined by " · ", such as "20 November · Calm, Happy · Energy: Okay · Physical activity: Walking". Several choices are joined with commas, in option order. Sexual activity shows its choices, then its tags, or "Yes" when there are none. The panels are written with the owner's word (the sample owner Alex uses "visitor": "Next visitor in 5–8 days"). The next-bleed line counts days only while the whole predicted range is ahead ("in 1 day" for a count of one). From the range's first day to its last it says "Next visitor expected any day now", and once the range has passed it is left out.
 - Offline: a banner inside the card, "You're offline. This is what {name} last shared." (Req 12.3)
 - Checking: "Checking for changes…" in place of the time, with grey placeholder lines (Req 12.4).
 - Nothing to show: "Nothing to show right now." The mockup gives this card the same "Updated" line as any other card, which is not required in the first version. This one card covers a category switched off, nothing logged, and the Viewer having been removed (Req 8.10, 8.16).
@@ -720,7 +748,7 @@ Each of these still needs a design before or during the build:
 - Person detail: switches, preview after the invite, and remove person (Req 8.8, 8.9, 8.16).
 - "Stop all sharing" confirmation (Req 8.15).
 - The Viewer's first run: open the link, enter the code, choose a display name, see the check code, wait for approval, and the "Couldn't connect yet" screen that lets the recipient enter the code again after a rejected bind. Both waiting screens have a "Remove this invite" button (Req 8.4, 8.12, 8.17).
-- Sex drive and sexual activity tracker cards (Req 3.5, 3.8), and adding a medication item.
+- Sex drive, sexual activity, symptoms, physical activity, digestion and stool, and pregnancy test cards, with their colours (Req 3.1, 3.5, 3.8, 3.9), and adding a medication item.
 - Dark appearance for all six themes (Req 11.6).
 - The Kiroween costume theme, with and without blood imagery (Req 7.9).
 - Error states from the "Error Handling" table.
@@ -864,8 +892,8 @@ Once a build with sharing reaches testers, the service must keep accepting the r
 | Table | Columns |
 |---|---|
 | `day_entry` | `day` (PK), `bleed_flow` (null, spotting, light, medium, heavy; null means not a bleed day), `has_bleed` bool, `origin` (user, onboarding), `updated_at` |
-| `tracker_def` | `id`, `builtin_kind`, `name`, `icon`, `enabled` |
-| `tracker_value` | `(tracker_id, day)` PK, `value` (for sexual activity: the row is a yes, `{"tags":[...]}` with optional user-defined tags, or a No, `{"happened":false,"tags":[]}`, which records that it didn't happen; Req 3.5) |
+| `tracker_def` | `id`, `builtin_kind`, `name`, `icon`, `enabled`. One row per built-in tracker. The symptoms, digestion and stool, physical activity and pregnancy test rows come from a later migration (v9), on with symptoms only, so stores made before it get those trackers with their defaults |
+| `tracker_value` | `(tracker_id, day)` PK, `value`. A one-choice tracker stores the option's raw value. A several-choice tracker (mood, symptoms, physical activity, discharge, digestion and stool) stores a JSON array of raw values in option order, never empty. Discharge was one choice before; a stored bare value still reads as a one-item selection, so no migration rewrites it. For sexual activity the row is a yes, `{"tags":[...]}` with optional user-defined tags and, when any are picked, `"choices":[...]`, or a No, `{"happened":false,"tags":[]}`, which records that it didn't happen and has no choices (Req 3.5) |
 | `medication_item` / `medication_taken` | item name; `(item_id, day)` |
 | `note` | `id`, `day`, `text`, `shareable` bool (default false) |
 | `pause_span` | `from_day`, `to_day` (null while open) |
@@ -912,7 +940,7 @@ Not present on the service, by design: labels, category settings, names, pronoun
 
 ### Export schema
 
-`{ "version": 1, "days": [...], "trackers": [...], "trackerValues": [...], "medications": [...], "notes": [...], "pauses": [...], "settings": {...}, "circle": [{ "label", "categories" }] }`. The CSV export has one row per day with a column per tracker, with RFC 4180 quoting for commas, quotes and newlines in notes.
+`{ "version": 2, "days": [...], "trackers": [...], "trackerValues": [...], "medications": [...], "notes": [...], "pauses": [...], "settings": {...}, "circle": [{ "label", "categories" }] }`. The CSV export has one row per day with a column per tracker, with RFC 4180 quoting for commas, quotes and newlines in notes. Version 2 adds the symptoms, physical activity, digestion and stool, pregnancy test and sexual activity choice columns, writes discharge as a list, and orders trackers as the daily entry does. Every tracker is exported, the pregnancy test included: the file is the user's own. The app has no import, so it reads only the current version.
 
 
 ## Correctness Properties
@@ -1163,8 +1191,8 @@ Property-based testing applies to `CycleCore` and `ShareCrypto`, which are pure 
 
 - The word screen offers period, bleed and a typed word, preselects "bleed", and refuses "cycle" in any letter case (Req 1.8, 1.11).
 - Onboarding is four screens at most, offers skip on every question, asks no excluded questions, and starts with no prediction (Req 1.1 to 1.4, 1.6, 1.8).
-- Copy lint over the whole catalogue: no banned gendered terms, no streak or guilt wording, no diagnosis, no "fertile" or "ovulation", and "pregnan" appears only in the "More reasons" list (Req 1.2, 1.3, 4.6, 6.3, 6.4, 7.1, 7.5, 11.9).
-- Defaults: sexual activity and sex drive are off; default theme is not pink; at least four themes; no heart, flower or figure symbols in the allow-list (Req 3.8, 7.3, 7.4).
+- Copy lint over the whole catalogue: no banned gendered terms, no streak or guilt wording, no diagnosis, no "fertile" or "ovulation", "pregnan" appears only in the "More reasons" list and in the pregnancy test tracker's own strings (its name, its choices and its Settings row), and nothing prompts anyone to take a test (Req 1.2, 1.3, 4.6, 6.3, 6.4, 7.1, 7.5, 11.9).
+- Defaults: sex drive, sexual activity, digestion and stool, physical activity and the pregnancy test are off, and symptoms is on; default theme is not pink; at least four themes; no heart, flower or figure symbols in the allow-list (Req 3.8, 7.3, 7.4).
 - Calendar mark shapes are pairwise distinct (Req 5.2).
 - Theme tokens: in all six neutral themes every text and background pair is at least 4.5:1, white on every tracker `strong` colour is at least 4.5:1, and the borders of fields and unselected options are at least 3:1 (Req 11.7).
 - Viewer cards: with a network path, a card shows the checking state until the first sync completes (Req 12.4).

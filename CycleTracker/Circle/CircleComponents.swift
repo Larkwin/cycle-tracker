@@ -150,21 +150,26 @@ struct CircleCategorySwitches: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(ShareCategory.allCases.enumerated()), id: \.element) { index, category in
-                if index > 0 { SettingsDivider() }
-                CircleCategoryRow(title: text.name(category), subtitle: text.help(category),
-                                  family: category.colorFamily, isOn: categories.contains(category)) { isOn in
-                    onChange(category, isOn)
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(spacing: 0) {
+                ForEach(Array(ShareCategory.allCases.enumerated()), id: \.element) { index, category in
+                    if index > 0 { SettingsDivider() }
+                    CircleCategoryRow(title: text.name(category), subtitle: text.help(category),
+                                      family: category.colorFamily, isOn: categories.contains(category)) { isOn in
+                        onChange(category, isOn)
+                    }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: theme.shapes.cardCornerRadius, style: .continuous)
+                    .fill(theme.colors.card)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: theme.shapes.cardCornerRadius, style: .continuous))
+            // Step 25f: a Viewer who sees "Cycle phase and prediction" can set
+            // an "expected soon" reminder about this person's owner.
+            SettingsNote(text(.circlePredictionReminderNote), symbol: .reminders)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: theme.shapes.cardCornerRadius, style: .continuous)
-                .fill(theme.colors.card)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: theme.shapes.cardCornerRadius, style: .continuous))
     }
 }
 

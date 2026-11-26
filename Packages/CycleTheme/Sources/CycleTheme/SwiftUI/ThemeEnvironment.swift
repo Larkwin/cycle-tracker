@@ -43,6 +43,19 @@ extension View {
         preferredColorScheme(theme.preferredColorScheme)
     }
 
+    /// The theme's pinned appearance, or `fallback` when it has none. For a
+    /// sheet in which the theme can change while it is open, as in Settings.
+    ///
+    /// A presented sheet keeps the last appearance asked of it. When its
+    /// preference goes from pinned back to none (nil), the window follows the
+    /// device again, but the open sheet stays as it was until it is shown
+    /// again. Pass the presenting view's `colorScheme` as `fallback`: the
+    /// sheet's preference then stays explicit, so it changes at once, and it
+    /// still follows the device, because the presenter does.
+    public func pinnedAppearance(_ theme: Theme, otherwise fallback: ColorScheme?) -> some View {
+        preferredColorScheme(theme.preferredColorScheme ?? fallback)
+    }
+
     /// Sets the font for a type role from the current theme, scaled with
     /// Dynamic Type.
     public func themeFont(_ role: TypeRole) -> some View {

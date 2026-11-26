@@ -73,7 +73,17 @@ enum CirclePreviewFixture {
                                currentCycleDay: 11, phase: .after, predictedRange: (today + 5)...(today + 8))),
                            .bleedDays: .bleedDays(days: (0..<5).map { SharedBleedDay(day: today - 14 + $0, flow: .medium) }),
                            .moodAndEnergy: .moodAndEnergy(days: [
-                               SharedMoodAndEnergyDay(day: today, mood: [.calm, .happy], energy: .okay, sleep: .good),
+                               SharedMoodAndEnergyDay(day: today, mood: [.calm, .happy], energy: .okay, sleep: .good,
+                                                      physicalActivity: [.walking, .yogaOrStretching]),
+                           ]),
+                           .painAndSymptoms: .painAndSymptoms(days: [
+                               SharedPainAndSymptomsDay(day: today - 1, pain: .mild, symptoms: [.cramps, .fatigue],
+                                                        discharge: [.creamy, .stretchy], digestion: [.bloating]),
+                           ]),
+                           .sexualActivityAndSexDrive: .sexualActivityAndSexDrive(days: [
+                               SharedSexualActivityDay(day: today - 2, sexDrive: .high,
+                                                       sexualActivity: SharedSexualActivity(choices: [.solo, .orgasm],
+                                                                                            tags: ["relaxed"])),
                            ]),
                            .notes: .notes(notes: [SharedNote(day: today - 1, text: "Feeling good after the walk.")]),
                        ])

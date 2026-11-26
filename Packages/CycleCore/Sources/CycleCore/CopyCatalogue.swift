@@ -12,10 +12,12 @@
 //   literally; the only exceptions are the word-choice options on the onboarding screen.
 // - No streak or guilt wording, no comparison to a norm, no condition names, no fertile
 //   window or ovulation wording.
-// - "Pregnancy" appears only in `Copy.moreReasonsList`.
+// - "Pregnancy" appears only in `Copy.moreReasonsList` and in the optional pregnancy
+//   test tracker's own strings, `Copy.pregnancyTestTracker`. Nothing prompts,
+//   reminds or suggests anyone to take a test (Req 7.5).
 // - Default reminder text is not here; see `discreetReminderText`.
 // - Some options under "Daily entry" are a proposal awaiting confirmation
-//   (design.md, open question 1).
+//   (design.md, open question 1); those added at step 25e are Diya's.
 
 /// Where a copy entry is used.
 public enum CopySection: String, CaseIterable, Sendable {
@@ -73,12 +75,23 @@ public enum Copy: String, CaseIterable, Sendable {
     case entrySubtitle
     case trackerFlow, flowSpotting, flowLight, flowMedium, flowHeavy
     case trackerPain, painNone, painMild, painModerate, painStrong
+    case trackerSymptoms, symptomCramps, symptomHeadache, symptomBackache, symptomTenderChest, symptomAcne
+    case symptomFatigue, symptomCravings, symptomHotFlushes, symptomBrainFog, symptomNone
     case trackerMood, moodPickAny, moodCalm, moodHappy, moodLow, moodIrritable
-    case moodAnxious, moodSensitive
+    case moodAnxious, moodSensitive, moodConfident, moodStressed, moodMoodSwings, moodUnmotivated
     case trackerEnergy, energyLow, energyOkay, energyHigh
     case trackerSleep, sleepPoor, sleepOkay, sleepGood
+    case trackerPhysicalActivity, activityWalking, activityRunning, activityCycling, activitySwimming
+    case activityYogaOrStretching, activityStrengthTraining, activityDancing, activityTeamSports, activityRestDay
     case trackerDischarge, dischargeNone, dischargeSticky, dischargeCreamy
     case dischargeWatery, dischargeOther
+    case dischargeStretchy, dischargeClumpy, dischargeUnusualColour, dischargeUnusualSmell
+    case trackerDigestion, digestionNausea, digestionBloating, digestionGas, digestionConstipation
+    case digestionDiarrhoea, digestionHeartburn, digestionStomachAche, digestionLossOfAppetite, digestionAllNormal
+    case trackerPregnancyTest, pregnancyTestPositive, pregnancyTestNegative, pregnancyTestUnclear
+    case pregnancyTestNeverShared
+    case sexualActivitySolo, sexualActivityPartnered, sexualActivityOral, sexualActivityAnal
+    case sexualActivityTouch, sexualActivityToys, sexualActivityOrgasm, sexualActivityNoOrgasm
     case trackerSexDrive, trackerSexualActivity
     case trackerMedication, medicationMarkTaken, medicationTaken, medicationAddItem
     case trackerNotes, noteShareSwitch, noteShareHelp
@@ -161,6 +174,11 @@ public enum Copy: String, CaseIterable, Sendable {
     case viewerCheckCodeTitle, viewerCheckCodeBody, viewerWaiting
     case viewerRemoveInvite, viewerCouldNotConnectTitle, viewerCouldNotConnectBody
     case viewerCodeField, viewerNamePlaceholder, viewerNotReached, viewerUnnamedOwner, viewerOfflineNoName
+    // A Viewer's reminder about one owner (step 25f; Req 10.7 to 10.11)
+    case viewerReminderRow, viewerReminderOff, viewerReminderSummaryOne, viewerReminderSummaryMany
+    case viewerReminderNoDate, viewerReminderTitle, viewerReminderTitleNoName, viewerReminderSwitch
+    case viewerReminderSwitchNoName, viewerReminderDaysBefore, viewerReminderNoDateNote
+    case circlePredictionReminderNote
 
     // MARK: Lock (Req 9.4, 9.5). Neutral: nothing here says what the app is for.
     case lockTitle, lockWrongPasscode, lockWrongPasscodeWait, lockTryAgainIn, lockTryAgainNow
@@ -170,12 +188,22 @@ public enum Copy: String, CaseIterable, Sendable {
     case passcodeSetTitle, passcodeSetBody, passcodeConfirmTitle, passcodeMismatch
     case passcodeCurrentTitle, passcodeNewTitle, passcodeTurnOffTitle, passcodeSaveFailed
 
-    /// The "More reasons" list, in display order (Req 4.5). The only entries allowed
-    /// to mention pregnancy (Req 7.5).
+    /// The "More reasons" list, in display order (Req 4.5). With
+    /// `pregnancyTestTracker`, the only entries allowed to mention pregnancy
+    /// (Req 7.5).
     public static let moreReasonsList: [Copy] = [
         .moreReasonsStress, .moreReasonsRoutine, .moreReasonsUnwell,
         .moreReasonsSleepEatingExercise, .moreReasonsPregnancy, .moreReasonsHormones,
         .moreReasonsOverTheYears,
+    ]
+
+    /// The optional pregnancy test tracker's own strings: its name, which is also
+    /// its Settings row, its choices, and the line saying it is never shared. The
+    /// only entries besides `moreReasonsList` allowed to mention pregnancy, and the
+    /// only ones allowed to name a test (Req 7.5).
+    public static let pregnancyTestTracker: [Copy] = [
+        .trackerPregnancyTest, .pregnancyTestPositive, .pregnancyTestNegative, .pregnancyTestUnclear,
+        .pregnancyTestNeverShared,
     ]
 
     /// The text with its placeholders, before `render`.
@@ -349,7 +377,22 @@ public enum Copy: String, CaseIterable, Sendable {
         case .painMild: (.dailyEntry, "Mild")
         case .painModerate: (.dailyEntry, "Moderate")
         case .painStrong: (.dailyEntry, "Strong")
+        // Added at step 25e, in Diya's wording (25 November): the symptoms,
+        // physical activity, digestion and stool, and pregnancy test trackers,
+        // the new mood and discharge options, and the sexual activity choices.
+        case .trackerSymptoms: (.dailyEntry, "Symptoms")
+        case .symptomCramps: (.dailyEntry, "Cramps")
+        case .symptomHeadache: (.dailyEntry, "Headache")
+        case .symptomBackache: (.dailyEntry, "Backache")
+        case .symptomTenderChest: (.dailyEntry, "Tender chest")
+        case .symptomAcne: (.dailyEntry, "Acne")
+        case .symptomFatigue: (.dailyEntry, "Fatigue")
+        case .symptomCravings: (.dailyEntry, "Cravings")
+        case .symptomHotFlushes: (.dailyEntry, "Hot flushes")
+        case .symptomBrainFog: (.dailyEntry, "Brain fog")
+        case .symptomNone: (.dailyEntry, "No symptoms")
         case .trackerMood: (.dailyEntry, "Mood")
+        // Under the title of every card that takes several choices.
         case .moodPickAny: (.dailyEntry, "Pick any")
         case .moodCalm: (.dailyEntry, "Calm")
         case .moodHappy: (.dailyEntry, "Happy")
@@ -357,6 +400,49 @@ public enum Copy: String, CaseIterable, Sendable {
         case .moodIrritable: (.dailyEntry, "Irritable")
         case .moodAnxious: (.dailyEntry, "Anxious")
         case .moodSensitive: (.dailyEntry, "Sensitive")
+        case .moodConfident: (.dailyEntry, "Confident")
+        case .moodStressed: (.dailyEntry, "Stressed")
+        case .moodMoodSwings: (.dailyEntry, "Mood swings")
+        case .moodUnmotivated: (.dailyEntry, "Unmotivated")
+        case .trackerPhysicalActivity: (.dailyEntry, "Physical activity")
+        case .activityWalking: (.dailyEntry, "Walking")
+        case .activityRunning: (.dailyEntry, "Running")
+        case .activityCycling: (.dailyEntry, "Cycling")
+        case .activitySwimming: (.dailyEntry, "Swimming")
+        case .activityYogaOrStretching: (.dailyEntry, "Yoga or stretching")
+        case .activityStrengthTraining: (.dailyEntry, "Strength training")
+        case .activityDancing: (.dailyEntry, "Dancing")
+        case .activityTeamSports: (.dailyEntry, "Team sports")
+        case .activityRestDay: (.dailyEntry, "Rest day")
+        case .dischargeStretchy: (.dailyEntry, "Stretchy")
+        case .dischargeClumpy: (.dailyEntry, "Clumpy")
+        case .dischargeUnusualColour: (.dailyEntry, "Unusual colour")
+        case .dischargeUnusualSmell: (.dailyEntry, "Unusual smell")
+        case .trackerDigestion: (.dailyEntry, "Digestion and stool")
+        case .digestionNausea: (.dailyEntry, "Nausea")
+        case .digestionBloating: (.dailyEntry, "Bloating")
+        case .digestionGas: (.dailyEntry, "Gas")
+        case .digestionConstipation: (.dailyEntry, "Constipation")
+        case .digestionDiarrhoea: (.dailyEntry, "Diarrhoea")
+        case .digestionHeartburn: (.dailyEntry, "Heartburn")
+        case .digestionStomachAche: (.dailyEntry, "Stomach ache")
+        case .digestionLossOfAppetite: (.dailyEntry, "Loss of appetite")
+        case .digestionAllNormal: (.dailyEntry, "All normal")
+        case .trackerPregnancyTest: (.dailyEntry, "Pregnancy test")
+        case .pregnancyTestPositive: (.dailyEntry, "Positive")
+        case .pregnancyTestNegative: (.dailyEntry, "Negative")
+        case .pregnancyTestUnclear: (.dailyEntry, "Unclear")
+        // Under the pregnancy test card's title and its Settings row. Draft:
+        // listed in docs/end-of-cycle-checks.md, "Draft copy needs a review".
+        case .pregnancyTestNeverShared: (.dailyEntry, "Only you can see this for now. Sharing is coming in a future update.")
+        case .sexualActivitySolo: (.dailyEntry, "Solo")
+        case .sexualActivityPartnered: (.dailyEntry, "Partnered")
+        case .sexualActivityOral: (.dailyEntry, "Oral")
+        case .sexualActivityAnal: (.dailyEntry, "Anal")
+        case .sexualActivityTouch: (.dailyEntry, "Touch")
+        case .sexualActivityToys: (.dailyEntry, "Toys")
+        case .sexualActivityOrgasm: (.dailyEntry, "Orgasm")
+        case .sexualActivityNoOrgasm: (.dailyEntry, "No orgasm")
         case .trackerEnergy: (.dailyEntry, "Energy")
         case .energyLow: (.dailyEntry, "Low")
         case .energyOkay: (.dailyEntry, "Okay")
@@ -553,9 +639,11 @@ public enum Copy: String, CaseIterable, Sendable {
         case .categoryBleedDays: (.circle, "{Bleed} days")
         case .categoryBleedDaysHelp: (.circle, "The days you log your {bleed}")
         case .categoryMoodEnergy: (.circle, "Mood and energy")
-        case .categoryMoodEnergyHelp: (.circle, "Mood, energy and sleep")
+        // Changed at step 25e in Diya's wording, with the trackers these
+        // categories now carry.
+        case .categoryMoodEnergyHelp: (.circle, "Mood, energy, sleep and activity")
         case .categoryPainSymptoms: (.circle, "Pain and symptoms")
-        case .categoryPainSymptomsHelp: (.circle, "Pain and discharge")
+        case .categoryPainSymptomsHelp: (.circle, "Pain, symptoms, discharge and digestion")
         case .categorySexual: (.circle, "Sexual activity and sex drive")
         case .categorySexualHelp: (.circle, "Only if you track them")
         case .categoryMedication: (.circle, "Medication and hormones")
@@ -654,6 +742,18 @@ public enum Copy: String, CaseIterable, Sendable {
             (.viewer, "Couldn’t reach the server. The app keeps trying while this screen is open, and each time the app opens.")
         case .viewerUnnamedOwner: (.viewer, "Someone who shares with you")
         case .viewerOfflineNoName: (.viewer, "You’re offline. This is what was last shared.")
+        case .viewerReminderRow: (.viewer, "Reminder")
+        case .viewerReminderOff: (.viewer, "Off")
+        case .viewerReminderSummaryOne: (.viewer, "1 day before, {time}")
+        case .viewerReminderSummaryMany: (.viewer, "{count} days before, {time}")
+        case .viewerReminderNoDate: (.viewer, "No upcoming date")
+        case .viewerReminderTitle: (.viewer, "Reminder for {name}")
+        case .viewerReminderTitleNoName: (.viewer, "Reminder")
+        case .viewerReminderSwitch: (.viewer, "Remind me before {name}’s next {bleed}")
+        case .viewerReminderSwitchNoName: (.viewer, "Remind me before the next {bleed}")
+        case .viewerReminderDaysBefore: (.viewer, "Days before")
+        case .viewerReminderNoDateNote: (.viewer, "There’s no upcoming date right now, so nothing is planned. The reminder keeps your choices.")
+        case .circlePredictionReminderNote: (.circle, "People who see your prediction can set a reminder for it.")
 
         // Lock screen and passcode flows (Req 9.4, 9.5). Shown before anything is
         // unlocked, so no entry names the app's purpose, the user or their data.

@@ -28,15 +28,19 @@ public typealias TrackerID = BuiltinTracker
 /// One tracker's value on one day, for `LogStore.setTracker`.
 public enum TrackerValue: Hashable, Sendable {
     case pain(PainLevel)
-    /// An empty set is the same as clearing the tracker.
+    /// For every set of choices: an empty set is the same as clearing the tracker.
+    case symptoms(Set<Symptom>)
     case mood(Set<Mood>)
     case energy(EnergyLevel)
     case sleep(SleepQuality)
-    case discharge(Discharge)
+    case physicalActivity(Set<PhysicalActivity>)
+    case discharge(Set<Discharge>)
+    case digestion(Set<Digestion>)
     case sexDrive(SexDriveLevel)
-    /// Activity happened, with optional tags, or "No" (`SexualActivity.no`)
-    /// (Req 3.5).
+    /// Activity happened, with optional choices and tags, or "No"
+    /// (`SexualActivity.no`) (Req 3.5).
     case sexualActivity(SexualActivity)
+    case pregnancyTest(PregnancyTestResult)
     /// Replaces the set of medication items taken that day, by
     /// `MedicationItem.id`. An empty set is the same as clearing the tracker.
     case medication(Set<UUID>)
@@ -45,12 +49,16 @@ public enum TrackerValue: Hashable, Sendable {
     public var tracker: TrackerID {
         switch self {
         case .pain: .pain
+        case .symptoms: .symptoms
         case .mood: .mood
         case .energy: .energy
         case .sleep: .sleep
+        case .physicalActivity: .physicalActivity
         case .discharge: .discharge
+        case .digestion: .digestion
         case .sexDrive: .sexDrive
         case .sexualActivity: .sexualActivity
+        case .pregnancyTest: .pregnancyTest
         case .medication: .medication
         }
     }

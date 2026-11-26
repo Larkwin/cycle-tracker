@@ -66,6 +66,8 @@ struct TrackerRootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    /// The window's colour scheme, for Settings while the theme pins none.
+    @Environment(\.colorScheme) private var colorScheme
 
     init(models: TrackerModels, lock: AppLock, startTab: AppTab = .today, startUp: StartUpLaunch = .none) {
         self.models = models
@@ -109,7 +111,8 @@ struct TrackerRootView: View {
         }
         .environment(\.sheetShielded, lock.isShielded)
         .sheet(item: $settings, onDismiss: playRequestedStartUp) { request in
-            SettingsScreen(model: request.model, initialPage: request.page, onPlayStartUp: requestStartUp) {
+            SettingsScreen(model: request.model, initialPage: request.page, onPlayStartUp: requestStartUp,
+                           presenterColorScheme: colorScheme) {
                 settings = nil
             }
             // The gate's own shield cannot cover a sheet; `SceneShield` covers
@@ -121,6 +124,14 @@ struct TrackerRootView: View {
                     LockShieldView()
                 }
             }
+        }
+        // A tap on a Viewer reminder (step 25f): the Circle, then "Shared with me".
+        // In every build, not only Debug.
+        .onChange(of: NotificationTaps.shared.opensSharedWithMe, initial: true) { _, opens in
+            guard opens, NotificationTaps.shared.takeSharedWithMe() else { return }
+            selection = .circle
+            path.removeAll()
+            openSharedWithMe()
         }
         #if DEBUG
         .onAppear(perform: openDebugScreen)

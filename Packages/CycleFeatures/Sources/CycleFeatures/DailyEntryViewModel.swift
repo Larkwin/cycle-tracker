@@ -40,22 +40,33 @@ import Observation
 //   failed text save keeps what was typed, shows the failure and saves again
 //   on the next keystroke or on close.
 
-/// A card on the daily entry, in display order.
+/// The daily entry's cards, in display order (Req 3.1): the trackers' order,
+/// `BuiltinTracker.allCases`, with the bleed card in flow's place.
 public enum DailyEntryCard: String, CaseIterable, Hashable, Sendable {
     /// "{Bleed} flow": the bleed-day switch, and the flow levels when the flow
     /// tracker is on. Always shown.
     case bleed
     case pain
+    /// Pick any; "No symptoms" stands alone.
+    case symptoms
     /// Pick any.
     case mood
     case energy
     case sleep
+    /// Off by default (Req 3.8). Pick any; "Rest day" stands alone.
+    case physicalActivity
+    /// Pick any; "None" stands alone.
     case discharge
+    /// "Digestion and stool". Off by default (Req 3.8). Pick any; "All
+    /// normal" stands alone.
+    case digestion
     /// Off by default (Req 3.8).
     case sexDrive
-    /// Off by default (Req 3.8). Yes or no, plus optional tags with a yes
-    /// (Req 3.5).
+    /// Off by default (Req 3.8). Yes or no, plus built-in choices and
+    /// optional tags with a yes (Req 3.5).
     case sexualActivity
+    /// Off by default (Req 3.8). One choice. Never shared (Req 7.5).
+    case pregnancyTest
     /// Medication and hormones (Req 3.6).
     case medication
     case notes
@@ -66,12 +77,16 @@ public enum DailyEntryCard: String, CaseIterable, Hashable, Sendable {
         switch self {
         case .bleed: .flow
         case .pain: .pain
+        case .symptoms: .symptoms
         case .mood: .mood
         case .energy: .energy
         case .sleep: .sleep
+        case .physicalActivity: .physicalActivity
         case .discharge: .discharge
+        case .digestion: .digestion
         case .sexDrive: .sexDrive
         case .sexualActivity: .sexualActivity
+        case .pregnancyTest: .pregnancyTest
         case .medication: .medication
         case .notes: .notes
         }
@@ -148,12 +163,16 @@ public struct DailyEntryContent: Hashable, Sendable {
         var visible = stored
         if !trackers.isEnabled(.flow) { visible.bleed?.flow = nil }
         if !trackers.isEnabled(.pain) { visible.pain = nil }
+        if !trackers.isEnabled(.symptoms) { visible.symptoms = [] }
         if !trackers.isEnabled(.mood) { visible.mood = [] }
         if !trackers.isEnabled(.energy) { visible.energy = nil }
         if !trackers.isEnabled(.sleep) { visible.sleep = nil }
-        if !trackers.isEnabled(.discharge) { visible.discharge = nil }
+        if !trackers.isEnabled(.physicalActivity) { visible.physicalActivity = [] }
+        if !trackers.isEnabled(.discharge) { visible.discharge = [] }
+        if !trackers.isEnabled(.digestion) { visible.digestion = [] }
         if !trackers.isEnabled(.sexDrive) { visible.sexDrive = nil }
         if !trackers.isEnabled(.sexualActivity) { visible.sexualActivity = nil }
+        if !trackers.isEnabled(.pregnancyTest) { visible.pregnancyTest = nil }
         if !trackers.isEnabled(.medication) { visible.medicationsTaken = [] }
         if !trackers.isEnabled(.notes) { visible.notes = [] }
 
@@ -323,30 +342,58 @@ public final class DailyEntryViewModel {
         await saveTracker(.sleep, current.sleep == quality ? nil : .sleep(quality))
     }
 
-    public func toggleDischarge(_ discharge: Discharge) async {
-        guard let current = editableEntry(for: .discharge) else { return }
-        await saveTracker(.discharge, current.discharge == discharge ? nil : .discharge(discharge))
-    }
-
     public func toggleSexDrive(_ level: SexDriveLevel) async {
         guard let current = editableEntry(for: .sexDrive) else { return }
         await saveTracker(.sexDrive, current.sexDrive == level ? nil : .sexDrive(level))
     }
 
-    // MARK: Mood: pick any
+    /// Positive, Negative or Unclear. Never shared (Req 7.5, 8.5).
+    public func togglePregnancyTest(_ result: PregnancyTestResult) async {
+        guard let current = editableEntry(for: .pregnancyTest) else { return }
+        await saveTracker(.pregnancyTest, current.pregnancyTest == result ? nil : .pregnancyTest(result))
+    }
 
-    /// Adds or removes one mood. Removing the last one clears the tracker.
+    // MARK: Several choices: pick any (Req 3.9)
+    //
+    // Each tap adds or removes one choice, and removing the last one clears the
+    // tracker. A stand-alone choice ("No symptoms", "All normal", "Rest day",
+    // discharge's "None") clears the others, and any other choice clears it
+    // (`Set.toggling`).
+
+    public func toggleSymptom(_ symptom: Symptom) async {
+        guard let current = editableEntry(for: .symptoms) else { return }
+        let next = current.symptoms.toggling(symptom)
+        await saveTracker(.symptoms, next.isEmpty ? nil : .symptoms(next))
+    }
+
     public func toggleMood(_ mood: Mood) async {
         guard let current = editableEntry(for: .mood) else { return }
-        var moods = current.mood
-        if moods.remove(mood) == nil { moods.insert(mood) }
-        await saveTracker(.mood, moods.isEmpty ? nil : .mood(moods))
+        let next = current.mood.toggling(mood)
+        await saveTracker(.mood, next.isEmpty ? nil : .mood(next))
+    }
+
+    public func togglePhysicalActivity(_ activity: PhysicalActivity) async {
+        guard let current = editableEntry(for: .physicalActivity) else { return }
+        let next = current.physicalActivity.toggling(activity)
+        await saveTracker(.physicalActivity, next.isEmpty ? nil : .physicalActivity(next))
+    }
+
+    public func toggleDischarge(_ discharge: Discharge) async {
+        guard let current = editableEntry(for: .discharge) else { return }
+        let next = current.discharge.toggling(discharge)
+        await saveTracker(.discharge, next.isEmpty ? nil : .discharge(next))
+    }
+
+    public func toggleDigestion(_ digestion: Digestion) async {
+        guard let current = editableEntry(for: .digestion) else { return }
+        let next = current.digestion.toggling(digestion)
+        await saveTracker(.digestion, next.isEmpty ? nil : .digestion(next))
     }
 
     // MARK: Sexual activity: yes or no, and optional tags (Req 3.5)
 
     /// "Yes": records that activity happened, or clears it when it is the
-    /// chosen answer, tags included. After "No" it records the yes.
+    /// chosen answer, choices and tags included. After "No" it records the yes.
     public func toggleSexualActivity() async {
         guard let current = editableEntry(for: .sexualActivity) else { return }
         let isYes = current.sexualActivity?.happened == true
@@ -355,10 +402,20 @@ public final class DailyEntryViewModel {
 
     /// "No": records that activity didn't happen (step 25c), or clears it when
     /// it is the chosen answer. After a yes it records the no, and the day's
-    /// tags go.
+    /// choices and tags go.
     public func toggleNoSexualActivity() async {
         guard let current = editableEntry(for: .sexualActivity) else { return }
         await saveTracker(.sexualActivity, current.sexualActivity == .no ? nil : .sexualActivity(.no))
+    }
+
+    /// Adds or removes one built-in choice (Solo, Partnered, …), which can be
+    /// picked together. Adding one also records the yes, also after "No";
+    /// removing the last one keeps the yes.
+    public func toggleActivityChoice(_ choice: SexualActivityChoice) async {
+        guard let current = editableEntry(for: .sexualActivity) else { return }
+        var activity = current.sexualActivity ?? SexualActivity()
+        activity.choices = activity.choices.toggling(choice)
+        await saveTracker(.sexualActivity, .sexualActivity(activity))
     }
 
     /// Adds or removes a tag on the day. Adding one also records the yes, also
@@ -371,7 +428,9 @@ public final class DailyEntryViewModel {
     }
 
     /// Adds a tag the user typed, trimmed. A tag already used on another day
-    /// in a different letter case keeps that spelling.
+    /// in a different letter case keeps that spelling. Text that matches a
+    /// built-in choice in any letter case, such as "solo", picks that choice
+    /// instead, so the card never shows a tag beside the same choice.
     ///
     /// - Returns: false, with nothing written, for a name with no visible
     ///   characters. True otherwise, including when the save fails, which
@@ -381,6 +440,15 @@ public final class DailyEntryViewModel {
         let trimmed = Self.trimmed(typed)
         guard !trimmed.isEmpty else { return false }
         guard let current = editableEntry(for: .sexualActivity) else { return false }
+        if let choice = SexualActivityChoice.allCases.first(where: {
+            $0.copy.template.caseInsensitiveCompare(trimmed) == .orderedSame
+        }) {
+            var activity = current.sexualActivity ?? SexualActivity()
+            guard !activity.choices.contains(choice) else { return true }
+            activity.choices = activity.choices.toggling(choice)
+            await saveTracker(.sexualActivity, .sexualActivity(activity))
+            return true
+        }
         let known = content?.activityTags.first { $0.caseInsensitiveCompare(trimmed) == .orderedSame }
         let tag = known ?? trimmed
         var activity = current.sexualActivity ?? SexualActivity()
@@ -799,18 +867,26 @@ extension DayEntry {
         switch (id, value) {
         case (.pain, .pain(let level)?): pain = level
         case (.pain, _): pain = nil
+        case (.symptoms, .symptoms(let value)?): symptoms = value
+        case (.symptoms, _): symptoms = []
         case (.mood, .mood(let moods)?): mood = moods
         case (.mood, _): mood = []
         case (.energy, .energy(let level)?): energy = level
         case (.energy, _): energy = nil
         case (.sleep, .sleep(let quality)?): sleep = quality
         case (.sleep, _): sleep = nil
-        case (.discharge, .discharge(let discharge)?): self.discharge = discharge
-        case (.discharge, _): discharge = nil
+        case (.physicalActivity, .physicalActivity(let value)?): physicalActivity = value
+        case (.physicalActivity, _): physicalActivity = []
+        case (.discharge, .discharge(let value)?): discharge = value
+        case (.discharge, _): discharge = []
+        case (.digestion, .digestion(let value)?): digestion = value
+        case (.digestion, _): digestion = []
         case (.sexDrive, .sexDrive(let level)?): sexDrive = level
         case (.sexDrive, _): sexDrive = nil
         case (.sexualActivity, .sexualActivity(let activity)?): sexualActivity = activity
         case (.sexualActivity, _): sexualActivity = nil
+        case (.pregnancyTest, .pregnancyTest(let result)?): pregnancyTest = result
+        case (.pregnancyTest, _): pregnancyTest = nil
         case (.flow, _), (.medication, _), (.notes, _): break
         }
     }

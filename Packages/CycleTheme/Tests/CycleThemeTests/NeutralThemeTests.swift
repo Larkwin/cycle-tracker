@@ -59,8 +59,15 @@ final class NeutralThemeTests: XCTestCase {
         // A category with several trackers uses its first tracker's colours.
         let firstTrackers: [BuiltinTracker] = [.flow, .mood, .pain, .sexDrive, .sexualActivity, .medication, .notes]
         for tracker in firstTrackers {
-            XCTAssertEqual(tracker.shareCategory.colorFamily, tracker.colorFamily, "\(tracker)")
+            XCTAssertEqual(tracker.shareCategory?.colorFamily, tracker.colorFamily, "\(tracker)")
         }
         XCTAssertEqual(standard[ShareCategory.cycleAndPrediction.colorFamily].strong.hex, "#4A4FC4")
+        // The trackers added at step 25e borrow a family until they are designed
+        // (design.md, the tracker colour table).
+        XCTAssertEqual(BuiltinTracker.symptoms.colorFamily, .pain)
+        XCTAssertEqual(BuiltinTracker.physicalActivity.colorFamily, .energy)
+        XCTAssertEqual(BuiltinTracker.digestion.colorFamily, .discharge)
+        XCTAssertEqual(BuiltinTracker.pregnancyTest.colorFamily, .notes)
+        XCTAssertNil(BuiltinTracker.pregnancyTest.shareCategory)
     }
 }

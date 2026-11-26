@@ -13,8 +13,9 @@ import Foundation
 //   `.unsupportedVersion`, so a newer file with a different shape gets a clear error
 //   rather than a parse failure.
 // - Output is deterministic, so exports diff cleanly: days sorted by date, JSON keys
-//   sorted, and sets written in a fixed order (moods, trackers and categories in
-//   declaration order, tags sorted, medication items by name then id). Arrays keep the
+//   sorted, and sets written in a fixed order (the choices of every several-choice
+//   tracker, trackers and categories in declaration order, tags sorted, medication
+//   items by name then id). Arrays keep the
 //   order they are given in (the notes on a day, medication items, pauses, the Circle),
 //   because that order is part of the data.
 // - Dates are ISO 8601 calendar dates, YYYY-MM-DD. Years outside 0000 to 9999 use the
@@ -153,9 +154,9 @@ public enum ExportCodecError: Error, Equatable, Sendable {
     /// row. The text says where.
     case malformed(String)
 
-    /// CSV: the first row is not the 20 column names in their order.
+    /// CSV: the first row is not the 25 column names in their order.
     case invalidHeader
-    /// CSV: a row with `count` fields instead of 20.
+    /// CSV: a row with `count` fields instead of 25.
     case wrongColumnCount(row: Int, count: Int)
     /// CSV: a quoted field with no closing quote before the end of the file. `row` is
     /// where the field starts.
@@ -191,17 +192,20 @@ public enum ExportCodecError: Error, Equatable, Sendable {
 
 public enum ExportCodec {
     /// The format version written by `encodeJSON` and `encodeCSV`, and the only one
-    /// `decodeJSON` and `decodeCSV` read.
-    public static let currentVersion = 1
+    /// `decodeJSON` and `decodeCSV` read. 2 since the symptoms, physical activity,
+    /// digestion and pregnancy test trackers and the sexual activity choices were
+    /// added, discharge became a list and the trackers took the daily entry's order.
+    /// The app has no import, so no older version is read.
+    public static let currentVersion = 2
 
     /// The export as UTF-8 JSON: pretty-printed with sorted keys, so equal bundles give
     /// equal bytes.
     ///
-    /// Layout of version 1 (key order in the file is alphabetical):
+    /// Layout of version 2 (key order in the file is alphabetical):
     ///
     /// ```
     /// {
-    ///   "version": 1,
+    ///   "version": 2,
     ///   "days": [{ "date": "2026-11-01", "bleed": { "flow": "light", "origin": "user" } }],
     ///   "trackers": [{ "tracker": "flow", "enabled": true }, ...],
     ///   "trackerValues": [{ "date": "2026-11-01", "tracker": "pain", "value": "mild" }, ...],
@@ -220,9 +224,11 @@ public enum ExportCodec {
     /// - `trackers` has every built-in tracker in declaration order.
     /// - `trackerValues` has one record per logged value, sorted by date and then by
     ///   tracker in declaration order. `value` depends on the tracker: the option's raw
-    ///   value for pain, energy, sleep, discharge and sex drive; an array of raw values
-    ///   for mood; `{ "tags": [...] }` for sexual activity (the record itself is the yes
-    ///   flag); an array of `{ "id", "name" }` items for medication. Flow is in `days`
+    ///   value for pain, energy, sleep, sex drive and the pregnancy test; an array of raw
+    ///   values in declaration order for symptoms, mood, physical activity, discharge and
+    ///   digestion; `{ "choices": [...], "tags": [...] }` for sexual activity (the record
+    ///   itself is the yes flag), with `"happened": false` and both lists empty for a
+    ///   "No"; an array of `{ "id", "name" }` items for medication. Flow is in `days`
     ///   and notes are in `notes`.
     /// - `medications` lists every item the user added, taken or not.
     /// - `notes` is sorted by date, keeping each day's own order.
@@ -254,19 +260,20 @@ public enum ExportCodec {
 
     /// The export as CSV text (RFC 4180). The app writes it as UTF-8.
     ///
-    /// Layout of version 1:
+    /// Layout of version 2:
     ///
     /// - Records end with CRLF, the last one included. The first record is the header.
     ///   A field is quoted when it contains a comma, a double quote, CR or LF, and a
     ///   double quote inside it is doubled. Every other field is written as it is.
     ///   Fields that start with "=" or "+" are not altered, so the file round-trips; a
     ///   spreadsheet may treat them as formulas.
-    /// - The columns, always these 20 in this order:
-    ///   `record, date, bleed, flow, bleedOrigin, pain, mood, energy, sleep, discharge,
-    ///   sexDrive, sexualActivity, sexualActivityTags, medication, notes, noteShareable,
-    ///   medicationIds, noteIds, key, value`.
+    /// - The columns, always these 25 in this order:
+    ///   `record, date, bleed, flow, bleedOrigin, pain, symptoms, mood, energy, sleep,
+    ///   physicalActivity, discharge, digestion, sexDrive, sexualActivity,
+    ///   sexualActivityChoices, sexualActivityTags, pregnancyTest, medication, notes,
+    ///   noteShareable, medicationIds, noteIds, key, value`.
     /// - `record` says what the row holds. Rows come in this order:
-    ///   - `version`: one row; `value` is the format version, "1".
+    ///   - `version`: one row; `value` is the format version, "2".
     ///   - `day`: one row per day in the bundle, sorted by date, using `date` to
     ///     `noteIds`. A day with nothing logged still has a row.
     ///   - `tracker`: one row per built-in tracker in declaration order; `key` is the
@@ -287,9 +294,11 @@ public enum ExportCodec {
     /// - Day cells. An empty cell means nothing logged. `date` is YYYY-MM-DD. `bleed` is
     ///   "yes" on a bleed day; `flow` is the flow level and `bleedOrigin` "user" or
     ///   "onboarding" (both empty when there is no bleed). Single-choice trackers hold
-    ///   the option's raw value. `mood` is a list of raw values in declaration order.
-    ///   `sexualActivity` is "yes" when activity was logged and "no" for a "No" (it
-    ///   didn't happen), and `sexualActivityTags` the tags of a yes, sorted.
+    ///   the option's raw value. `symptoms`, `mood`, `physicalActivity`, `discharge` and
+    ///   `digestion` are lists of raw values in declaration order. `sexualActivity` is
+    ///   "yes" when activity was logged and "no" for a "No" (it didn't happen), and
+    ///   `sexualActivityChoices` and `sexualActivityTags` the built-in choices of a yes,
+    ///   in declaration order, and its tags, sorted.
     ///   `medication` and `medicationIds` are parallel lists of the
     ///   names and ids of the items taken, sorted by name then id. `notes`,
     ///   `noteShareable` ("yes" or "no") and `noteIds` are parallel lists, in the day's
@@ -339,7 +348,7 @@ public enum ExportCodec {
     ///   `.missingVersion`.
     /// - After the version row, rows may come in any order. Medication, pause and Circle
     ///   rows keep the order they are in.
-    /// - Everything else must be something `encodeCSV` could have written: the 20
+    /// - Everything else must be something `encodeCSV` could have written: the 25
     ///   columns, known row kinds and setting names, valid values and list escapes,
     ///   parallel lists of the same length, and empty cells wherever the row's kind has
     ///   nothing. Each day, tracker and setting may appear once. Every setting that
@@ -378,38 +387,50 @@ public enum ExportCodec {
 /// notes have their own list, so neither is a case here.
 enum ExportTrackerValue: Hashable, Sendable {
     case pain(PainLevel)
+    case symptoms(Set<Symptom>)
     case mood(Set<Mood>)
     case energy(EnergyLevel)
     case sleep(SleepQuality)
-    case discharge(Discharge)
+    case physicalActivity(Set<PhysicalActivity>)
+    case discharge(Set<Discharge>)
+    case digestion(Set<Digestion>)
     case sexDrive(SexDriveLevel)
     case sexualActivity(SexualActivity)
+    case pregnancyTest(PregnancyTestResult)
     case medication(Set<MedicationItem>)
 
     var tracker: BuiltinTracker {
         switch self {
         case .pain: .pain
+        case .symptoms: .symptoms
         case .mood: .mood
         case .energy: .energy
         case .sleep: .sleep
+        case .physicalActivity: .physicalActivity
         case .discharge: .discharge
+        case .digestion: .digestion
         case .sexDrive: .sexDrive
         case .sexualActivity: .sexualActivity
+        case .pregnancyTest: .pregnancyTest
         case .medication: .medication
         }
     }
 
-    /// The values logged on `entry`, in `BuiltinTracker.allCases` order. An empty mood
-    /// set or an empty medication set is nothing logged.
+    /// The values logged on `entry`, in `BuiltinTracker.allCases` order. An empty set
+    /// of choices or of medication items is nothing logged.
     static func values(of entry: DayEntry) -> [ExportTrackerValue] {
         var values: [ExportTrackerValue] = []
         if let pain = entry.pain { values.append(.pain(pain)) }
+        if !entry.symptoms.isEmpty { values.append(.symptoms(entry.symptoms)) }
         if !entry.mood.isEmpty { values.append(.mood(entry.mood)) }
         if let energy = entry.energy { values.append(.energy(energy)) }
         if let sleep = entry.sleep { values.append(.sleep(sleep)) }
-        if let discharge = entry.discharge { values.append(.discharge(discharge)) }
+        if !entry.physicalActivity.isEmpty { values.append(.physicalActivity(entry.physicalActivity)) }
+        if !entry.discharge.isEmpty { values.append(.discharge(entry.discharge)) }
+        if !entry.digestion.isEmpty { values.append(.digestion(entry.digestion)) }
         if let sexDrive = entry.sexDrive { values.append(.sexDrive(sexDrive)) }
         if let activity = entry.sexualActivity { values.append(.sexualActivity(activity)) }
+        if let result = entry.pregnancyTest { values.append(.pregnancyTest(result)) }
         if !entry.medicationsTaken.isEmpty { values.append(.medication(entry.medicationsTaken)) }
         return values
     }
@@ -417,20 +438,25 @@ enum ExportTrackerValue: Hashable, Sendable {
     func apply(to entry: inout DayEntry) {
         switch self {
         case .pain(let value): entry.pain = value
+        case .symptoms(let value): entry.symptoms = value
         case .mood(let value): entry.mood = value
         case .energy(let value): entry.energy = value
         case .sleep(let value): entry.sleep = value
+        case .physicalActivity(let value): entry.physicalActivity = value
         case .discharge(let value): entry.discharge = value
+        case .digestion(let value): entry.digestion = value
         case .sexDrive(let value): entry.sexDrive = value
         case .sexualActivity(let value): entry.sexualActivity = value
+        case .pregnancyTest(let value): entry.pregnancyTest = value
         case .medication(let value): entry.medicationsTaken = value
         }
     }
 }
 
 extension ExportCodec {
-    static func ordered(_ moods: Set<Mood>) -> [Mood] {
-        Mood.allCases.filter(moods.contains)
+    /// The choices in declaration order.
+    static func ordered<Option: SeveralChoiceOption>(_ choices: Set<Option>) -> [Option] {
+        choices.ordered
     }
 
     static func ordered(_ categories: Set<ShareCategory>) -> [ShareCategory] {
@@ -612,12 +638,13 @@ private struct JSONCircleMember: Codable {
     var categories: [ShareCategory]
 }
 
-/// `{ "tags": [...] }` when it happened, and `{ "happened": false, "tags": [] }`
-/// for "No". A file written before "No" existed has no `happened` and reads as
-/// a yes.
+/// `{ "choices": [...], "tags": [...] }` when it happened, and
+/// `{ "choices": [], "happened": false, "tags": [] }` for "No". Without
+/// `happened` it reads as a yes, and without `choices` as no choices.
 private struct JSONSexualActivity: Codable {
     /// Present only for "No", as false.
     var happened: Bool?
+    var choices: [SexualActivityChoice]?
     var tags: [String]
 }
 
@@ -641,16 +668,28 @@ private struct JSONTrackerValue: Codable {
         try container.encode(value.tracker, forKey: .tracker)
         switch value {
         case .pain(let level): try container.encode(level, forKey: .value)
-        case .mood(let moods): try container.encode(ExportCodec.ordered(moods), forKey: .value)
+        case .symptoms(let symptoms): try container.encode(symptoms.ordered, forKey: .value)
+        case .mood(let moods): try container.encode(moods.ordered, forKey: .value)
         case .energy(let level): try container.encode(level, forKey: .value)
         case .sleep(let quality): try container.encode(quality, forKey: .value)
-        case .discharge(let discharge): try container.encode(discharge, forKey: .value)
+        case .physicalActivity(let activity): try container.encode(activity.ordered, forKey: .value)
+        case .discharge(let discharge): try container.encode(discharge.ordered, forKey: .value)
+        case .digestion(let digestion): try container.encode(digestion.ordered, forKey: .value)
         case .sexDrive(let level): try container.encode(level, forKey: .value)
         case .sexualActivity(let activity):
             try container.encode(JSONSexualActivity(happened: activity.happened ? nil : false,
+                                                    choices: activity.choices.ordered,
                                                     tags: activity.tags.sorted()), forKey: .value)
+        case .pregnancyTest(let result): try container.encode(result, forKey: .value)
         case .medication(let items): try container.encode(ExportCodec.ordered(items), forKey: .value)
         }
+    }
+
+    /// The choices of a several-choice tracker, from an array of raw values.
+    private static func choices<Option: SeveralChoiceOption & Decodable>(
+        _ type: Option.Type, _ container: KeyedDecodingContainer<CodingKeys>
+    ) throws -> Set<Option> {
+        Set(try container.decode([Option].self, forKey: .value))
     }
 
     init(from decoder: any Decoder) throws {
@@ -661,22 +700,28 @@ private struct JSONTrackerValue: Codable {
         case .flow, .notes:
             throw ExportCodecError.misplacedTrackerValue(tracker)
         case .pain: value = .pain(try container.decode(PainLevel.self, forKey: .value))
-        case .mood: value = .mood(Set(try container.decode([Mood].self, forKey: .value)))
+        case .symptoms: value = .symptoms(try Self.choices(Symptom.self, container))
+        case .mood: value = .mood(try Self.choices(Mood.self, container))
         case .energy: value = .energy(try container.decode(EnergyLevel.self, forKey: .value))
         case .sleep: value = .sleep(try container.decode(SleepQuality.self, forKey: .value))
-        case .discharge: value = .discharge(try container.decode(Discharge.self, forKey: .value))
+        case .physicalActivity: value = .physicalActivity(try Self.choices(PhysicalActivity.self, container))
+        case .discharge: value = .discharge(try Self.choices(Discharge.self, container))
+        case .digestion: value = .digestion(try Self.choices(Digestion.self, container))
         case .sexDrive: value = .sexDrive(try container.decode(SexDriveLevel.self, forKey: .value))
         case .sexualActivity:
             let activity = try container.decode(JSONSexualActivity.self, forKey: .value)
+            let choices = Set(activity.choices ?? [])
             if activity.happened == false {
-                guard activity.tags.isEmpty else {
-                    throw DecodingError.dataCorruptedError(forKey: .value, in: container,
-                                                           debugDescription: "A \"No\" for sexual activity has no tags")
+                guard activity.tags.isEmpty, choices.isEmpty else {
+                    throw DecodingError.dataCorruptedError(
+                        forKey: .value, in: container,
+                        debugDescription: "A \"No\" for sexual activity has no choices and no tags")
                 }
                 value = .sexualActivity(.no)
             } else {
-                value = .sexualActivity(SexualActivity(tags: Set(activity.tags)))
+                value = .sexualActivity(SexualActivity(choices: choices, tags: Set(activity.tags)))
             }
+        case .pregnancyTest: value = .pregnancyTest(try container.decode(PregnancyTestResult.self, forKey: .value))
         case .medication: value = .medication(Set(try container.decode([MedicationItem].self, forKey: .value)))
         }
     }
@@ -686,8 +731,9 @@ private struct JSONTrackerValue: Codable {
 
 /// The columns of a CSV export, in file order. The raw values are the header names.
 enum CSVColumn: String, CaseIterable, Sendable {
-    case record, date, bleed, flow, bleedOrigin, pain, mood, energy, sleep, discharge, sexDrive
-    case sexualActivity, sexualActivityTags, medication, notes, noteShareable, medicationIds, noteIds
+    case record, date, bleed, flow, bleedOrigin, pain, symptoms, mood, energy, sleep, physicalActivity
+    case discharge, digestion, sexDrive, sexualActivity, sexualActivityChoices, sexualActivityTags
+    case pregnancyTest, medication, notes, noteShareable, medicationIds, noteIds
     case key, value
 }
 
@@ -737,15 +783,20 @@ extension ExportCodec {
             row[.bleedOrigin] = bleed.origin.rawValue
         }
         row[.pain] = entry.pain?.rawValue
-        row[.mood] = csvList(ordered(entry.mood).map(\.rawValue))
+        row[.symptoms] = csvList(entry.symptoms.ordered.map(\.rawValue))
+        row[.mood] = csvList(entry.mood.ordered.map(\.rawValue))
         row[.energy] = entry.energy?.rawValue
         row[.sleep] = entry.sleep?.rawValue
-        row[.discharge] = entry.discharge?.rawValue
+        row[.physicalActivity] = csvList(entry.physicalActivity.ordered.map(\.rawValue))
+        row[.discharge] = csvList(entry.discharge.ordered.map(\.rawValue))
+        row[.digestion] = csvList(entry.digestion.ordered.map(\.rawValue))
         row[.sexDrive] = entry.sexDrive?.rawValue
         if let activity = entry.sexualActivity {
             row[.sexualActivity] = yesNo(activity.happened)
+            row[.sexualActivityChoices] = csvList(activity.choices.ordered.map(\.rawValue))
             row[.sexualActivityTags] = csvList(activity.tags.sorted())
         }
+        row[.pregnancyTest] = entry.pregnancyTest?.rawValue
         let items = ordered(entry.medicationsTaken)
         row[.medication] = csvList(items.map(\.name))
         row[.medicationIds] = csvList(items.map(\.id.uuidString))
@@ -948,7 +999,7 @@ struct CSVReader {
     }
 }
 
-/// One CSV record with exactly the 20 columns, and the checks that turn its cells into
+/// One CSV record with exactly the 25 columns, and the checks that turn its cells into
 /// values. Every error names this row.
 private struct CSVRow {
     /// The cells a day row may use.
@@ -1024,6 +1075,12 @@ private struct CSVRow {
             throw ExportCodecError.invalidList(row: number, column: column.rawValue)
         }
         return items
+    }
+
+    /// The choices of a several-choice tracker: a list of raw values, empty for none.
+    func choices<Option: SeveralChoiceOption & RawRepresentable>(_ column: CSVColumn) throws -> Set<Option>
+    where Option.RawValue == String {
+        Set(try list(column).map { try option(column, $0) as Option })
     }
 
     func uuid(_ column: CSVColumn, _ text: String) throws -> UUID {
@@ -1115,23 +1172,27 @@ private struct CSVBundleBuilder {
             try row.requireEmpty([.flow, .bleedOrigin])
         }
         entry.pain = try row.option(.pain)
-        let moods: [Mood] = try row.list(.mood).map { try row.option(.mood, $0) }
-        entry.mood = Set(moods)
+        entry.symptoms = try row.choices(.symptoms)
+        entry.mood = try row.choices(.mood)
         entry.energy = try row.option(.energy)
         entry.sleep = try row.option(.sleep)
-        entry.discharge = try row.option(.discharge)
+        entry.physicalActivity = try row.choices(.physicalActivity)
+        entry.discharge = try row.choices(.discharge)
+        entry.digestion = try row.choices(.digestion)
         entry.sexDrive = try row.option(.sexDrive)
         switch row[.sexualActivity] {
         case "":
-            try row.requireEmpty([.sexualActivityTags])
+            try row.requireEmpty([.sexualActivityChoices, .sexualActivityTags])
         case ExportCodec.yesNo(false):
-            // "No": it didn't happen, so there are no tags.
-            try row.requireEmpty([.sexualActivityTags])
+            // "No": it didn't happen, so there are no choices and no tags.
+            try row.requireEmpty([.sexualActivityChoices, .sexualActivityTags])
             entry.sexualActivity = .no
         default:
             _ = try row.flag(.sexualActivity)
-            entry.sexualActivity = SexualActivity(tags: Set(try row.list(.sexualActivityTags)))
+            entry.sexualActivity = SexualActivity(choices: try row.choices(.sexualActivityChoices),
+                                                  tags: Set(try row.list(.sexualActivityTags)))
         }
+        entry.pregnancyTest = try row.option(.pregnancyTest)
 
         let names = try row.list(.medication)
         let ids = try row.list(.medicationIds)

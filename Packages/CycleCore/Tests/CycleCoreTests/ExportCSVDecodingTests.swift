@@ -94,7 +94,7 @@ final class ExportCSVDecodingTests: XCTestCase {
 
     func testMissingTrackerRowMeansSwitchedOff() throws {
         // As in decodeJSON, a tracker with no record is off.
-        let lines = emptyLines().filter { !$0.hasPrefix("tracker" + commas(18) + "pain,") }
+        let lines = emptyLines().filter { !$0.hasPrefix("tracker" + commas(23) + "pain,") }
         let decoded = try ExportCodec.decodeCSV(csv(lines))
         XCTAssertEqual(decoded.trackers, TrackerSettings(enabled: TrackerSettings.defaultEnabled.subtracting([.pain])))
     }
@@ -117,13 +117,15 @@ final class ExportCSVDecodingTests: XCTestCase {
 
     func testReadsTheVersionBeforeAnythingElse() {
         // A newer file with other columns, and broken syntax further on, still gets this error.
-        assertFails("record,value,extra\r\nversion,2,x\r\nsomething,\"else", with: .unsupportedVersion(2))
-        assertFails(withVersion("2") + "day,\"never closed", with: .unsupportedVersion(2))
+        assertFails("record,value,extra\r\nversion,3,x\r\nsomething,\"else", with: .unsupportedVersion(3))
+        assertFails(withVersion("3") + "day,\"never closed", with: .unsupportedVersion(3))
         assertFails(withVersion("0"), with: .unsupportedVersion(0))
+        // Version 1, from before step 25e, with its 20 columns: the app has no import.
+        assertFails("record,date,value\r\nversion,,1\r\n", with: .unsupportedVersion(1))
 
         var lines = ExportCodec.encodeCSV(richBundle()).components(separatedBy: "\r\n")
-        lines[1] = "version" + commas(19) + "2"
-        assertFails(lines.joined(separator: "\r\n"), with: .unsupportedVersion(2))
+        lines[1] = "version" + commas(24) + "3"
+        assertFails(lines.joined(separator: "\r\n"), with: .unsupportedVersion(3))
     }
 
     func testRejectsAMissingVersion() {
@@ -144,7 +146,7 @@ final class ExportCSVDecodingTests: XCTestCase {
 
     func testRejectsAnUnterminatedQuote() {
         assertFails(withRows([dayRow([.notes: "\"Cramps, bad"])]), with: .unterminatedQuote(row: 3))
-        assertFails(csv(emptyLines()) + "\"", with: .unterminatedQuote(row: 23))
+        assertFails(csv(emptyLines()) + "\"", with: .unterminatedQuote(row: 27))
     }
 
     func testRejectsAStrayQuote() {
@@ -164,14 +166,14 @@ final class ExportCSVDecodingTests: XCTestCase {
     }
 
     func testRejectsTheWrongNumberOfColumns() {
-        assertFails(withRows(["day,2026-11-01" + commas(17)]), with: .wrongColumnCount(row: 3, count: 19))
-        assertFails(withRows([dayRow() + ","]), with: .wrongColumnCount(row: 3, count: 21))
+        assertFails(withRows(["day,2026-11-01" + commas(22)]), with: .wrongColumnCount(row: 3, count: 24))
+        assertFails(withRows([dayRow() + ","]), with: .wrongColumnCount(row: 3, count: 26))
         assertFails(withRows([""]), with: .wrongColumnCount(row: 3, count: 1))
-        assertFails(csv(emptyLines()) + "\r\n", with: .wrongColumnCount(row: 23, count: 1))
+        assertFails(csv(emptyLines()) + "\r\n", with: .wrongColumnCount(row: 27, count: 1))
 
         var lines = emptyLines()
-        lines[1] = "version" + commas(19) + "1,"
-        assertFails(csv(lines), with: .wrongColumnCount(row: 2, count: 21))
+        lines[1] = "version" + commas(24) + "2,"
+        assertFails(csv(lines), with: .wrongColumnCount(row: 2, count: 26))
     }
 
     func testRejectsAnotherHeader() {
@@ -185,14 +187,14 @@ final class ExportCSVDecodingTests: XCTestCase {
     func testRejectsUnknownRecordKinds() {
         assertFails(withRows([row("note", [.key: "x"])]), with: .unknownRecord(row: 3, kind: "note"))
         assertFails(withRows([row("Day")]), with: .unknownRecord(row: 3, kind: "Day"))
-        assertFails(withRows([commas(19)]), with: .unknownRecord(row: 3, kind: ""))
+        assertFails(withRows([commas(24)]), with: .unknownRecord(row: 3, kind: ""))
     }
 
     func testRejectsASecondVersionRow() {
         let lines = emptyLines()
         XCTAssertThrowsError(try ExportCodec.decodeCSV(csv(lines + [lines[1]]))) { error in
             guard case .malformed(let detail) = error as? ExportCodecError else { return XCTFail("got \(error)") }
-            XCTAssertTrue(detail.contains("Row 23"), detail)
+            XCTAssertTrue(detail.contains("Row 27"), detail)
         }
     }
 
@@ -250,13 +252,23 @@ final class ExportCSVDecodingTests: XCTestCase {
             ([.energy: "Low"], .invalidValue(row: 3, column: "energy", value: "Low")),
             ([.sleep: " good"], .invalidValue(row: 3, column: "sleep", value: " good")),
             ([.discharge: "noDischarge"], .invalidValue(row: 3, column: "discharge", value: "noDischarge")),
+            ([.discharge: "creamy;milky"], .invalidValue(row: 3, column: "discharge", value: "milky")),
+            ([.symptoms: "cramps;sneezing"], .invalidValue(row: 3, column: "symptoms", value: "sneezing")),
+            ([.physicalActivity: "Walking"], .invalidValue(row: 3, column: "physicalActivity", value: "Walking")),
+            ([.digestion: "\\e"], .invalidValue(row: 3, column: "digestion", value: "")),
+            ([.pregnancyTest: "yes"], .invalidValue(row: 3, column: "pregnancyTest", value: "yes")),
             ([.sexDrive: "none"], .invalidValue(row: 3, column: "sexDrive", value: "none")),
             ([.sexualActivity: "maybe"], .invalidValue(row: 3, column: "sexualActivity", value: "maybe")),
             ([.sexualActivity: "No"], .invalidValue(row: 3, column: "sexualActivity", value: "No")),
             ([.sexualActivityTags: "a"], .invalidValue(row: 3, column: "sexualActivityTags", value: "a")),
-            // A "No" has no tags.
+            ([.sexualActivityChoices: "solo"], .invalidValue(row: 3, column: "sexualActivityChoices", value: "solo")),
+            ([.sexualActivity: "yes", .sexualActivityChoices: "kissing"],
+             .invalidValue(row: 3, column: "sexualActivityChoices", value: "kissing")),
+            // A "No" has no choices and no tags.
             ([.sexualActivity: "no", .sexualActivityTags: "a"],
              .invalidValue(row: 3, column: "sexualActivityTags", value: "a")),
+            ([.sexualActivity: "no", .sexualActivityChoices: "solo"],
+             .invalidValue(row: 3, column: "sexualActivityChoices", value: "solo")),
             ([.medication: "A", .medicationIds: "not-a-uuid"], .invalidValue(row: 3, column: "medicationIds", value: "not-a-uuid")),
             ([.notes: "x", .noteShareable: "maybe", .noteIds: uuid(1).uuidString],
              .invalidValue(row: 3, column: "noteShareable", value: "maybe")),
@@ -292,13 +304,13 @@ final class ExportCSVDecodingTests: XCTestCase {
 
     func testRejectsInvalidSettingValues() {
         func replacing(_ name: String, with value: String) -> String {
-            csv(emptyLines().map { $0.hasPrefix("setting" + commas(18) + name + ",") ? setting(name, value) : $0 })
+            csv(emptyLines().map { $0.hasPrefix("setting" + commas(23) + name + ",") ? setting(name, value) : $0 })
         }
-        assertFails(replacing("appLockEnabled", with: "true"), with: .invalidValue(row: 13, column: "value", value: "true"))
-        assertFails(replacing("reminders.daysAhead", with: "two"), with: .invalidValue(row: 16, column: "value", value: "two"))
+        assertFails(replacing("appLockEnabled", with: "true"), with: .invalidValue(row: 17, column: "value", value: "true"))
+        assertFails(replacing("reminders.daysAhead", with: "two"), with: .invalidValue(row: 20, column: "value", value: "two"))
         for time in ["9:00", "24:00", "12:60", "12:5", "1200", "12:00:00", "", "１２:００"] {
             assertFails(replacing("reminders.dailyLog.time", with: time),
-                        with: .invalidValue(row: 20, column: "value", value: time))
+                        with: .invalidValue(row: 24, column: "value", value: time))
         }
         assertFails(withRows([setting("typicalCycleLength", "twenty")]),
                     with: .invalidValue(row: 3, column: "value", value: "twenty"))
@@ -334,7 +346,7 @@ final class ExportCSVDecodingTests: XCTestCase {
                         "reminders.expectedSoon.isOn", "reminders.expectedSoon.time", "reminders.dailyLog.isOn",
                         "reminders.dailyLog.time", "reminders.medication.isOn", "reminders.medication.time"]
         for name in required {
-            let lines = emptyLines().filter { !$0.hasPrefix("setting" + commas(18) + name + ",") }
+            let lines = emptyLines().filter { !$0.hasPrefix("setting" + commas(23) + name + ",") }
             XCTAssertEqual(lines.count, emptyLines().count - 1, name)
             assertFails(csv(lines), with: .missingSetting(name))
         }
@@ -393,8 +405,8 @@ final class ExportCSVDecodingTests: XCTestCase {
         row("setting", [.key: name, .value: value])
     }
 
-    /// The lines of an empty export, without the final empty one: header, version, 10
-    /// tracker rows, then 10 settings rows (rows 13 to 22). None has a quoted field.
+    /// The lines of an empty export, without the final empty one: header, version, 14
+    /// tracker rows, then 10 settings rows (rows 17 to 26). None has a quoted field.
     private func emptyLines() -> [String] {
         Array(ExportCodec.encodeCSV(ExportBundle()).components(separatedBy: "\r\n").dropLast())
     }
@@ -411,7 +423,7 @@ final class ExportCSVDecodingTests: XCTestCase {
 
     /// An empty export's header and a version row with `version` in `value`.
     private func withVersion(_ version: String) -> String {
-        csv([emptyLines()[0], "version" + commas(19) + version])
+        csv([emptyLines()[0], "version" + commas(24) + version])
     }
 
     /// `csv` with every CRLF outside quotes turned into LF. Toggling on each quote gives
@@ -469,9 +481,12 @@ final class ExportCSVDecodingTests: XCTestCase {
         return ExportBundle(
             days: [
                 day(2026, 11, 1): DayEntry(
-                    bleed: Bleed(flow: .heavy), pain: .strong, mood: [.low, .irritable], energy: .low,
-                    sleep: .poor, discharge: .noDischarge, sexDrive: .low,
-                    sexualActivity: SexualActivity(tags: ["after, \"late\"", "🌶️", ""]),
+                    bleed: Bleed(flow: .heavy), pain: .strong, symptoms: [.noSymptoms, .cramps],
+                    mood: [.low, .irritable], energy: .low, sleep: .poor,
+                    physicalActivity: [.yogaOrStretching, .running], discharge: [.noDischarge],
+                    digestion: [.allNormal, .gas], sexDrive: .low,
+                    sexualActivity: SexualActivity(choices: [.noOrgasm, .partnered], tags: ["after, \"late\"", "🌶️", ""]),
+                    pregnancyTest: .unclear,
                     medicationsTaken: [pill, ibuprofen],
                     notes: [
                         Note(id: uuid(10), text: "Cramps, \"bad\" ones\nwent to bed early"),
@@ -514,8 +529,12 @@ final class ExportCSVDecodingTests: XCTestCase {
             days: [
                 day(1, 1, 1): DayEntry(medicationsTaken: [unnamed, escapes, formula, sameName]),
                 day(-1, 12, 31): DayEntry(bleed: Bleed(flow: .light)),
-                day(10_000, 1, 1): DayEntry(mood: Set(Mood.allCases),
-                                            sexualActivity: SexualActivity(tags: [";", "\\", "\\e", "", "a;b\\c", "+1"])),
+                day(10_000, 1, 1): DayEntry(symptoms: Set(Symptom.allCases), mood: Set(Mood.allCases),
+                                            physicalActivity: Set(PhysicalActivity.allCases),
+                                            discharge: Set(Discharge.allCases), digestion: Set(Digestion.allCases),
+                                            sexualActivity: SexualActivity(choices: Set(SexualActivityChoice.allCases),
+                                                                           tags: [";", "\\", "\\e", "", "a;b\\c", "+1"]),
+                                            pregnancyTest: .positive),
                 day(2026, 11, 1): DayEntry(notes: [
                     Note(id: uuid(10), text: "\"\u{301}"),
                     Note(id: uuid(10), text: "lone\rCR, \"quotes\",\n LF and \r\n CRLF"),

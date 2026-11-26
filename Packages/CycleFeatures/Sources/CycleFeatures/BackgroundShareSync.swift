@@ -99,6 +99,10 @@ public final class BackgroundShareSync {
     public var uploads: ShareUploadCoordinator?
     /// The Viewer's connections, in either mode.
     public var viewer: ViewerSyncEngine?
+    /// The Viewer's reminders (step 25f). Planned again after the check, and
+    /// awaited, so a revocation the check found removes its reminder before
+    /// the run ends.
+    public var viewerReminders: ViewerReminderScheduler?
 
     private let availability: any ProtectedDataAvailability
 
@@ -119,6 +123,7 @@ public final class BackgroundShareSync {
         async let uploaded = Self.upload(uploads)
         async let checked = Self.check(viewer)
         let results = await (uploaded, checked)
+        await viewerReminders?.replan()
         return results.0 && results.1
     }
 

@@ -15,7 +15,8 @@ struct ContentView: View {
         #if DEBUG
         _composition = State(initialValue: AppComposition(
             environment: .live(costumeShuffler: .live, prepareStore: DebugLaunchOptions.prepareStore,
-                               backgroundSync: backgroundSync)))
+                               backgroundSync: backgroundSync,
+                               viewerReminderTestDelay: DebugLaunchOptions.viewerReminderTestDelay)))
         startTab = DebugLaunchOptions.startTab ?? .today
         #else
         _composition = State(initialValue: AppComposition(

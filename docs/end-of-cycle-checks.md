@@ -67,6 +67,14 @@ Every open item gets a **Due:** step: the step that touches that code anyway, or
   - `circleActionFailed`: "Couldn’t do that right now. Check your connection and try again." (approve, decline, reject, remove or stop all sharing didn't reach the service)
   - `circleStopAllPending`: "Sharing hasn’t stopped yet because the app couldn’t reach our server. It stops for everyone the next time the app is open and online."
   - `viewerMoreEntries`: "{count} more in the last 90 days" (the Viewer card in Circle's preview, under a category's latest three days)
+  **Added at step 25e (Kiro, finished by Claude, 25 November)**, for the new trackers. The option lists themselves are Diya's:
+  - `pregnancyTestNeverShared`: "Only you can see this for now. Sharing is coming in a future update." (under the Pregnancy test card's title and on its row in Settings > Trackers). Changed 25 November from "Never shared with anyone.", as Diya asked.
+  - `moodPickAny`: "Pick any" is now the subtitle of every card that takes several choices, not only Mood
+  **Added at step 25f (Claude, 25 November)**, for a Viewer's reminder. "Reminder", "Off", "Reminder for {name}", "Remind me before {name}’s next {bleed}", "Days before" and the owner's note "People who see your prediction can set a reminder for it." are from the 25f prompt Diya approved. Claude wrote these:
+  - `viewerReminderSummaryOne` and `viewerReminderSummaryMany`: "1 day before, {time}" and "{count} days before, {time}" (the row's value when on)
+  - `viewerReminderNoDate`: "No upcoming date" (the row's value while predictions are paused or the range has passed)
+  - `viewerReminderNoDateNote`: "There’s no upcoming date right now, so nothing is planned. The reminder keeps your choices." (on the page, in the same case)
+  - `viewerReminderTitleNoName` and `viewerReminderSwitchNoName`: "Reminder" and "Remind me before the next {bleed}" (an owner with no name, without a pronoun)
 
   The preview's Viewer card also puts the tracker names from the daily entry before values, as "Energy: Okay", and joins a day's values with " · ".
 
@@ -133,6 +141,9 @@ Every open item gets a **Due:** step: the step that touches that code anyway, or
 - [ ] **One notification test skips on a new simulator.** `SystemNotificationCenterTests` skips when iOS refuses requests even after provisional permission.
 - [x] **The bundle id is still `com.example.cycletracker`.** Build plan step 8 changes it to `co.larkwin.cycletracker`. **Done (Kiro, step 8):** the app is `co.larkwin.cycletracker` and its tests `co.larkwin.cycletracker.tests`, in Debug and Release. The background task id follows it (`co.larkwin.cycletracker.share-sync` in the built app's Info.plist), and `SharedWithMeViewModelTests.swift` uses the new id. The team is `5T9HH2XGH7`, with automatic signing. Only simulator builds have run, which are signed ad hoc; the first device build or archive waits for Apple's updated agreement.
 - [ ] **The Kiroween costume theme isn't built.** Task 8.13 is optional, but Req 7.9 says the hackathon build starts in that theme.
+- [ ] **Sexual activity's built-in choices show before "Yes".** The 25e prompt said "When the answer is Yes, offer built-in choices". As built, Solo, Partnered and the rest always show, before the user's own tags, and tapping one records a Yes, the same way tapping a tag already did. **Decide** in the 25e retest: keep it, or show the choices only after Yes. **Added at step 25e (25 November).**
+- [ ] **"Orgasm" and "No orgasm" can be picked together.** The 25e prompt said the choices "can be picked together", so neither clears the other. **Decide** in the 25e retest whether picking one should clear the other. **Added at step 25e (25 November).**
+- [ ] **The new trackers borrow colours.** Symptoms uses pain's colours, physical activity energy's, digestion discharge's and the pregnancy test notes'. design.md marks this provisional. **Added at step 25e (25 November).**
 - [ ] **No optional property tests are written.** Tasks 2.2 to 11.2 marked `*`.
 
 ## Found in manual testing (Diya, 24 November)
@@ -193,6 +204,16 @@ Diya tested the Debug build on two simulators with the simulator testing guide. 
   - **Why `fixedSize` went:** it stopped the label from wrapping. At the largest text size the label is 358 pt wide, which nearly fills the iPhone 17's 362 pt column. On a 375 pt screen, such as an iPhone SE's, it would have run past the side padding. Now it wraps there, still centred.
   - **Spec:** design.md's Today states table says where the button sits.
   - **Test:** `TodayRenderTests.testMoreReasonsIsCentredOnTheScreenAtEveryTextSize` shows the later state at five text sizes, from the default to the largest, on the simulator's screen. It also runs three of them in a 375 pt column. Each time it checks that the button's centre is within 1 pt of the screen's centre, that it stays inside the side padding and that it is at least 48 pt high. At the default size it checks the button is at its own width, not the column's, and in the narrow column at the largest size it checks the label really wraps. Before the fix the test failed at every size (the button's centre was 96 pt from the left at the default size, against a centre of 201 pt).
+
+## Found in manual testing (Diya, 25 November)
+
+Diya's retest of steps 25e and 25f on the two simulators. Fixed by Claude as step 25g on the branch `steps-25e-25f`.
+
+- [x] **"Bleed on this day" looks the same off as on.** The switch's track used the bleed family's `optionBorder` when off and its `strong` colour when on, two close oranges. **Done:** off is now the theme's grey `fieldBorder`, as iOS draws an off switch, still at least 3:1 against the card (`EntrySwitchToggleStyle`, every switch row on a tracker card).
+- [x] **"symptom" was accepted as the word while "symptoms" was refused.** **Done:** the singular or plural of any reserved word is refused too ("symptom", "moods", "note", "hormone"), and "pregnancy" alone is reserved (Req 7.5). `LexiconTests.testTheSingularOrPluralOfAReservedWordIsRefused`.
+- [x] **Tapping a Viewer reminder didn't open the app.** It did open it, and the app stopped at once: the crash report shows UIKit's assertion that the tap handler finish on the main thread, which the `async` form of `didReceive` didn't. **Done:** `NotificationTaps` uses the completion-handler form and calls it on the main thread. `NotificationTapsTests`.
+- [x] **A second test reminder didn't arrive within 30 seconds.** The test setting lived only in the app process Claude launched with it. Once the app was opened again from the Home Screen or the notification, reminders went back to their real day (the log shows 11 December, 09:00). **Done:** in DEBUG builds `-ViewerReminderInSeconds` is remembered until `-ViewerReminderInSeconds 0`, so the check can be repeated.
+- [x] **Should the pregnancy test be shareable?** Claude chose "never shared" in the 25e prompt without asking Diya. **Decided by Diya (25 November):** not in the first version. The note under the card now says "Only you can see this for now. Sharing is coming in a future update.", and the plan for the next version is in requirements.md, "Out of scope for the first version".
 
 ## Manual checks not done yet
 

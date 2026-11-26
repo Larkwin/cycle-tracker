@@ -40,15 +40,21 @@ public struct DayEntry: Hashable, Codable, Sendable {
     /// nil means the day is not a bleed day. The flow tracker is `bleed.flow`.
     public var bleed: Bleed?
     public var pain: PainLevel?
-    /// Multi-select. Empty means no mood logged.
+    /// Several choices. Empty means none logged; likewise for every set below.
+    public var symptoms: Set<Symptom>
     public var mood: Set<Mood>
     public var energy: EnergyLevel?
     public var sleep: SleepQuality?
-    public var discharge: Discharge?
+    public var physicalActivity: Set<PhysicalActivity>
+    public var discharge: Set<Discharge>
+    /// "Digestion and stool".
+    public var digestion: Set<Digestion>
     public var sexDrive: SexDriveLevel?
-    /// nil means nothing logged. Otherwise a yes, with any tags, or a No:
-    /// `happened` false, which records that it didn't happen (Req 3.5).
+    /// nil means nothing logged. Otherwise a yes, with any choices and tags,
+    /// or a No: `happened` false, which records that it didn't happen (Req 3.5).
     public var sexualActivity: SexualActivity?
+    /// Never shared (Req 7.5, 8.5).
+    public var pregnancyTest: PregnancyTestResult?
     /// Medication and hormone items marked taken on this day (Req 3.6).
     public var medicationsTaken: Set<MedicationItem>
     /// In the order the store returns them. Each is private unless marked
@@ -58,23 +64,31 @@ public struct DayEntry: Hashable, Codable, Sendable {
     public init(
         bleed: Bleed? = nil,
         pain: PainLevel? = nil,
+        symptoms: Set<Symptom> = [],
         mood: Set<Mood> = [],
         energy: EnergyLevel? = nil,
         sleep: SleepQuality? = nil,
-        discharge: Discharge? = nil,
+        physicalActivity: Set<PhysicalActivity> = [],
+        discharge: Set<Discharge> = [],
+        digestion: Set<Digestion> = [],
         sexDrive: SexDriveLevel? = nil,
         sexualActivity: SexualActivity? = nil,
+        pregnancyTest: PregnancyTestResult? = nil,
         medicationsTaken: Set<MedicationItem> = [],
         notes: [Note] = []
     ) {
         self.bleed = bleed
         self.pain = pain
+        self.symptoms = symptoms
         self.mood = mood
         self.energy = energy
         self.sleep = sleep
+        self.physicalActivity = physicalActivity
         self.discharge = discharge
+        self.digestion = digestion
         self.sexDrive = sexDrive
         self.sexualActivity = sexualActivity
+        self.pregnancyTest = pregnancyTest
         self.medicationsTaken = medicationsTaken
         self.notes = notes
     }
@@ -86,8 +100,9 @@ public struct DayEntry: Hashable, Codable, Sendable {
     /// calendar's "other entry" mark (Req 5.1). It looks at every value,
     /// including those of trackers that are switched off.
     public var hasNonBleedEntry: Bool {
-        pain != nil || !mood.isEmpty || energy != nil || sleep != nil || discharge != nil
-            || sexDrive != nil || sexualActivity != nil || !medicationsTaken.isEmpty || !notes.isEmpty
+        pain != nil || !symptoms.isEmpty || !mood.isEmpty || energy != nil || sleep != nil
+            || !physicalActivity.isEmpty || !discharge.isEmpty || !digestion.isEmpty || sexDrive != nil
+            || sexualActivity != nil || pregnancyTest != nil || !medicationsTaken.isEmpty || !notes.isEmpty
     }
 }
 

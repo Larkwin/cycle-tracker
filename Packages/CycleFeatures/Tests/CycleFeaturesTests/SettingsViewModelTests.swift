@@ -241,7 +241,9 @@ final class SettingsViewModelTests: XCTestCase {
         let day = SettingsHarness.today - 3
         try await h.base.setTracker(.pain, day: day, value: .pain(.mild))
         try await h.start()
-        XCTAssertEqual(h.model.content?.enabledTrackerCount, 8)
+        // 9 of 14: every tracker but sex drive, sexual activity, digestion and
+        // stool, physical activity and the pregnancy test (Req 3.8).
+        XCTAssertEqual(h.model.content?.enabledTrackerCount, 9)
         XCTAssertEqual(h.model.content?.trackers.isEnabled(.sexDrive), false)
 
         await h.model.setTracker(.pain, enabled: false)

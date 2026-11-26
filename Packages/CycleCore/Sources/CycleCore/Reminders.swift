@@ -291,24 +291,33 @@ let reminderSymbolCandidates = ["🔔", "✦", "◆"]
 /// Only a word that contains every candidate rules them all out. Such a word is longer
 /// than one symbol, so the final fallback, a single symbol, still never contains it.
 public func discreetReminderText(for kind: ReminderKind, userWord: String?) -> String {
-    let word = userWord.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-        .flatMap { $0.isEmpty ? nil : $0 }
+    discreetReminderText(for: kind, avoiding: [userWord])
+}
+
+/// The discreet default text that avoids every word in `words` the same way
+/// `discreetReminderText(for:userWord:)` avoids the user's word. A Viewer's
+/// reminder (step 25f) avoids the Viewer's own word, the owner's word and the
+/// owner's name. nil and blank entries are ignored.
+public func discreetReminderText(for kind: ReminderKind, avoiding words: [String?]) -> String {
+    let avoided = words.compactMap { word in
+        word.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
+    }
 
     let candidates = (reminderTextCandidates[kind] ?? []) + reminderSharedCandidates + reminderSymbolCandidates
-    for candidate in candidates where isDiscreet(candidate, avoiding: word) {
+    for candidate in candidates where isDiscreet(candidate, avoiding: avoided) {
         return candidate
     }
     let fallback = reminderSymbolCandidates.first { candidate in
-        word.map { !containsIgnoringCase(candidate, $0) } ?? true
+        !avoided.contains { containsIgnoringCase(candidate, $0) }
     }
     return fallback ?? reminderSymbolCandidates[0]
 }
 
-/// True when `text` has no banned word and neither contains nor is contained by `word`.
-private func isDiscreet(_ text: String, avoiding word: String?) -> Bool {
+/// True when `text` has no banned word and neither contains nor is contained by
+/// any of `words`.
+private func isDiscreet(_ text: String, avoiding words: [String]) -> Bool {
     if reminderBannedWords.contains(where: { containsIgnoringCase(text, $0) }) { return false }
-    guard let word else { return true }
-    return !containsIgnoringCase(text, word) && !containsIgnoringCase(word, text)
+    return !words.contains { containsIgnoringCase(text, $0) || containsIgnoringCase($0, text) }
 }
 
 /// Case-insensitive containment. Counts a match if either lowercasing both strings or

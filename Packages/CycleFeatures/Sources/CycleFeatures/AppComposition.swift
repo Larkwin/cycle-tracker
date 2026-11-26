@@ -158,8 +158,10 @@ public struct AppEnvironment {
     /// Making it touches nothing; `launch()` does.
     public static func live(costumeShuffler: CostumeShuffler,
                             prepareStore: @escaping @MainActor (any LogStore) async -> Void = { _ in },
-                            backgroundSync: BackgroundShareSync? = nil) -> AppEnvironment {
-        let sharing = SharingEnvironment.live(backgroundSync: backgroundSync)
+                            backgroundSync: BackgroundShareSync? = nil,
+                            viewerReminderTestDelay: TimeInterval? = nil) -> AppEnvironment {
+        var sharing = SharingEnvironment.live(backgroundSync: backgroundSync)
+        sharing?.viewerReminderTestDelay = viewerReminderTestDelay
         // The executor is made before the database opens, so its server step
         // is the account delete alone, which needs no database.
         let server: any AccountDeleting = sharing?.accountDeleter ?? NoSharingAccount()
@@ -350,7 +352,9 @@ public final class TrackerModels {
     /// screen keeps it, and runs it only while it is open and the app is
     /// active.
     public func makeSharedWithMe() -> SharedWithMeViewModel? {
-        session.sharing.map { SharedWithMeViewModel(engine: $0.viewerSync, pathMonitor: $0.pathMonitor) }
+        session.sharing.map {
+            SharedWithMeViewModel(engine: $0.viewerSync, pathMonitor: $0.pathMonitor, reminders: $0.viewerReminders)
+        }
     }
 
     /// Settings, on the session's store, lock and scheduler.
@@ -419,7 +423,8 @@ public final class ViewerOnlyModels {
         sharing = session.sharing
         settings = SettingsRecordStore(database: session.database)
         sharedWithMe = SharedWithMeViewModel(engine: session.sharing.viewerSync,
-                                             pathMonitor: session.sharing.pathMonitor)
+                                             pathMonitor: session.sharing.pathMonitor,
+                                             reminders: session.sharing.viewerReminders)
         let stored = try? settings.current()
         themeID = stored?.themeId
         costumePick = stored?.costumeLastPick
@@ -637,11 +642,16 @@ public final class AppComposition {
             scope.content?.refreshToday()
             let reminders = session.reminders
             let uploads = session.sharing?.uploads
+            let viewerReminders = session.sharing?.viewerReminders
             Task {
                 await reminders.refresh()
                 await uploads?.refresh()
+                await viewerReminders?.refresh()
             }
-        case .launching, .deleting, .onboarding, .viewerOnly:
+        case .viewerOnly(let session, _):
+            let viewerReminders = session.sharing.viewerReminders
+            Task { await viewerReminders.refresh() }
+        case .launching, .deleting, .onboarding:
             break
         }
         if pendingInviteLink != nil {
@@ -772,7 +782,8 @@ public final class AppComposition {
         }
         guard viewerOnly else { return nil }
 
-        let sharing = try SharingSession.make(sharingEnvironment, database: database, store: nil, clock: environment.clock)
+        let sharing = try SharingSession.make(sharingEnvironment, database: database, store: nil, clock: environment.clock,
+                                              notifications: environment.makeNotificationCenter())
         let session = ViewerOnlySession(database: database, lock: lock, sharing: sharing, clock: environment.clock,
                                         isModeSaved: record.appMode == .viewerOnly)
         if let invite = storePendingInviteLink(in: sharing.invites) ?? Self.recipientInviteInProgress(sharing.invites) {
@@ -794,7 +805,8 @@ public final class AppComposition {
         let reminders = ReminderCoordinator(scheduler: scheduler, store: store, clock: environment.clock,
                                             notificationCenter: environment.notificationCenter)
         let sharing = try environment.sharing.map {
-            try SharingSession.make($0, database: database, store: store, clock: environment.clock)
+            try SharingSession.make($0, database: database, store: store, clock: environment.clock,
+                                    notifications: environment.makeNotificationCenter())
         }
         let session = AppSession(database: database, store: store, lock: lock, scheduler: scheduler,
                                  reminders: reminders, clock: environment.clock, sharing: sharing)
@@ -884,7 +896,8 @@ public final class AppComposition {
         await session.stopServices()
         do {
             let viewerSharing = try SharingSession.make(sharingEnvironment, database: session.database, store: nil,
-                                                        clock: environment.clock)
+                                                        clock: environment.clock,
+                                                        notifications: environment.makeNotificationCenter())
             let viewer = ViewerOnlySession(database: session.database, lock: session.lock, sharing: viewerSharing,
                                            clock: environment.clock, isModeSaved: false)
             viewer.startServices()
@@ -935,6 +948,9 @@ extension AppComposition: DeleteEverythingPerforming {
             // 1. Stop everything that reads the store, sharing included, then drop it.
             await session.stopServices()
             await models?.stopFollowing()
+            // The Viewer reminders (step 25f) go with the owner's, which
+            // Settings has removed, and stay off while this runs.
+            await session.sharing?.viewerReminders.removeAll()
             phase = .deleting(DeleteProgressViewModel(source: DeleteProgressRelay(self)))
             recipientInvite = nil
 
@@ -953,6 +969,9 @@ extension AppComposition: DeleteEverythingPerforming {
             // first. The server step then deletes the account, which purges
             // the grants made to it and the invites it redeemed.
             await session.stopServices()
+            // Viewer-only mode has no `ReminderScheduler`, so its Viewer
+            // reminders (step 25f) go here, before the database does.
+            await session.sharing.viewerReminders.removeAll()
             phase = .deleting(DeleteProgressViewModel(source: DeleteProgressRelay(self)))
             recipientInvite = nil
             do {
