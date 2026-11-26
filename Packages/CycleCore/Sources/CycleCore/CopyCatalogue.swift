@@ -250,8 +250,8 @@ public enum Copy: String, CaseIterable, Sendable {
         case .welcomeBody: (.onboarding, "No account and no email. What you log stays on this phone unless you choose to share it.")
         case .welcomeGetStarted: (.onboarding, "Get started")
         case .welcomePrivacyLink: (.onboarding, "How we look after your data")
-        // The app name is still a placeholder (design.md, "Welcome").
-        case .welcomeAppName: (.onboarding, "[App name]")
+        // "CycleTracker" until the real name is chosen (design.md, "Welcome").
+        case .welcomeAppName: (.onboarding, "CycleTracker")
         case .onboardingStep: (.onboarding, "Step {step} of {total}")
 
         // Onboarding: Your word (Req 1.8, 1.9, 1.11)

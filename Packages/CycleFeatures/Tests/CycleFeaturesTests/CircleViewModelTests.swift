@@ -465,6 +465,22 @@ final class CircleViewModelTests: XCTestCase {
         await watching.value
     }
 
+    /// An open invite screen polls every 2 seconds (Diya, 26 November): the
+    /// owner is watching for the redeem then.
+    func testAnInviteScreenPollsEveryTwoSeconds() async throws {
+        let h = try await CircleHarness(self)
+        let (_, inviteID) = try await h.addInvited("Sam")
+        let watching = Task { await h.model.watchInvites(every: CircleViewModel.inviteScreenPollInterval) }
+        try await waitUntil("the first poll") { h.sharing.polls.count == 1 && h.timer.waitingCount == 1 }
+        XCTAssertEqual(h.timer.requested, [.seconds(2)])
+        h.timer.fire()
+        try await waitUntil("the second poll") { h.sharing.polls.count == 2 && h.timer.waitingCount == 1 }
+        XCTAssertEqual(h.sharing.polls, [inviteID, inviteID])
+        XCTAssertEqual(CircleViewModel.inviteScreenPollInterval, .seconds(2))
+        watching.cancel()
+        await watching.value
+    }
+
     /// The Circle tab and the invite screen can both watch (step 25c): a pass
     /// that starts while another runs does nothing, so an invite is never
     /// polled twice at once. Once it is redeemed, its person is waiting for

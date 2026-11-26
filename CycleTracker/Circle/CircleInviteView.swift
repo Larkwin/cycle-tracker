@@ -9,10 +9,12 @@ import SwiftUI
 /// the top.
 ///
 /// The Circle tab's own tasks stop while a screen is pushed over it, so this
-/// screen follows the store and polls the open invites every 5 seconds
-/// itself, while it is open and the app is active (`isActive`). A poll pass
-/// that starts while another runs does nothing, so the invite is never polled
-/// twice at once.
+/// screen follows the store and polls the open invites itself, while it is
+/// open and the app is active (`isActive`). It polls every 2 seconds, more
+/// often than the Circle tab, because the owner is watching for the redeem
+/// (`CircleViewModel.inviteScreenPollInterval`). A poll pass that starts
+/// while another runs does nothing, so the invite is never polled twice at
+/// once.
 struct CircleInviteScreen: View {
     let model: CircleViewModel
     let invite: CircleInvite
@@ -32,7 +34,7 @@ struct CircleInviteScreen: View {
             .task { await model.run() }
             .task(id: isActive) {
                 guard isActive else { return }
-                await model.watchInvites()
+                await model.watchInvites(every: CircleViewModel.inviteScreenPollInterval)
             }
     }
 

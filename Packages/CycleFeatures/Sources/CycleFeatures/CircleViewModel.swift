@@ -422,14 +422,22 @@ public final class CircleViewModel {
         if owners != sharers { sharers = owners }
     }
 
-    /// Polls the open invites now and every 5 seconds, until the calling task
+    /// How often an invite screen polls while it is open: every 2 seconds, not
+    /// the Circle tab's 5. The owner is watching for the redeem then, and at 5
+    /// seconds a redeem that just missed a poll left the card waiting long
+    /// enough that people went back to the Circle to look (Diya, 26 November
+    /// 2026). One person's open invite screen sends one request every 2
+    /// seconds, well inside the service's throttle.
+    public static let inviteScreenPollInterval: Duration = .seconds(2)
+
+    /// Polls the open invites now and every `interval`, until the calling task
     /// is cancelled. Run it while the Circle, or an invite screen, is on
     /// screen and the app is active.
-    public func watchInvites() async {
+    public func watchInvites(every interval: Duration = SyncClient.invitePollInterval) async {
         while !Task.isCancelled {
             await pollOnce()
             do {
-                try await sleep(SyncClient.invitePollInterval)
+                try await sleep(interval)
             } catch {
                 return
             }

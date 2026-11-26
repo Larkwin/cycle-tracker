@@ -215,6 +215,14 @@ Diya's retest of steps 25e and 25f on the two simulators. Fixed by Claude as ste
 - [x] **A second test reminder didn't arrive within 30 seconds.** The test setting lived only in the app process Claude launched with it. Once the app was opened again from the Home Screen or the notification, reminders went back to their real day (the log shows 11 December, 09:00). **Done:** in DEBUG builds `-ViewerReminderInSeconds` is remembered until `-ViewerReminderInSeconds 0`, so the check can be repeated.
 - [x] **Should the pregnancy test be shareable?** Claude chose "never shared" in the 25e prompt without asking Diya. **Decided by Diya (25 November):** not in the first version. The note under the card now says "Only you can see this for now. Sharing is coming in a future update.", and the plan for the next version is in requirements.md, "Out of scope for the first version".
 
+## Found in manual testing (Diya, 26 November)
+
+Diya's retest after main (Ian's costume themes) was merged into `steps-25e-25f`, and her sanity checks on main afterwards. Fixed by Claude as step 25h.
+
+- [x] **Settings stayed dark after leaving a costume.** Choosing Costume (Coffin pins dark) and then a neutral theme left the open Settings sheet dark until it was closed and opened again. A presented sheet keeps the last appearance asked of it, and a neutral theme asked for none. **Done:** Settings asks for the presenter's colour scheme when the theme pins none (`pinnedAppearance(_:otherwise:)`). `SettingsAppearanceTests` checks it on a light and a dark device, and fails without the fix. On the branch before the merge (90b2c2a).
+- [x] **The approval card seemed to need Done on "Invite {name}".** Both of Diya's tests, from the phones' logs: the invite screen was polling every 5 seconds, and the redeem landed 0.05 and 0.3 seconds after a poll, so the card was still 4 to 5 seconds away when she tapped Done about 3.5 seconds later; the Circle polls on opening, so it showed the card at once. **Done:** the invite screen polls every 2 seconds while it is open (`CircleViewModel.inviteScreenPollInterval`); the Circle tab and the recipient's waiting screen stay at 5. `CircleInviteWatchTests` shows the card on the open invite screen within one 2-second turn. **Not done, Diya's call (26 November):** showing the approval over every screen; she said it is a small thing and can wait.
+- [x] **"[App name]" on Welcome.** **Decided by Diya (26 November):** "CycleTracker" for now; the real name comes later, before step 27.
+
 ## Manual checks not done yet
 
 - [ ] **In the simulator, by hand:** the lock screen with a passcode and with Face ID; the task-switcher shield; the reminder permission prompt and a reminder arriving; the export share sheet; "Start again" after "Delete everything".

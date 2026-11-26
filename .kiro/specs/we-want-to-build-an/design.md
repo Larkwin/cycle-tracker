@@ -563,7 +563,7 @@ Each item names the artboard on the canvas, what the screen shows, how it behave
 
 ##### Welcome (artboard "1 · Welcome") — Req 1.1, 1.6, 9.9
 
-- Hero blob with the three calendar marks and the app name. The name is a placeholder, "[App name]".
+- Hero blob with the three calendar marks and the app name. The name is "CycleTracker" for now (Diya, 26 November 2026); the real name comes later.
 - Heading "Track your cycle, your way." Body: "No account and no email. What you log stays on this phone unless you choose to share it."
 - Primary button "Get started". Text link "How we look after your data" opens the privacy summary (not designed yet).
 
@@ -703,7 +703,7 @@ The log button once today is logged (Req 2.1, 2.7, 11.1): it keeps the log butto
 - Step 2, "Tell them this code another way": "Say it out loud, or send it in a different app from the link." The code is shown large, in two groups of four (the mockup shows "K7QM 2XRD", matching the 8-character code in the invite flow). VoiceOver reads it one character at a time.
 - Panel: "Then you approve them. When {label} joins, you'll see the name they chose and a short check code. Nothing is shared until you approve."
 - "Done" returns to Circle, where the person shows as invited.
-- While the screen is open and the app is active, the invite is polled every 5 seconds, as on the Circle tab. Once it is redeemed, the Circle's approval card shows at the top, above step 1, with Approve and Decline (or "Couldn't confirm this person" with Reject), so an owner who stays on this screen sees that the person accepted.
+- While the screen is open and the app is active, the invite is polled every 2 seconds, more often than the Circle tab's 5, because the owner is watching for the redeem (Diya, 26 November 2026). Once it is redeemed, the Circle's approval card shows at the top, above step 1, with Approve and Decline (or "Couldn't confirm this person" with Reject), so an owner who stays on this screen sees that the person accepted.
 
 ##### Shared with me (artboard "Shared with me (viewer)") — Req 8.10 to 8.13, 8.16, 12.3, 12.4
 
@@ -830,7 +830,7 @@ The link is `https://<api host>/i#<inviteId>.<token>`, with the token in base64u
 - The ETag is the copy's `seq` in quotes, for example `"42"`. The Viewer's app sends it back in `If-None-Match`.
 - `If-None-Match` matches when it is `*`, the ETag, the ETag's weak form (`W/"42"`), or a comma-separated list that holds one of them. A `304` carries the ETag, as HTTP asks.
 - "Shared with me" polls every 15 seconds while it is open.
-- The owner's and the recipient's waiting screens poll `GET /invites/{id}` every 5 seconds while open, and once when the app opens, after any pending stop all sharing is sent. The recipient's poll at app open follows "Invite secrets". There is no push.
+- The owner's invite screen polls `GET /invites/{id}` every 2 seconds while open, and the Circle tab and the recipient's waiting screen every 5 seconds, and once when the app opens, after any pending stop all sharing is sent. The recipient's poll at app open follows "Invite secrets". There is no push.
 
 #### The writes that carry the rules
 
@@ -1257,7 +1257,7 @@ Diya and Ian settled the Sharing Service contract after a review of the sharing 
 | Request signing | Ed25519 over method, path, time and body hash, with a 5-minute window, `clockSkew` for a clock that is off, and no sessions. | Sharing Service API, "Request signing"; Sharing and encryption |
 | Ids and expiry | The owner's phone makes random UUIDs, the service refuses duplicates, and the service sets the 7-day expiry from its own clock. | Sharing Service API, "Bodies, ids and expiry" |
 | Invite link | `https://<api host>/i#<inviteId>.<token>`, so the token stays in the part no server receives. | Sharing Service API, "Invite link" |
-| ETag and polling | The ETag is the copy's `seq` in quotes. "Shared with me" polls every 15 seconds, and the waiting screens every 5 seconds and once at app open. | Sharing Service API, "ETag and polling" |
+| ETag and polling | The ETag is the copy's `seq` in quotes. "Shared with me" polls every 15 seconds, the owner's invite screen every 2 seconds, the Circle and the recipient's waiting screen every 5 seconds, and open invites once at app open. | Sharing Service API, "ETag and polling" |
 | Errors | `{"error": "<code>"}` from a fixed list, with one generic invite error that is identical for every unusable invite. | Sharing Service API, "Errors" |
 | Deleting an account | It deletes everything tied to the account, including grants made to it and invites it redeemed that were never approved. | Delete everything; Sharing Service API, "The writes that carry the rules" |
 | Push, sessions and device tokens removed | All removed from the first version. Every request is signed instead, and Viewers poll. | Architecture, Sharing and encryption, Revocation and offline Viewers, Data Models, Error Handling, Testing Strategy |
