@@ -8,7 +8,7 @@ import SwiftUI
 /// Disabled, it turns `soft` with `muted` text (a promised contrast pair), so
 /// a confirmed or unavailable action stays readable.
 ///
-///     PrimaryButton("Log bleed today", dot: Color(FixedColors.logButtonDot)) { … }
+///     PrimaryButton("Log bleed today", dot: Color(theme.fixed.logButtonDot)) { … }
 ///     Button("Continue") { … }.buttonStyle(PrimaryButtonStyle())
 struct PrimaryButton: View {
     let title: String

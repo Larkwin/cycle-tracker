@@ -131,7 +131,7 @@ struct CalendarHistoryBar: View {
     private func segment(_ kind: CalendarBarSegment.Kind) -> some View {
         switch kind {
         case .bleed:
-            Capsule().fill(Color(FixedColors.bleed))
+            Capsule().fill(Color(theme.fixed.bleed))
         case .rest:
             Capsule().fill(theme.colors.edge)
         case .predicted:

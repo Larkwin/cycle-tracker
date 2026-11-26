@@ -43,6 +43,8 @@ public enum AppSymbol: String, CaseIterable, Hashable, Sendable {
     case privacy = "lock.shield"
     case pause = "pause.circle"
     case resume = "play.circle"
+    /// Costume's Shuffle in the theme picker.
+    case shuffle = "shuffle"
     case info = "info.circle"
     case offline = "wifi.slash"
 

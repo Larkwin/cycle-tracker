@@ -25,14 +25,18 @@ import UIKit
 /// "Manage trackers". The view model is built inside the unlocked scope and
 /// dropped when the sheet closes; its `run()` runs while the screen is shown.
 ///
-/// The screen applies the stored theme to itself, so a new choice shows at
-/// once; the app root applies `Theme.stored(log.settings.themeId)` to the rest.
+/// The screen applies the stored theme (`Theme.resolved`) to itself, and its
+/// pinned appearance, so a new choice shows at once; the app root applies the
+/// same to the rest.
 ///
 /// It presents, as sheets of its own: the passcode flows (`PasscodeFlowView`),
 /// the delete confirmation, and the share sheet for an export, whose
 /// temporary file is deleted when the share sheet closes.
 struct SettingsScreen: View {
     let model: SettingsViewModel
+    /// "Play start-up": the tabs close Settings and play. Nil in viewer-only
+    /// mode, where no start-up plays.
+    let onPlayStartUp: (() -> Void)?
     let onClose: () -> Void
 
     @State private var path: [SettingsPage]
@@ -45,14 +49,16 @@ struct SettingsScreen: View {
 
     /// - Parameter initialPage: a page to open on top of the main page, such
     ///   as `.trackers` for "Manage trackers". Back goes to the main page.
-    init(model: SettingsViewModel, initialPage: SettingsPage? = nil, onClose: @escaping () -> Void) {
+    init(model: SettingsViewModel, initialPage: SettingsPage? = nil, onPlayStartUp: (() -> Void)? = nil,
+         onClose: @escaping () -> Void) {
         self.model = model
+        self.onPlayStartUp = onPlayStartUp
         self.onClose = onClose
         _path = State(initialValue: initialPage.map { [$0] } ?? [])
     }
 
     var body: some View {
-        let theme = Theme.stored(model.content?.themeId)
+        let theme = Theme.resolved(themeId: model.content?.themeId, costumePick: model.content?.costumeLastPick)
         let text = SettingsText(lexicon: model.content?.lexicon ?? Lexicon(), locale: locale)
         NavigationStack(path: $path) {
             SettingsView(content: model.content, actions: actions)
@@ -64,6 +70,7 @@ struct SettingsScreen: View {
         }
         .tint(theme.colors.link)
         .cycleTheme(theme)
+        .pinnedAppearance(theme)
         .task { await model.run() }
         .task { await model.refreshSystemState() }
         .onChange(of: scenePhase) { _, phase in
@@ -86,6 +93,7 @@ struct SettingsScreen: View {
                                  passcodeSheet = nil
                              })
                 .cycleTheme(theme)
+                .pinnedAppearance(theme)
         }
         .sheet(isPresented: $showsDeleteConfirm) {
             let model = self.model
@@ -97,6 +105,7 @@ struct SettingsScreen: View {
                 onStarted: { showsDeleteConfirm = false }
             )
             .cycleTheme(theme)
+            .pinnedAppearance(theme)
         }
         .sheet(item: exportFile, onDismiss: { model.finishExport() }) { file in
             SettingsShareSheet(url: file.url) { model.finishExport() }
@@ -149,7 +158,13 @@ struct SettingsScreen: View {
             editName: { model.editName($0) },
             editPronouns: { model.editPronouns($0) },
             flushText: { Task { await model.flushText() } },
-            selectTheme: { id in Task { await model.selectTheme(id.rawValue) } },
+            selectTheme: { selection in Task { await model.selectTheme(selection.storedValue) } },
+            playStartUp: onPlayStartUp.map { play in
+                {
+                    Task { await model.flushText() }
+                    play()
+                }
+            },
             setTracker: { tracker, isOn in Task { await model.setTracker(tracker, enabled: isOn) } },
             setRemindersOn: { isOn in Task { await model.setRemindersOn(isOn) } },
             setReminder: { kind, isOn in Task { await model.setReminder(kind, isOn: isOn) } },

@@ -138,7 +138,7 @@ These three choices shape the rest of this document. The team decided them on 11
 6. THE app SHALL work for users whose cycles are absent, suppressed, or irregular, including users on hormone therapy or contraception, without showing error or warning states for a lack of bleeds.
 7. WHEN no bleed has been logged for 90 days THEN the app SHALL offer once to pause predictions, and SHALL NOT repeat the offer if declined.
 8. WHEN the user dismisses or ignores the offer to pause predictions THEN the app SHALL treat the offer as declined and SHALL permanently suppress it.
-9. THE app SHALL include a Kiroween costume theme, and the hackathon build SHALL start in that theme. The user SHALL be able to switch to any other theme, and the costume theme SHALL meet Requirements 7.4, 10.3 and 11.5 to 11.7 like every other theme.
+9. THE app SHALL include a Kiroween costume theme with at least three variants, each with its own look and start-up animation. THE costume theme SHALL NOT be selected by default. WHEN the user selects it THEN the user SHALL be able to choose one variant or Shuffle, and Shuffle SHALL pick a different variant at each cold launch. Every variant SHALL meet Requirements 7.4, 10.3 and 11.5 to 11.7 like every other theme.
 
 ### Requirement 8: Sharing with chosen people
 
@@ -216,6 +216,7 @@ These three choices shape the rest of this document. The team decided them on 11
 7. THE app SHALL meet WCAG 2.2 level AA for contrast, touch target size, and screen reader labelling.
 8. THE app SHALL respond to every tap with visible feedback within 100 milliseconds.
 9. THE app SHALL use friendly, plain wording with no medical jargon in built-in text, and SHALL NOT use guilt or streak pressure to prompt logging.
+10. WHERE a costume variant is the active theme THE app MAY play that variant's start-up animation once per cold launch, after the app is unlocked. IT SHALL be skippable with a tap, SHALL NOT play when Reduce Motion is on, SHALL make Today usable within 2.5 seconds (4 seconds for the slasher variant, whose drain shot is deliberately slow), and SHALL end within 6 seconds. Criterion 4's 600 millisecond limit does not apply to it.
 
 ### Requirement 12: Works offline
 

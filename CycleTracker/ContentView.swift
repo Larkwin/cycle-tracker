@@ -14,16 +14,30 @@ struct ContentView: View {
     init(backgroundSync: BackgroundShareSync) {
         #if DEBUG
         _composition = State(initialValue: AppComposition(
-            environment: .live(prepareStore: DebugLaunchOptions.prepareStore, backgroundSync: backgroundSync,
+            environment: .live(costumeShuffler: .live, prepareStore: DebugLaunchOptions.prepareStore,
+                               backgroundSync: backgroundSync,
                                viewerReminderTestDelay: DebugLaunchOptions.viewerReminderTestDelay)))
         startTab = DebugLaunchOptions.startTab ?? .today
         #else
-        _composition = State(initialValue: AppComposition(environment: .live(backgroundSync: backgroundSync)))
+        _composition = State(initialValue: AppComposition(
+            environment: .live(costumeShuffler: .live, backgroundSync: backgroundSync)))
         startTab = .today
         #endif
     }
 
     var body: some View {
+        #if DEBUG
+        if DebugLaunchOptions.showsStartUpPreview && !DebugLaunchOptions.isHostingUnitTests {
+            StartUpPreviewScreen()
+        } else {
+            root
+        }
+        #else
+        root
+        #endif
+    }
+
+    private var root: some View {
         AppRootView(composition: composition, startTab: startTab)
             .task {
                 #if DEBUG

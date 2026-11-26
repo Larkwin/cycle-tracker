@@ -51,11 +51,11 @@ private struct TrackerOptionBody: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        let colors = family.colors
+        let colors = theme.fixed[family]
         configuration.label
             .themeFont(.chip)
             .multilineTextAlignment(.center)
-            .foregroundStyle(isSelected ? Color(FixedColors.onStrong) : theme.colors.ink)
+            .foregroundStyle(isSelected ? Color(theme.fixed.onStrong) : theme.colors.ink)
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .frame(minWidth: 44, minHeight: 44)

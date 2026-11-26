@@ -98,6 +98,7 @@ enum LogReader {
             name: try row.decode(String?.self, forColumn: "name"),
             pronouns: try row.decode(String?.self, forColumn: "pronouns"),
             themeId: try row.decode(String?.self, forColumn: "theme_id"),
+            costumeLastPick: try row.decode(String?.self, forColumn: "costume_last_pick"),
             typicalCycleLength: try row.decode(Int?.self, forColumn: "typical_cycle_length"),
             reminders: reminders ?? ReminderSettings(),
             offerState: try raw(OfferState.self, try row.decode(String.self, forColumn: "offer_state"),
@@ -134,21 +135,23 @@ enum LogReader {
             INSERT INTO settings (
                 id, period_word, name, pronouns, theme_id, typical_cycle_length, reminders, offer_state,
                 app_lock_enabled, biometrics_enabled, onboarding_completed_day, app_mode,
-                later_hidden_from, later_hidden_to
-            ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                later_hidden_from, later_hidden_to, costume_last_pick
+            ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 period_word = excluded.period_word, name = excluded.name, pronouns = excluded.pronouns,
                 theme_id = excluded.theme_id, typical_cycle_length = excluded.typical_cycle_length,
                 reminders = excluded.reminders, offer_state = excluded.offer_state,
                 app_lock_enabled = excluded.app_lock_enabled, biometrics_enabled = excluded.biometrics_enabled,
                 onboarding_completed_day = excluded.onboarding_completed_day, app_mode = excluded.app_mode,
-                later_hidden_from = excluded.later_hidden_from, later_hidden_to = excluded.later_hidden_to
+                later_hidden_from = excluded.later_hidden_from, later_hidden_to = excluded.later_hidden_to,
+                costume_last_pick = excluded.costume_last_pick
             """, arguments: [
                 settings.periodWord, settings.name, settings.pronouns, settings.themeId,
                 settings.typicalCycleLength, reminders, settings.offerState.rawValue,
                 settings.appLockEnabled, settings.biometricsEnabled, settings.onboardingCompletedDay,
                 settings.appMode.rawValue,
                 settings.hiddenLaterRange?.lowerBound, settings.hiddenLaterRange?.upperBound,
+                settings.costumeLastPick,
             ])
     }
 

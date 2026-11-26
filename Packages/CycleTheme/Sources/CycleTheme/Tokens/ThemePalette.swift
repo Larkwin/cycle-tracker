@@ -43,6 +43,12 @@ public enum PaletteToken: String, CaseIterable, Hashable, Sendable {
     case nav
     /// Unselected tab labels and icons.
     case navMuted
+    /// Added. The selected tab's pill. `accent` in the neutral themes; the
+    /// Shower's pill is paper on its dark tab bar.
+    case navSelected
+    /// Added. Text and icons on `navSelected`. `onAccentPrimary` in the neutral
+    /// themes.
+    case onNavSelected
 }
 
 /// All the colour tokens of one theme, each with a light and a dark value.
@@ -63,11 +69,17 @@ public struct ThemePalette: Hashable, Sendable {
     public let onPrimary: Swatch
     public let nav: Swatch
     public let navMuted: Swatch
+    public let navSelected: Swatch
+    public let onNavSelected: Swatch
 
+    /// - Parameters:
+    ///   - navSelected: the selected tab's pill; `accent` when nil.
+    ///   - onNavSelected: text on that pill; `onAccentPrimary` when nil.
     public init(
         ground: Swatch, card: Swatch, ink: Swatch, muted: Swatch, accent: Swatch, soft: Swatch,
         line: Swatch, edge: Swatch, fieldBorder: Swatch, link: Swatch, onAccentPrimary: Swatch,
-        onAccent: Swatch, primaryFill: Swatch, onPrimary: Swatch, nav: Swatch, navMuted: Swatch
+        onAccent: Swatch, primaryFill: Swatch, onPrimary: Swatch, nav: Swatch, navMuted: Swatch,
+        navSelected: Swatch? = nil, onNavSelected: Swatch? = nil
     ) {
         self.ground = ground
         self.card = card
@@ -85,6 +97,8 @@ public struct ThemePalette: Hashable, Sendable {
         self.onPrimary = onPrimary
         self.nav = nav
         self.navMuted = navMuted
+        self.navSelected = navSelected ?? accent
+        self.onNavSelected = onNavSelected ?? onAccentPrimary
     }
 
     public subscript(token: PaletteToken) -> Swatch {
@@ -105,6 +119,8 @@ public struct ThemePalette: Hashable, Sendable {
         case .onPrimary: onPrimary
         case .nav: nav
         case .navMuted: navMuted
+        case .navSelected: navSelected
+        case .onNavSelected: onNavSelected
         }
     }
 }
@@ -137,6 +153,7 @@ extension ThemePalette {
             (.onAccentPrimary, .accent), (.onAccent, .accent),
             (.onPrimary, .primaryFill),
             (.navMuted, .nav),
+            (.onNavSelected, .navSelected),
         ]
         let boundaries: [(PaletteToken, PaletteToken)] = [
             (.fieldBorder, .card), (.fieldBorder, .ground),

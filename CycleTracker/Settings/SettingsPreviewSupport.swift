@@ -11,7 +11,8 @@ enum SettingsPreviewFixture {
     static let today = LocalDayCalendar.day(year: 2026, month: 11, day: 11)
 
     static func content(word: String? = nil, name: String = "Morgan", pronouns: String = "they/them",
-                        themeId: String? = nil, trackers: TrackerSettings = TrackerSettings(),
+                        themeId: String? = nil, costumeLastPick: String? = nil,
+                        trackers: TrackerSettings = TrackerSettings(),
                         reminders: ReminderSettings = ReminderSettings(),
                         reminderNotice: ReminderPermissionNotice? = nil, isPaused: Bool = false,
                         appLock: SettingsAppLock = SettingsAppLock(isEnabled: true, isBiometricsEnabled: true,
@@ -22,7 +23,7 @@ enum SettingsPreviewFixture {
         return SettingsContent(
             mode: mode, today: today, lexicon: Lexicon(periodWord: word), word: selection,
             wordRefused: selection.outcome.isRefused, name: name, pronouns: pronouns, themeId: themeId,
-            trackers: trackers, reminders: reminders,
+            costumeLastPick: costumeLastPick, trackers: trackers, reminders: reminders,
             reminderTexts: Dictionary(uniqueKeysWithValues: ReminderKind.allCases.map {
                 ($0, reminders[$0].customText ?? "")
             }),
@@ -32,6 +33,12 @@ enum SettingsPreviewFixture {
 
     /// The main page as most people see it.
     static let main = content()
+    /// Costume with Shuffle, which picked the Coffin.
+    static let costumeShuffle = content(themeId: ThemeSelection.costumeShuffleValue,
+                                        costumeLastPick: ThemeID.costumeVampire.rawValue)
+    /// Costume with the Shower chosen.
+    static let costumeShower = content(themeId: ThemeID.costumeSlasher.rawValue,
+                                       costumeLastPick: ThemeID.costumeVampire.rawValue)
 
     /// "Turn on reminders" was declined at the iOS prompt.
     static let remindersDeclined = content(reminderNotice: .declined)

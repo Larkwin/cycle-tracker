@@ -128,6 +128,20 @@ final class CopyLintTests: XCTestCase {
         XCTAssertTrue(Copy.settingsDeleteConfirmBody.template.contains("cannot be undone"))
     }
 
+    /// The Costume swatch and its row (docs/costume-launch/implementation-plan.md,
+    /// "Names" and phase 6): the names agreed with Ian, and a VoiceOver hint
+    /// for what Costume, Shuffle and "Play start-up" do.
+    func testCostumePickerWording() {
+        XCTAssertEqual(Copy.settingsThemeCostume.template, "Costume")
+        XCTAssertEqual(Copy.settingsThemeShuffle.template, "Shuffle")
+        XCTAssertEqual(Copy.settingsPlayStartUp.template, "Play start-up")
+        for entry in [Copy.settingsThemeCostume, .settingsThemeCostumeHint, .settingsThemeShuffle,
+                      .settingsThemeShuffleHint, .settingsPlayStartUp, .settingsPlayStartUpHint] {
+            XCTAssertEqual(entry.section, .settings, "\(entry)")
+        }
+        XCTAssertTrue(Copy.settingsThemeShuffleHint.template.contains("different costume"))
+    }
+
     // MARK: - Helpers
 
     private static func normalised(_ text: String) -> String {

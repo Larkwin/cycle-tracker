@@ -62,7 +62,11 @@ struct AppRootView: View {
             }
         case .tracker(let session, let scope):
             AppLockGate(scope: scope) { models in
-                TrackerRootView(models: models, lock: session.lock, startTab: startTab)
+                TrackerRootView(models: models, lock: session.lock, startTab: startTab,
+                                startUp: StartUpLaunch(consume: { composition.consumeStartUp() },
+                                                       nothingOverToday: composition.recipientInvite == nil,
+                                                       requestReplay: { composition.requestStartUpReplay() },
+                                                       takeReplay: { composition.takeStartUpReplay() }))
                     .sheet(item: recipientInvite) { route in
                         // An invite opened in tracker mode shows over the tabs.
                         // `SceneShield` covers it from a window above; this

@@ -12,7 +12,8 @@ final class ThemeIntegrationTests: XCTestCase {
         for face in FontFace.bundled {
             XCTAssertNotNil(UIFont(name: face.postScriptName, size: 17), face.postScriptName)
         }
-        XCTAssertEqual(ThemeFonts.licenceURLs.count, 2)
+        XCTAssertEqual(FontFace.bundled.count, 7, "Fraunces, four DM Sans weights, Cormorant Garamond and Bebas Neue")
+        XCTAssertEqual(ThemeFonts.licenceURLs.count, 4)
     }
 
     func testEveryAllowListedSymbolExistsOnIOS() {

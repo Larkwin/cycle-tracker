@@ -193,6 +193,150 @@ final class SettingsRenderTests: XCTestCase {
         }
     }
 
+    // MARK: The Costume swatch and its row (docs/costume-launch, phase 6)
+
+    /// The main page in each costume: Costume and its row, at the default
+    /// size and the largest.
+    func testTheCostumeRowRenders() async throws {
+        let playable = SettingsActions(playStartUp: {})
+        for (name, content, theme) in [("shuffle-coffin", SettingsPreviewFixture.costumeShuffle, Theme.costumeVampire),
+                                       ("shower", SettingsPreviewFixture.costumeShower, Theme.costumeSlasher)] {
+            let style: UIUserInterfaceStyle = theme.appearance == .dark ? .dark : .light
+            let look: Look = style == .dark ? .dark : .light
+            try await snapshot(styled(SettingsView(content: content, actions: playable, scrolls: false), look,
+                                      theme: theme),
+                               name: "costume-\(name)", style: style, height: 2_500)
+            try await snapshot(styled(Self.part(SettingsView(content: content, actions: playable, scrolls: false),
+                                                0, height: 2_000), .largeText, theme: theme),
+                               name: "costume-\(name)-ax3", style: style, height: 2_000)
+            // The smallest supported iPhone (SE, 375 pt wide).
+            try await snapshot(styled(SettingsView(content: content, actions: playable, scrolls: false), look,
+                                      theme: theme),
+                               name: "costume-\(name)-375", style: style, height: 2_500, width: 375)
+        }
+    }
+
+    /// Costume is one swatch among the themes. Chosen, it shows Shuffle and
+    /// each variant, each a labelled button of at least 44 × 44 pt that says
+    /// whether it is chosen, and "Play start-up".
+    func testTheCostumeRowIsLabelledLargeEnoughAndSaysWhatIsChosen() async throws {
+        _ = Self.accessibilityAutomation
+        let view = SettingsView(content: SettingsPreviewFixture.costumeShuffle,
+                                actions: SettingsActions(playStartUp: {}), scrolls: false)
+        try await show(styled(view, .dark, theme: .costumeVampire), style: .dark, height: 2_500)
+        let elements = accessibilityElements(in: try XCTUnwrap(window))
+        guard !elements.isEmpty else { throw XCTSkip("SwiftUI exposed no accessibility elements in this run") }
+        func element(_ label: String) throws -> NSObject {
+            try XCTUnwrap(elements.first { $0.accessibilityLabel == label }, label)
+        }
+        for (label, chosen) in [("Dusk", false), ("Costume", true), ("Shuffle", true), ("Elevator", false),
+                                ("Coffin", false), ("Shower", false)] {
+            let control = try element(label)
+            XCTAssertTrue(control.accessibilityTraits.contains(.button), label)
+            XCTAssertEqual(control.accessibilityTraits.contains(.selected), chosen, label)
+            XCTAssertGreaterThanOrEqual(control.accessibilityFrame.height, 43.99, label)
+            XCTAssertGreaterThanOrEqual(control.accessibilityFrame.width, 43.99, label)
+        }
+        XCTAssertEqual(try element("Shuffle").accessibilityHint, text(.settingsThemeShuffleHint))
+        let play = try element("Play start-up")
+        XCTAssertTrue(play.accessibilityTraits.contains(.button))
+        XCTAssertEqual(play.accessibilityHint, text(.settingsPlayStartUpHint))
+        XCTAssertGreaterThanOrEqual(play.accessibilityFrame.height, 43.99)
+    }
+
+    /// Shuffle and the three costumes sit on one line on every iPhone, the
+    /// SE (375 pt) included, up to the largest text size short of the
+    /// accessibility sizes (Ian, 25 November 2026), each a target of at least
+    /// 44 × 44 pt.
+    func testTheCostumeOptionsSitOnOneLine() async throws {
+        _ = Self.accessibilityAutomation
+        for width: CGFloat in [375, 402, 440] {
+            for size: DynamicTypeSize in [.large, .xxxLarge] {
+                let view = SettingsView(content: SettingsPreviewFixture.costumeShuffle,
+                                        actions: SettingsActions(playStartUp: {}), scrolls: false)
+                    .modifier(SettingsPreviewChrome(theme: .costumeVampire))
+                    .environment(\.colorScheme, .dark)
+                    .environment(\.dynamicTypeSize, size)
+                try await show(view, style: .dark, height: 2_600, width: width)
+                let elements = accessibilityElements(in: try XCTUnwrap(window))
+                guard !elements.isEmpty else { throw XCTSkip("SwiftUI exposed no accessibility elements in this run") }
+                let name = "\(Int(width)) pt, \(size)"
+                let frames = try ["Shuffle", "Elevator", "Coffin", "Shower"].map { label in
+                    try XCTUnwrap(elements.first { $0.accessibilityLabel == label }, "\(name): \(label)").accessibilityFrame
+                }
+                let tops = frames.map(\.minY)
+                XCTAssertLessThan((tops.max() ?? 0) - (tops.min() ?? 0), 1, "\(name): one line, \(frames)")
+                for frame in frames {
+                    XCTAssertGreaterThanOrEqual(frame.width, 43.99, name)
+                    XCTAssertGreaterThanOrEqual(frame.height, 43.99, name)
+                }
+            }
+        }
+    }
+
+    /// Without a costume, Costume is a swatch like the others and its row is
+    /// not shown.
+    func testTheCostumeRowIsHiddenUntilCostumeIsChosen() async throws {
+        _ = Self.accessibilityAutomation
+        try await show(styled(SettingsView(content: SettingsPreviewFixture.main,
+                                           actions: SettingsActions(playStartUp: {}), scrolls: false), .light),
+                       height: 2_300)
+        let elements = accessibilityElements(in: try XCTUnwrap(window))
+        guard !elements.isEmpty else { throw XCTSkip("SwiftUI exposed no accessibility elements in this run") }
+        let costume = try XCTUnwrap(elements.first { $0.accessibilityLabel == "Costume" })
+        XCTAssertFalse(costume.accessibilityTraits.contains(.selected))
+        XCTAssertEqual(costume.accessibilityHint, text(.settingsThemeCostumeHint))
+        for label in ["Shuffle", "Elevator", "Coffin", "Shower", "Play start-up"] {
+            XCTAssertFalse(elements.contains { $0.accessibilityLabel == label }, label)
+        }
+    }
+
+    /// "Play start-up" shows with Reduce Motion off and is hidden with it on,
+    /// and in Settings with no way to play (viewer-only mode).
+    func testPlayStartUpIsHiddenWithReduceMotion() async throws {
+        _ = Self.accessibilityAutomation
+        func labels(reduceMotion: Bool, actions: SettingsActions) async throws -> [String] {
+            let view = SettingsView(content: SettingsPreviewFixture.costumeShower, actions: actions, scrolls: false)
+                .environment(\._accessibilityReduceMotion, reduceMotion)
+            try await show(styled(view, .light, theme: .costumeSlasher), height: 2_500)
+            return accessibilityElements(in: try XCTUnwrap(window)).compactMap(\.accessibilityLabel)
+        }
+        let shown = try await labels(reduceMotion: false, actions: SettingsActions(playStartUp: {}))
+        guard !shown.isEmpty else { throw XCTSkip("SwiftUI exposed no accessibility elements in this run") }
+        XCTAssertTrue(shown.contains("Play start-up"), "\(shown)")
+        XCTAssertTrue(shown.contains("Shuffle"), "the row itself stays")
+        let reduced = try await labels(reduceMotion: true, actions: SettingsActions(playStartUp: {}))
+        XCTAssertFalse(reduced.contains("Play start-up"), "Reduce Motion: hidden")
+        XCTAssertTrue(reduced.contains("Shuffle"), "the row itself stays")
+        let noAction = try await labels(reduceMotion: false, actions: SettingsActions())
+        XCTAssertFalse(noAction.contains("Play start-up"), "nothing to play: hidden")
+    }
+
+    /// "Play start-up" needs a way to play, and is hidden while Reduce Motion
+    /// or VoiceOver is on, as no start-up plays then.
+    func testPlayStartUpShowsOnlyWhenItCanPlay() {
+        XCTAssertTrue(SettingsThemePicker.showsPlayStartUp(canPlay: true, reduceMotion: false, voiceOver: false))
+        XCTAssertFalse(SettingsThemePicker.showsPlayStartUp(canPlay: false, reduceMotion: false, voiceOver: false))
+        XCTAssertFalse(SettingsThemePicker.showsPlayStartUp(canPlay: true, reduceMotion: true, voiceOver: false))
+        XCTAssertFalse(SettingsThemePicker.showsPlayStartUp(canPlay: true, reduceMotion: false, voiceOver: true))
+    }
+
+    /// Shuffle's symbol shows only while a costume is on screen, on that
+    /// costume's `ground`: at least 3:1, as for any mark (Req 11.6).
+    func testTheShuffleSymbolStandsOutOnEveryCostume() {
+        let rule = ContrastRule(SettingsThemePicker.shuffleSymbolToken, on: .ground, minimum: 3)
+        for theme in Theme.costumes {
+            for appearance in Appearance.allCases {
+                XCTAssertGreaterThanOrEqual(theme.palette.ratio(of: rule, in: appearance), rule.minimum,
+                                            "\(theme.name), \(appearance)")
+            }
+        }
+    }
+
+    private func text(_ copy: Copy) -> String {
+        SettingsText(lexicon: Lexicon(), locale: Locale(identifier: "en_GB"))(copy)
+    }
+
     /// The connected screen on a real store, with permission declined at the
     /// prompt: the switch stays off and the reminders page explains.
     func testTheConnectedRemindersPageExplainsADeclinedPrompt() async throws {
@@ -240,12 +384,14 @@ final class SettingsRenderTests: XCTestCase {
         unsafeBitCast(symbol, to: SetEnabled.self)(1)
     }()
 
-    private func show<V: View>(_ view: V, style: UIUserInterfaceStyle = .light, height: CGFloat? = nil) async throws {
+    private func show<V: View>(_ view: V, style: UIUserInterfaceStyle = .light, height: CGFloat? = nil,
+                               width: CGFloat? = nil) async throws {
         window?.isHidden = true
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        if let height {
-            window.frame = CGRect(origin: .zero, size: CGSize(width: scene.screen.bounds.width, height: height))
+        if height != nil || width != nil {
+            window.frame = CGRect(origin: .zero, size: CGSize(width: width ?? scene.screen.bounds.width,
+                                                              height: height ?? scene.screen.bounds.height))
         }
         window.windowLevel = .alert + 1
         window.overrideUserInterfaceStyle = style
@@ -260,8 +406,8 @@ final class SettingsRenderTests: XCTestCase {
     }
 
     private func snapshot<V: View>(_ view: V, name: String, style: UIUserInterfaceStyle = .light,
-                                   height: CGFloat? = nil) async throws {
-        try await show(view, style: style, height: height)
+                                   height: CGFloat? = nil, width: CGFloat? = nil) async throws {
+        try await show(view, style: style, height: height, width: width)
         let window = try XCTUnwrap(window)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 2

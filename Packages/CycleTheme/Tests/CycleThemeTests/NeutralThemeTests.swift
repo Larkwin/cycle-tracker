@@ -2,11 +2,13 @@ import CycleCore
 import XCTest
 @testable import CycleTheme
 
-/// The six neutral themes carry the design's tokens and keep their contrast
-/// promises (Req 7.3, 11.6, 11.7). The full token audit is task 8.2.
+/// The six neutral themes carry the design's tokens, and every theme, the
+/// costumes included, keeps the palette's contrast promises (Req 7.3, 7.9,
+/// 11.6, 11.7). The full token audit is task 8.2.
 final class NeutralThemeTests: XCTestCase {
     func testSixNeutralThemesWithDuskAsDefault() {
         XCTAssertEqual(Theme.neutral.map(\.name), ["Dusk", "Lagoon", "Moss", "Saffron", "Sky", "Plum"])
+        XCTAssertEqual(Theme.neutral.map(\.id), ThemeID.allCases.filter { !ThemeID.costumes.contains($0) })
         XCTAssertEqual(Theme.default.id, .dusk)
         for id in ThemeID.allCases {
             XCTAssertEqual(id.theme.id, id)
@@ -26,6 +28,8 @@ final class NeutralThemeTests: XCTestCase {
             .plum: ["#F3EEF7", "#2A1838", "#5F4E6E", "#6B3F8A", "#E4D8EE", "#EAE1F0", "#CDBBDB", "#EADFF2", "#2A1838", "#CDB8DD"],
         ]
         for theme in Theme.neutral {
+            XCTAssertNil(theme.appearance, "\(theme.name) follows the device")
+            XCTAssertNil(theme.startUp, "\(theme.name) has no start-up animation")
             let actual = order.map { theme.palette[$0].light.hex }
             XCTAssertEqual(actual, design[theme.id], "\(theme.name)")
             XCTAssertEqual(theme.palette.card.light, .white, "\(theme.name): cards are white")
@@ -36,7 +40,7 @@ final class NeutralThemeTests: XCTestCase {
     }
 
     func testEveryContrastRuleHoldsInBothAppearances() {
-        for theme in Theme.neutral {
+        for theme in Theme.all {
             for appearance in Appearance.allCases {
                 for rule in ThemePalette.contrastRules {
                     let ratio = theme.palette.ratio(of: rule, in: appearance)
@@ -47,14 +51,17 @@ final class NeutralThemeTests: XCTestCase {
     }
 
     func testFixedColoursFollowTheTrackerAndCategoryMapping() {
-        XCTAssertEqual(FixedColors.bleed, ColorFamily.flow.colors.strong)
-        XCTAssertEqual(FixedColors.bleed.hex, "#C2410C")
+        let standard = FixedColorSet.standard
+        XCTAssertEqual(standard.bleed, standard[.flow].strong)
+        XCTAssertEqual(standard.bleed.hex, "#C2410C")
+        XCTAssertEqual(standard.logButtonDot.hex, "#F08A5D")
+        XCTAssertEqual(standard.onStrong, .white)
         // A category with several trackers uses its first tracker's colours.
         let firstTrackers: [BuiltinTracker] = [.flow, .mood, .pain, .sexDrive, .sexualActivity, .medication, .notes]
         for tracker in firstTrackers {
             XCTAssertEqual(tracker.shareCategory?.colorFamily, tracker.colorFamily, "\(tracker)")
         }
-        XCTAssertEqual(ShareCategory.cycleAndPrediction.colorFamily.colors.strong.hex, "#4A4FC4")
+        XCTAssertEqual(standard[ShareCategory.cycleAndPrediction.colorFamily].strong.hex, "#4A4FC4")
         // The trackers added at step 25e borrow a family until they are designed
         // (design.md, the tracker colour table).
         XCTAssertEqual(BuiltinTracker.symptoms.colorFamily, .pain)

@@ -311,10 +311,15 @@ Scope follows the design's first version:
     - Request permission only when the user turns reminders on, reschedule on state changes
     - _Requirements: 10.1, 10.2, 10.3, 10.5, 10.6_
   - [ ]* 8.13 Build the Kiroween costume theme
-    - Selected by default in the hackathon build, inside-app look only, same allow-list, contrast, touch-target and Reduce Motion rules, no change to app icon, name or default reminder text
-    - _Requirements: 7.9, 7.4, 10.3, 11.5, 11.6, 11.7_
+    - Build the Kiroween costume variants as full themes (the elevator first; slasher and gothic vampire to follow), each with its start-up animation and Today dressing. A Costume entry in the theme picker with Shuffle or a specific variant. Not selected by default, in the hackathon build too. Same allow-list, contrast, touch-target and Reduce Motion rules; no change to app icon, name or default reminder text.
+    - _Requirements: 7.9, 7.4, 10.3, 11.5, 11.6, 11.7, 11.10_
+  - [ ]* 8.16 Build the shared start-up player
+    - One `StartUpPlayer` overlay that plays any costume variant's start-up animation (`docs/costume-launch/README.md`, sections 3 and 4): 12 drawings a second from wall-clock time, a tap skips to the end, nothing plays with Reduce Motion on, and it is skipped while VoiceOver runs
+    - Plays once per cold launch, after unlock, in tracker mode with Today as the destination; never during onboarding or in viewer-only mode. The "already played" flag lives above `AppLockGate` and is not persisted
+    - Measures the Today hero, the tab bar and the screen with anchor preferences, so the animation lands on the real UI
+    - _Requirements: 7.9, 11.5, 11.8, 11.10_
   - [ ]* 8.14 Write UI and copy unit tests
-    - Copy lint for banned terms, four navigation destinations, Circle within two taps of Today, defaults (themes at least four, sexual trackers off), onboarding at most four screens with skips, calendar mark shapes distinct, 600 ms animation cap
+    - Copy lint for banned terms, four navigation destinations, Circle within two taps of Today, defaults (themes at least four, sexual trackers off), onboarding at most four screens with skips, calendar mark shapes distinct, 600 ms animation cap, with start-up animations checked against Req 11.10 instead
     - _Requirements: 1.1, 3.8, 5.2, 7.1, 7.3, 8.14, 11.3, 11.4, 11.5, 11.9_
   - [x] 8.15 Build "Shared with me" in tracker mode
     - A "Shared with me" section at the bottom of Circle, below "Stop all sharing", shown only while the phone has at least one connection. Its one row names who shares, for example "Alex and Jo share with you", and opens "Shared with me". Showing the row fetches nothing
@@ -335,7 +340,7 @@ Scope follows the design's first version:
 
   - [x] 8.17 Add a Viewer's "expected soon" reminder about each owner
     - `planViewerReminder` in CycleCore: once, the chosen days before the shared range, never late; only from a non-empty cycle and prediction slot; default text avoids the owner's name and word and the Viewer's word
-    - `viewer_reminder` (migration v9) in `ViewerStore`: forgotten when a sync shows the slot empty, on the empty result and with the connection
+    - `viewer_reminder` (migration v10) in `ViewerStore`: forgotten when a sync shows the slot empty, on the empty result and with the connection
     - `ViewerReminderScheduler` in `SharingSession`, both modes: follows the store's updates, syncs connections with a reminder on when the app becomes active, `viewer-reminder.` identifiers that never touch the owner's `reminder.` ones, permission when turned on, `removeAll()` for delete everything in viewer-only mode
     - The "Reminder" row on "Shared with me" and its page; the owner's note under the category switches; taps open "Shared with me"; DEBUG `-ViewerReminderInSeconds`
     - Tests: planning, the store's forgetting rules, the scheduler (permission, revocation, the sync on becoming active, both kinds kept apart), and renders of the row, the page at the default and largest text size, and the owner's note
@@ -404,7 +409,7 @@ Scope follows the design's first version:
     { "id": 2, "tasks": ["2.2", "2.3", "2.4", "2.12", "3.2", "3.3", "4.1", "4.5", "4.8", "4.9", "4.11", "4.12", "4.13", "4.17", "4.18", "7.2", "7.4", "7.8"] },
     { "id": 3, "tasks": ["2.5", "2.6", "2.7", "2.8", "2.9", "2.10", "2.11", "2.13", "2.14", "2.15", "3.4", "3.5", "4.2", "4.3", "4.6", "4.14", "6.1", "8.1"] },
     { "id": 4, "tasks": ["4.15", "6.2", "6.3", "6.6", "6.10", "8.2"] },
-    { "id": 5, "tasks": ["6.4", "6.5", "6.7", "6.8", "7.7", "8.3", "8.4", "8.5", "8.6", "8.7", "8.11", "8.12", "8.13"] },
+    { "id": 5, "tasks": ["6.4", "6.5", "6.7", "6.8", "7.7", "8.3", "8.4", "8.5", "8.6", "8.7", "8.11", "8.12", "8.13", "8.16"] },
     { "id": 6, "tasks": ["6.9", "7.5", "7.6", "8.10"] },
     { "id": 7, "tasks": ["7.3"] },
     { "id": 8, "tasks": ["7.9"] },

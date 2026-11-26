@@ -37,6 +37,7 @@ enum Schema {
         migrator.registerMigration("v7", migrate: v7)
         migrator.registerMigration("v8", migrate: v8)
         migrator.registerMigration("v9", migrate: v9)
+        migrator.registerMigration("v10", migrate: v10)
         return migrator
     }
 
@@ -299,6 +300,16 @@ enum Schema {
             """)
     }
 
+    /// `settings.costume_last_pick`: the costume variant Shuffle picked at the
+    /// last cold launch, as a theme id (docs/costume-launch/README.md,
+    /// section 4). Kept beside `theme_id` in this encrypted table rather than
+    /// in `UserDefaults`. With Shuffle stored, the launch picks a different
+    /// costume and stores it here before any themed view draws. NULL, the
+    /// value of the existing row, means no pick yet.
+    private static func v8(_ db: Database) throws {
+        try db.execute(sql: "ALTER TABLE settings ADD COLUMN costume_last_pick TEXT")
+    }
+
     /// The trackers added at step 25e (Req 3.1, 3.8): symptoms, on by default,
     /// and physical activity, digestion and stool, and the pregnancy test, off.
     /// `tracker_value.tracker_id` references `tracker_def(id)`, so each needs
@@ -306,10 +317,13 @@ enum Schema {
     /// get the trackers with these defaults. `INSERT OR IGNORE` keeps a row
     /// that already exists, and its switch.
     ///
+    /// Written as v8 on the step 25e branch and renumbered v9 when main, whose
+    /// v8 is the costume pick, was merged in on 26 November.
+    ///
     /// Nothing else changes. Discharge, which now takes several choices, keeps
     /// its stored single values: `TrackerValueCoding` reads one as a one-item
     /// set.
-    private static func v8(_ db: Database) throws {
+    private static func v9(_ db: Database) throws {
         try db.execute(sql: """
             INSERT OR IGNORE INTO tracker_def (id, builtin_kind, enabled) VALUES
                 ('symptoms', 'symptoms', 1),
@@ -322,7 +336,7 @@ enum Schema {
     /// Step 25f: a Viewer's "expected soon" reminder about one owner, one row
     /// per connection at most (Req 10.7 to 10.11). A row exists only while
     /// the Viewer has chosen something; deleting the connection deletes it.
-    private static func v9(_ db: Database) throws {
+    private static func v10(_ db: Database) throws {
         try db.execute(sql: """
             CREATE TABLE viewer_reminder (
                 connection_id TEXT PRIMARY KEY REFERENCES viewer_connection(connection_id) ON DELETE CASCADE,

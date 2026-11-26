@@ -24,7 +24,10 @@ import Observation
 //   onboarding stores them.
 // - The theme is stored as `ThemeID.rawValue`. nil means never chosen, which
 //   the app reads as `Theme.default`. Choosing Dusk stores "dusk", so a later
-//   change of default theme does not change an explicit choice.
+//   change of default theme does not change an explicit choice. Costume with
+//   Shuffle stores the `CostumeShuffler`'s value; chosen with no pick stored,
+//   it makes one in the same write, so the screen never shows Shuffle without
+//   a variant. An earlier pick stays: the launch re-picks.
 // - Trackers (Req 3.2, 3.3): switching one off only hides it; its data stays.
 // - Reminders (Req 10.1, 10.2, 10.4, 10.5): the "Turn on reminders" switch goes
 //   through `ReminderScheduler`, the only place that asks for permission. The
@@ -158,6 +161,8 @@ public struct SettingsContent: Hashable, Sendable {
     public var pronouns: String
     /// `StoredSettings.themeId`: nil for the default theme.
     public var themeId: String?
+    /// `StoredSettings.costumeLastPick`: the costume Shuffle shows.
+    public var costumeLastPick: String?
     public var trackers: TrackerSettings
     /// The stored reminder settings, pending taps included.
     public var reminders: ReminderSettings
@@ -177,7 +182,8 @@ public struct SettingsContent: Hashable, Sendable {
     public var failedSection: SettingsSection?
 
     public init(mode: SettingsMode, today: LocalDay, lexicon: Lexicon, word: WordSelection, wordRefused: Bool,
-                name: String, pronouns: String, themeId: String?, trackers: TrackerSettings,
+                name: String, pronouns: String, themeId: String?, costumeLastPick: String? = nil,
+                trackers: TrackerSettings,
                 reminders: ReminderSettings, reminderTexts: [ReminderKind: String],
                 reminderNotice: ReminderPermissionNotice?, isPaused: Bool, appLock: SettingsAppLock,
                 biometricsNotTurnedOn: Bool = false, export: SettingsExportState = .idle,
@@ -190,6 +196,7 @@ public struct SettingsContent: Hashable, Sendable {
         self.name = name
         self.pronouns = pronouns
         self.themeId = themeId
+        self.costumeLastPick = costumeLastPick
         self.trackers = trackers
         self.reminders = reminders
         self.reminderTexts = reminderTexts
@@ -260,6 +267,7 @@ public final class SettingsViewModel {
     private let clock: DayClock
     private let deleter: any DeleteEverythingPerforming
     private let exportWriter: any ExportFileWriting
+    private let costumeShuffler: CostumeShuffler?
     private let textSaveDelay: Duration
     private let sleep: @Sendable (Duration) async throws -> Void
 
@@ -279,16 +287,19 @@ public final class SettingsViewModel {
     ///   - clock: where "today" comes from, for pauses and file names.
     ///   - deleter: the app root's delete (task 10.1).
     ///   - exportWriter: where export files go.
+    ///   - costumeShuffler: Costume with Shuffle's stored value and first pick.
     ///   - textSaveDelay: how long after the last keystroke text saves.
     ///   - sleep: waits out `textSaveDelay`, and throws when its task is
     ///     cancelled. Tests pass one they end by hand.
     public convenience init(store: any LogStore, appLock: AppLock, scheduler: ReminderScheduler,
                 deleter: any DeleteEverythingPerforming, mode: SettingsMode = .tracker, clock: DayClock = .system,
                 exportWriter: any ExportFileWriting = TemporaryExportFileWriter(),
+                costumeShuffler: CostumeShuffler? = nil,
                 textSaveDelay: Duration = SettingsViewModel.defaultTextSaveDelay,
                 sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
         self.init(storage: LogStoreSettings(base: store), appLock: appLock, scheduler: scheduler, deleter: deleter,
-                  mode: mode, clock: clock, exportWriter: exportWriter, textSaveDelay: textSaveDelay, sleep: sleep)
+                  mode: mode, clock: clock, exportWriter: exportWriter, costumeShuffler: costumeShuffler,
+                  textSaveDelay: textSaveDelay, sleep: sleep)
     }
 
     /// Settings in viewer-only mode (task 8.9), which has no `LogStore`
@@ -297,15 +308,16 @@ public final class SettingsViewModel {
     /// export are not shown, so nothing here writes a log.
     public convenience init(viewerOnly settings: SettingsRecordStore, appLock: AppLock,
                             deleter: any DeleteEverythingPerforming, clock: DayClock = .system,
+                            costumeShuffler: CostumeShuffler? = nil,
                             sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
         self.init(storage: SettingsRowOnly(record: settings), appLock: appLock, scheduler: nil, deleter: deleter,
                   mode: .viewerOnly, clock: clock, exportWriter: TemporaryExportFileWriter(),
-                  textSaveDelay: Self.defaultTextSaveDelay, sleep: sleep)
+                  costumeShuffler: costumeShuffler, textSaveDelay: Self.defaultTextSaveDelay, sleep: sleep)
     }
 
     private init(storage: any SettingsStorage, appLock: AppLock, scheduler: ReminderScheduler?,
                  deleter: any DeleteEverythingPerforming, mode: SettingsMode, clock: DayClock,
-                 exportWriter: any ExportFileWriting, textSaveDelay: Duration,
+                 exportWriter: any ExportFileWriting, costumeShuffler: CostumeShuffler?, textSaveDelay: Duration,
                  sleep: @escaping @Sendable (Duration) async throws -> Void) {
         store = storage
         self.appLock = appLock
@@ -314,6 +326,7 @@ public final class SettingsViewModel {
         self.mode = mode
         self.clock = clock
         self.exportWriter = exportWriter
+        self.costumeShuffler = costumeShuffler
         self.textSaveDelay = textSaveDelay
         self.sleep = sleep
         biometry = Self.biometry(of: appLock)
@@ -341,6 +354,7 @@ public final class SettingsViewModel {
             name: drafts.name ?? settings.name ?? "",
             pronouns: drafts.pronouns ?? settings.pronouns ?? "",
             themeId: settings.themeId,
+            costumeLastPick: settings.costumeLastPick,
             trackers: log.trackers,
             reminders: settings.reminders,
             reminderTexts: Dictionary(uniqueKeysWithValues: ReminderKind.allCases.map { kind in
@@ -448,11 +462,19 @@ public final class SettingsViewModel {
 
     // MARK: Theme (Req 7.3)
 
-    /// Stores the chosen theme's `ThemeID.rawValue`.
+    /// Stores the chosen theme's `ThemeID.rawValue`, or the Shuffle value.
+    /// Shuffle chosen with no pick stored gets its first pick in the same
+    /// write.
     public func selectTheme(_ themeId: String) async {
         guard content?.themeId != themeId else { return }
-        await perform(.theme, .theme(themeId)) { [store] in
-            try await store.updateSettings { $0.themeId = themeId }
+        let pick = costumeShuffler.flatMap { shuffler in
+            themeId == shuffler.shuffleValue && content?.costumeLastPick == nil ? shuffler.pick(nil) : nil
+        }
+        await perform(.theme, .theme(themeId, costumePick: pick)) { [store] in
+            try await store.updateSettings { settings in
+                settings.themeId = themeId
+                if let pick, settings.costumeLastPick == nil { settings.costumeLastPick = pick }
+            }
         }
     }
 
@@ -830,7 +852,8 @@ public final class SettingsViewModel {
         case periodWord(String?)
         case name(String?)
         case pronouns(String?)
-        case theme(String?)
+        /// A theme choice, and Shuffle's first pick when it makes one.
+        case theme(String?, costumePick: String?)
         case tracker(BuiltinTracker, Bool)
         case notificationsEnabled(Bool)
         case reminderOn(ReminderKind, Bool)
@@ -861,7 +884,9 @@ public final class SettingsViewModel {
             case .periodWord(let word): log.settings.periodWord = word
             case .name(let name): log.settings.name = name
             case .pronouns(let pronouns): log.settings.pronouns = pronouns
-            case .theme(let theme): log.settings.themeId = theme
+            case .theme(let theme, let pick):
+                log.settings.themeId = theme
+                if let pick, log.settings.costumeLastPick == nil { log.settings.costumeLastPick = pick }
             case .tracker(let tracker, let enabled):
                 if enabled { log.trackers.enabled.insert(tracker) } else { log.trackers.enabled.remove(tracker) }
             case .notificationsEnabled(let on): log.settings.reminders.notificationsEnabled = on

@@ -37,27 +37,58 @@ import SwiftUI
 /// Everything here is under the lock gate, so locking drops this view, its
 /// navigation state and every view model it holds.
 ///
-/// Theme: the stored theme (`Theme.stored(themeId)`) once the shared log has
-/// its first value, so a change in Settings shows everywhere at once.
+/// Start-up: the first time the tabs show with the stored theme known, the
+/// launch's flag is consumed, and a costume's start-up animation plays over
+/// Today if `StartUpGate` allows it (StartUpPlayer.swift). It never plays again
+/// after a lock and unlock: the flag lives above the lock. "Play start-up" in
+/// Settings closes Settings and anything it was opened over, selects Today,
+/// and plays once the sheet has gone, under the same gate. A request never
+/// outlives the tabs that made it: showing the tabs again drops one.
+///
+/// Theme: the stored theme (`Theme.resolved`, with Shuffle's pick) once the
+/// shared log has its first value, so a change in Settings shows everywhere at
+/// once. A costume variant pinned to one appearance also sets the preferred
+/// colour scheme, so the status bar and system controls match it.
 struct TrackerRootView: View {
     let models: TrackerModels
     /// For the shield over the Settings sheet.
     let lock: AppLock
+    let startUp: StartUpLaunch
 
     @State private var selection: AppTab
     @State private var path: [TrackerRoute] = []
     @State private var settings: SettingsRequest?
+    /// The start-up animation, while it plays.
+    @State private var playback: StartUpPlayback?
+    /// Its sounds and haptics. Kept apart from the playback, so sounds ring
+    /// out after its natural end (StartUpCuePlayer.swift).
+    @State private var cuePlayer = StartUpCuePlayer()
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
 
-    init(models: TrackerModels, lock: AppLock, startTab: AppTab = .today) {
+    init(models: TrackerModels, lock: AppLock, startTab: AppTab = .today, startUp: StartUpLaunch = .none) {
         self.models = models
         self.lock = lock
+        self.startUp = startUp
         _selection = State(initialValue: startTab)
     }
 
     var body: some View {
         if let state = models.log.state {
-            stack.cycleTheme(Theme.stored(state.log.settings.themeId))
+            let theme = Theme.resolved(themeId: state.log.settings.themeId,
+                                       costumePick: state.log.settings.costumeLastPick)
+            stack.cycleTheme(theme)
+                .pinnedAppearance(theme)
+                .environment(playback)
+                .onAppear { beginStartUp(theme) }
+                // Reduce Motion or VoiceOver turning on ends it at once.
+                .onChange(of: reduceMotion) { _, on in if on { playback?.finish() } }
+                .onChange(of: voiceOver) { _, on in if on { playback?.finish() } }
+                .onChange(of: playback?.isFinished) { _, finished in if finished == true { playback = nil } }
+                // Leaving the app mid-play ends it (not on inactive: a Face ID
+                // unlock is inactive, and the clock waits for it instead).
+                .onChange(of: scenePhase) { _, phase in if phase == .background { playback?.sceneEnteredBackground() } }
         } else {
             // A moment at most, until the shared log's first value. Waiting
             // avoids showing the default theme and then the stored one.
@@ -69,6 +100,7 @@ struct TrackerRootView: View {
         NavigationStack(path: $path) {
             tabs
                 .floatingTabBar(selection: $selection)
+                .todayDressing(isShown: selection == .today)
                 .toolbar(.hidden, for: .navigationBar)
                 .navigationDestination(for: TrackerRoute.self) { route in
                     destination(route)
@@ -76,8 +108,8 @@ struct TrackerRootView: View {
                 }
         }
         .environment(\.sheetShielded, lock.isShielded)
-        .sheet(item: $settings) { request in
-            SettingsScreen(model: request.model, initialPage: request.page) {
+        .sheet(item: $settings, onDismiss: playRequestedStartUp) { request in
+            SettingsScreen(model: request.model, initialPage: request.page, onPlayStartUp: requestStartUp) {
                 settings = nil
             }
             // The gate's own shield cannot cover a sheet; `SceneShield` covers
@@ -166,6 +198,56 @@ struct TrackerRootView: View {
             .allowsHitTesting(isSelected)
             .accessibilityHidden(!isSelected)
             .zIndex(isSelected ? 1 : 0)
+    }
+
+    // MARK: Start-up
+
+    /// Consumes the launch's flag, whether or not the animation then plays,
+    /// and plays it if the gate allows. A "Play start-up" request left from
+    /// before a lock is dropped, so closing Settings later never plays it.
+    private func beginStartUp(_ theme: Theme) {
+        _ = startUp.takeReplay()
+        play(theme, firstTime: startUp.consume(), isReplay: false)
+    }
+
+    /// "Play start-up" in Settings: closes Settings and whatever it was
+    /// opened over, and selects Today. The animation starts once the sheet
+    /// has gone (`playRequestedStartUp`).
+    private func requestStartUp() {
+        startUp.requestReplay()
+        settings = nil
+        path.removeAll()
+        selection = .today
+    }
+
+    /// Settings has closed: plays the start-up if "Play start-up" closed it.
+    private func playRequestedStartUp() {
+        guard startUp.takeReplay(), let settings = models.log.state?.log.settings else { return }
+        play(Theme.resolved(themeId: settings.themeId, costumePick: settings.costumeLastPick),
+             firstTime: false, isReplay: true)
+    }
+
+    private func play(_ theme: Theme, firstTime: Bool, isReplay: Bool) {
+        var startUpSequence = theme.startUp
+        var destinationIsToday = selection == .today && startUp.nothingOverToday
+        #if DEBUG
+        if startUpSequence == nil, theme.isCostume { startUpSequence = DebugLaunchOptions.startUpStandIn(for: theme) }
+        if !isReplay, DebugLaunchOptions.hasOpenScreenRequest { destinationIsToday = false }
+        #endif
+        let conditions = StartUpGate.Conditions(
+            theme: theme, startUp: startUpSequence, isTrackerMode: true, destinationIsToday: destinationIsToday,
+            isUnlocked: true, isFirstTimeThisLaunch: firstTime, isReplay: isReplay,
+            reduceMotion: reduceMotion, voiceOver: voiceOver)
+        guard StartUpGate.shouldPlay(conditions), let startUpSequence else { return }
+        var frozenFrame: Int?
+        #if DEBUG
+        frozenFrame = DebugLaunchOptions.startUpFrame
+        #endif
+        let playback = StartUpPlayback(startUpSequence, frozenFrame: frozenFrame)
+        // A replay replaces one still playing: that one is skipped, so its
+        // sounds stop.
+        cuePlayer.attach(playback, replacing: self.playback)
+        self.playback = playback
     }
 
     // MARK: Navigation

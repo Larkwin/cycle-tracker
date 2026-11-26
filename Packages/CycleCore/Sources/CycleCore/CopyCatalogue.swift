@@ -122,6 +122,8 @@ public enum Copy: String, CaseIterable, Sendable {
 
     // MARK: Settings
     case settingsWordRow, settingsWordHelp, settingsThemeRow
+    case settingsThemeCostume, settingsThemeCostumeHint, settingsThemeShuffle, settingsThemeShuffleHint
+    case settingsPlayStartUp, settingsPlayStartUpHint
     case settingsTrackersRow, settingsTrackersHelp
     case settingsRemindersRow, settingsRemindersToggle, settingsReminderExpectedSoon
     case settingsReminderDailyLog, settingsReminderMedication, settingsReminderTime
@@ -541,6 +543,14 @@ public enum Copy: String, CaseIterable, Sendable {
         case .settingsWordRow: (.settings, "Your word")
         case .settingsWordHelp: (.settings, "Used across the app and in anything you share. Reminders use discreet text instead.")
         case .settingsThemeRow: (.settings, "Theme")
+        // The Costume swatch and its row (docs/costume-launch/README.md, section 4).
+        // The variants' names are their themes' names, as for the other themes.
+        case .settingsThemeCostume: (.settings, "Costume")
+        case .settingsThemeCostumeHint: (.settings, "Choose Shuffle or one costume.")
+        case .settingsThemeShuffle: (.settings, "Shuffle")
+        case .settingsThemeShuffleHint: (.settings, "Picks a different costume each time the app starts.")
+        case .settingsPlayStartUp: (.settings, "Play start-up")
+        case .settingsPlayStartUpHint: (.settings, "Closes Settings and plays the costume’s start-up animation on Today.")
         case .settingsTrackersRow: (.settings, "Trackers")
         case .settingsTrackersHelp: (.settings, "Switch off anything you don’t want to track. Switching a tracker off hides it and keeps what you’ve already logged.")
         case .settingsRemindersRow: (.settings, "Reminders")

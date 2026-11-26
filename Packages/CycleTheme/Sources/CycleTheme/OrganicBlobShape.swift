@@ -6,26 +6,29 @@ import SwiftUI
 ///
 /// As in CSS, when two radii on one side add up to more than that side, all
 /// radii shrink by the same factor.
-struct OrganicBlobShape: Shape {
+///
+/// Public so the costume start-up animations can draw the hero blob and land
+/// exactly on it (docs/costume-launch/README.md, section 4).
+public struct OrganicBlobShape: Shape, Equatable {
     /// Horizontal radii as fractions of the width: top left, top right,
     /// bottom right, bottom left.
-    var horizontal: [CGFloat]
+    public var horizontal: [CGFloat]
     /// Vertical radii as fractions of the height, in the same order.
-    var vertical: [CGFloat]
+    public var vertical: [CGFloat]
 
-    init(horizontal: [CGFloat], vertical: [CGFloat]) {
+    public init(horizontal: [CGFloat], vertical: [CGFloat]) {
         precondition(horizontal.count == 4 && vertical.count == 4, "four corners")
         self.horizontal = horizontal
         self.vertical = vertical
     }
 
     /// The hero's `accent` shape: `58% 42% 52% 48% / 46% 54% 46% 54%`.
-    static let heroFront = OrganicBlobShape(horizontal: [0.58, 0.42, 0.52, 0.48], vertical: [0.46, 0.54, 0.46, 0.54])
+    public static let heroFront = OrganicBlobShape(horizontal: [0.58, 0.42, 0.52, 0.48], vertical: [0.46, 0.54, 0.46, 0.54])
     /// The hero's `soft` shape behind it: `46% 54% 41% 59% / 55% 43% 57% 45%`,
     /// drawn rotated −8°.
-    static let heroBack = OrganicBlobShape(horizontal: [0.46, 0.54, 0.41, 0.59], vertical: [0.55, 0.43, 0.57, 0.45])
+    public static let heroBack = OrganicBlobShape(horizontal: [0.46, 0.54, 0.41, 0.59], vertical: [0.55, 0.43, 0.57, 0.45])
 
-    func path(in rect: CGRect) -> Path {
+    public func path(in rect: CGRect) -> Path {
         let width = rect.width
         let height = rect.height
         var rx = horizontal.map { $0 * width }

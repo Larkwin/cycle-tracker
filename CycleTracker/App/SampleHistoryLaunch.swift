@@ -2,6 +2,7 @@
 import CycleCore
 import CycleFeatures
 import CycleStore
+import CycleTheme
 import Foundation
 import os
 
@@ -17,6 +18,20 @@ import os
 ///   app from the simulator (or use Settings > Delete everything), then run
 ///   the scheme again.
 /// - `-StartTab today|calendar|insights|circle`: the tab the app opens on.
+/// - `-StartUpSequence test`: a costume with no start-up animation yet plays
+///   the small test sequence (StartUpTestSequence.swift), so the player can
+///   be tried through the real launch: once per launch, tap to skip, lock and
+///   unlock.
+/// - `-StartUpFrame <n>`: a start-up animation that plays holds drawing n, for
+///   screenshots, and never finishes by itself (a tap still skips it).
+/// - `-StartUpPreview`: opens the start-up preview in place of the app: a
+///   sequence and theme picker and a frame slider over a sample Today.
+/// - `-Theme <id>`: stores that theme choice at launch, for trying a costume
+///   before its picker exists: a theme id such as `costumeVampire`, or
+///   `costumeShuffle`. The launch picks Shuffle's variant before this runs,
+///   so choosing Shuffle here also stores a pick, and this launch shows a
+///   costume. It writes through the `LogStore`, so it does not reach
+///   viewer-only mode, which has none.
 /// - `-OpenScreen settings|trackers|entry|calendarDay|logToday|deleteEverything`:
 ///   once the tabs first show, opens Settings, Settings' trackers page, today's
 ///   daily entry, yesterday's entry from the Calendar, or taps "Log bleed
@@ -58,6 +73,33 @@ enum DebugLaunchOptions {
         return seconds > 0 ? seconds : nil
     }
 
+    /// The `-Theme` choice, when it names a theme or Shuffle.
+    static var themeSelection: ThemeSelection? {
+        ThemeSelection(storedValue: UserDefaults.standard.string(forKey: "Theme"))
+    }
+
+    /// Whether `-OpenScreen` asked for a screen over Today, read without
+    /// taking it.
+    static var hasOpenScreenRequest: Bool {
+        UserDefaults.standard.string(forKey: "OpenScreen") != nil
+    }
+
+    /// The `-StartUpFrame` drawing.
+    static var startUpFrame: Int? {
+        UserDefaults.standard.object(forKey: "StartUpFrame") != nil
+            ? UserDefaults.standard.integer(forKey: "StartUpFrame") : nil
+    }
+
+    static var showsStartUpPreview: Bool {
+        UserDefaults.standard.bool(forKey: "StartUpPreview")
+    }
+
+    /// The `-StartUpSequence test` stand-in for a costume with no animation.
+    static func startUpStandIn(for theme: Theme) -> StartUp? {
+        guard UserDefaults.standard.string(forKey: "StartUpSequence") == "test" else { return nil }
+        return StartUp(StartUpTestSequence(variant: CostumeVariant(themeID: theme.id)))
+    }
+
     static var startTab: AppTab? {
         UserDefaults.standard.string(forKey: "StartTab").flatMap(AppTab.init(rawValue:))
     }
@@ -80,9 +122,36 @@ enum DebugLaunchOptions {
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
     }
 
-    /// `AppEnvironment.prepareStore`: seeds the requested sample, or does nothing.
+    /// `AppEnvironment.prepareStore`: seeds the requested sample and stores
+    /// the requested theme, or does nothing.
     @MainActor
     static func prepareStore(_ store: any LogStore) async {
+        await seedSample(store)
+        await storeTheme(store)
+    }
+
+    @MainActor
+    private static func storeTheme(_ store: any LogStore) async {
+        guard let selection = themeSelection else {
+            if let name = UserDefaults.standard.string(forKey: "Theme") {
+                logger.error("-Theme: unknown theme \(name, privacy: .public)")
+            }
+            return
+        }
+        do {
+            try await store.updateSettings { settings in
+                settings.themeId = selection.storedValue
+                if selection == .costumeShuffle {
+                    settings.costumeLastPick = CostumeShuffle.pick(excludingStored: settings.costumeLastPick)
+                }
+            }
+        } catch {
+            logger.error("-Theme: not stored: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    @MainActor
+    private static func seedSample(_ store: any LogStore) async {
         guard let name = sampleScenarioName else { return }
         guard let scenario = SampleHistory.Scenario(rawValue: name) else {
             let known = SampleHistory.Scenario.allCases.map(\.rawValue).joined(separator: ", ")

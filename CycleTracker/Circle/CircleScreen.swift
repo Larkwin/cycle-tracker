@@ -1,5 +1,6 @@
 import CycleCore
 import CycleFeatures
+import CycleTheme
 import SwiftUI
 
 /// The Circle tab connected to its view model (task 8.8).
@@ -24,6 +25,7 @@ struct CircleScreen: View {
 
     @State private var confirmingStopAll = false
     @Environment(\.locale) private var locale
+    @Environment(\.theme) private var theme
 
     var body: some View {
         CircleView(content: model.content, actions: actions)
@@ -34,6 +36,7 @@ struct CircleScreen: View {
             }
             .sheet(isPresented: $confirmingStopAll) {
                 stopAllConfirmation
+                    .pinnedAppearance(theme)
             }
     }
 

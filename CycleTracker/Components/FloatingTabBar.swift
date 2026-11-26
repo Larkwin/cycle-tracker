@@ -31,8 +31,10 @@ enum AppTab: String, CaseIterable, Identifiable, Hashable, Sendable {
 
 /// The floating, rounded tab bar (design.md, "Decisions from the design
 /// round"): a `nav` capsule with Today, Calendar, Insights and Circle. The
-/// selected tab is a filled pill in `accent` with `onAccentPrimary` text;
-/// the others use `navMuted`. Each tab is at least 44 pt high, carries the
+/// selected tab is a filled pill in `navSelected` (the accent, except in the
+/// Shower, whose pill is paper) with `onNavSelected` text; the others use
+/// `navMuted`. It publishes its frame and each tab's icon and label for the
+/// costume dressing. Each tab is at least 44 pt high, carries the
 /// selected trait when selected, and shows the large content viewer at
 /// accessibility text sizes.
 ///
@@ -60,9 +62,10 @@ struct FloatingTabBar: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                     }
-                    .foregroundStyle(isSelected ? theme.colors.onAccentPrimary : theme.colors.navMuted)
+                    .todayAnchorAlways(.tabContent)
+                    .foregroundStyle(isSelected ? theme.colors.onNavSelected : theme.colors.navMuted)
                     .frame(maxWidth: .infinity, minHeight: 50)
-                    .background(Capsule().fill(isSelected ? theme.colors.accent : Color.clear))
+                    .background(Capsule().fill(isSelected ? theme.colors.navSelected : Color.clear))
                     .contentShape(Capsule())
                 }
                 .buttonStyle(PressableButtonStyle())
@@ -78,6 +81,7 @@ struct FloatingTabBar: View {
                 .fill(theme.colors.nav)
                 .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
         )
+        .todayAnchorAlways(.tabBar)
         .padding(.horizontal, 16)
         .padding(.bottom, 4)
         // Like the system tab bar, it stops growing at large text sizes; a long

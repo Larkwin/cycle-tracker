@@ -25,11 +25,11 @@ private struct EntryCapsuleButtonBody: View {
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        let colors = family.colors
+        let colors = theme.fixed[family]
         configuration.label
             .themeFont(.chip)
             .multilineTextAlignment(.center)
-            .foregroundStyle(prominent ? Color(FixedColors.onStrong) : theme.colors.ink)
+            .foregroundStyle(prominent ? Color(theme.fixed.onStrong) : theme.colors.ink)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .frame(minWidth: 44, minHeight: 44)
@@ -104,7 +104,7 @@ private struct EntryTakenToggleBody: View {
     }
 
     private var capsule: some View {
-        let colors = family.colors
+        let colors = theme.fixed[family]
         let isOn = configuration.isOn
         return HStack(spacing: 6) {
             if isOn {
@@ -113,7 +113,7 @@ private struct EntryTakenToggleBody: View {
             Text(isOn ? takenTitle : markTitle)
         }
         .themeFont(.chip)
-        .foregroundStyle(isOn ? Color(FixedColors.onStrong) : theme.colors.ink)
+        .foregroundStyle(isOn ? Color(theme.fixed.onStrong) : theme.colors.ink)
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .frame(minWidth: 44, minHeight: 44)
@@ -171,7 +171,7 @@ private struct EntrySwitchToggleBody: View {
     }
 
     private var track: some View {
-        let colors = family.colors
+        let colors = theme.fixed[family]
         let isOn = configuration.isOn
         return Capsule()
             .fill(isOn ? Color(colors.strong) : theme.colors.fieldBorder)
@@ -181,7 +181,7 @@ private struct EntrySwitchToggleBody: View {
             .frame(width: 51, height: 31)
             .overlay(alignment: isOn ? .trailing : .leading) {
                 Circle()
-                    .fill(Color(FixedColors.onStrong))
+                    .fill(Color(theme.fixed.onStrong))
                     .shadow(color: .black.opacity(0.18), radius: 1.5, y: 1)
                     .padding(2.5)
             }
@@ -208,7 +208,7 @@ struct EntryFieldBackground: ViewModifier {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: theme.shapes.fieldCornerRadius, style: .continuous)
-                    .strokeBorder(Color(family.colors.optionBorder), lineWidth: 1.5)
+                    .strokeBorder(Color(theme.fixed[family].optionBorder), lineWidth: 1.5)
             )
     }
 }

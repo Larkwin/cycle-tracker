@@ -2,7 +2,9 @@ import SwiftUI
 
 // Type (design.md, "Type"). Display: Fraunces SemiBold (600) for screen titles,
 // the hero number, section titles and large codes. Text: DM Sans 400 to 700 for
-// everything else. Sizes are the mockups' at the default text size, and every
+// everything else. Two costume variants change only the display face: the
+// Coffin uses Cormorant Garamond Bold and the Shower Bebas Neue
+// (docs/costume-launch/<variant>/README.md, section 1). Sizes are the mockups' at the default text size, and every
 // style scales with Dynamic Type through `Font.custom(_:size:relativeTo:)`.
 //
 // The faces are bundled in Fonts/ with their SIL Open Font License texts and
@@ -30,9 +32,17 @@ extension FontFace {
     public static let dmSansMedium = FontFace(postScriptName: "DMSans-Medium", fileName: "DMSans-Medium.ttf")
     public static let dmSansSemiBold = FontFace(postScriptName: "DMSans-SemiBold", fileName: "DMSans-SemiBold.ttf")
     public static let dmSansBold = FontFace(postScriptName: "DMSans-Bold", fileName: "DMSans-Bold.ttf")
+    /// The Coffin's display face.
+    public static let cormorantGaramondBold = FontFace(postScriptName: "CormorantGaramond-Bold",
+                                                       fileName: "CormorantGaramond-Bold.ttf")
+    /// The Shower's display face. Capitals only.
+    public static let bebasNeueRegular = FontFace(postScriptName: "BebasNeue-Regular", fileName: "BebasNeue-Regular.ttf")
 
     /// Every face in Fonts/.
-    public static let bundled: [FontFace] = [.frauncesSemiBold, .dmSansRegular, .dmSansMedium, .dmSansSemiBold, .dmSansBold]
+    public static let bundled: [FontFace] = [
+        .frauncesSemiBold, .dmSansRegular, .dmSansMedium, .dmSansSemiBold, .dmSansBold,
+        .cormorantGaramondBold, .bebasNeueRegular,
+    ]
 }
 
 /// What a piece of text is. Screens ask for a role, never for a font or size.
@@ -104,6 +114,24 @@ public struct Typography: Hashable, Sendable {
     /// Fraunces and DM Sans, used by all six neutral themes.
     public static let standard = Typography(
         display: .frauncesSemiBold,
+        regular: .dmSansRegular,
+        medium: .dmSansMedium,
+        semibold: .dmSansSemiBold,
+        bold: .dmSansBold
+    )
+
+    /// The Coffin: Cormorant Garamond Bold for display, DM Sans for text.
+    public static let vampire = Typography(
+        display: .cormorantGaramondBold,
+        regular: .dmSansRegular,
+        medium: .dmSansMedium,
+        semibold: .dmSansSemiBold,
+        bold: .dmSansBold
+    )
+
+    /// The Shower: Bebas Neue for display, DM Sans for text.
+    public static let slasher = Typography(
+        display: .bebasNeueRegular,
         regular: .dmSansRegular,
         medium: .dmSansMedium,
         semibold: .dmSansSemiBold,

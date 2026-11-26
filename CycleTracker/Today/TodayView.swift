@@ -54,6 +54,13 @@ struct TodayView: View {
         TodayText(lexicon: content?.lexicon ?? Lexicon(), locale: locale, timeZone: timeZone)
     }
 
+    /// 8 pt under the status bar, or, in a costume, below the room its Today
+    /// dressing keeps there, so the drips, bats or rod cover neither the
+    /// status bar nor the header.
+    private var topMargin: CGFloat {
+        max(8, TodayDressing.reservedTop(for: CostumeVariant(themeID: theme.id)))
+    }
+
     private var isLogged: Bool { content?.isTodayLogged == true }
     private var showsUndo: Bool { content?.showsUndo == true }
 
@@ -63,13 +70,17 @@ struct TodayView: View {
             VStack(alignment: .leading, spacing: 16) {
                 ScreenHeader(title: text(.tabToday), caption: content.map { text.dateLine($0.today) }) {
                     HeaderButton(text(.navSettings), symbol: .settings, action: actions.openSettings)
+                        .todayAnchor(.settingsButton)
                 }
                 if let content {
                     sections(content, text)
                 }
             }
             .padding(.horizontal, theme.shapes.screenPadding)
-            .padding(.top, 8)
+            .padding(.top, topMargin)
+            // Where Today's content ends, for the dressing: the blank space
+            // under the last card is not content.
+            .todayAnchor(.content)
             .padding(.bottom, 24)
             .themedAnimation(.fade, value: content?.state)
         }
@@ -78,6 +89,7 @@ struct TodayView: View {
             if let content, let undo = content.undo {
                 UndoToast(message: text(undo == .removed ? .todayRemovedToast : .todayLoggedToast),
                           actionTitle: text(.commonUndo), action: actions.undo)
+                    .todayAnchor(.toast)
                     .padding(.horizontal, theme.shapes.screenPadding)
                     .padding(.bottom, 12)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -88,11 +100,15 @@ struct TodayView: View {
             MoreReasonsSheet(lexicon: content?.lexicon ?? Lexicon()) {
                 motion.perform(.sheet) { showsMoreReasons = false }
             }
+            .pinnedAppearance(theme)
         }
         // Haptics on the optimistic change, so they come with the tap (Req 11.8).
         .sensoryFeedback(.success, trigger: isLogged) { old, new in new && !old }
         .sensoryFeedback(.impact(weight: .light), trigger: isLogged) { old, new in old && !new }
         .sensoryFeedback(.selection, trigger: content?.todayFlow)
+        // The header, hero, scroll view and toast publish where they are, for
+        // the costume dressing (StartUpAnchors.swift).
+        .environment(\.publishesTodayAnchors, true)
     }
 
     @ViewBuilder
@@ -100,8 +116,11 @@ struct TodayView: View {
         if scrolls {
             ScrollView { inner() }
                 .scrollBounceBehavior(.basedOnSize)
+                .todayAnchor(.viewport)
         } else {
-            inner().frame(maxHeight: .infinity, alignment: .top)
+            inner()
+                .todayAnchor(.viewport)
+                .frame(maxHeight: .infinity, alignment: .top)
         }
     }
 
@@ -118,7 +137,7 @@ struct TodayView: View {
                     Chip(text(.todayCycleDayChip, [.day: text.number(day)]))
                 }
                 if let bleed = chips.lastBleed {
-                    Chip(text(.todayLastBleedChip, [.dates: text.range(bleed, .short)]), dot: Color(FixedColors.bleed))
+                    Chip(text(.todayLastBleedChip, [.dates: text.range(bleed, .short)]), dot: Color(theme.fixed.bleed))
                 }
             }
         }
@@ -131,7 +150,7 @@ struct TodayView: View {
         if content.isTodayLogged {
             loggedButton(text)
         } else {
-            PrimaryButton(text(.todayLogButton), dot: Color(FixedColors.logButtonDot), action: actions.logToday)
+            PrimaryButton(text(.todayLogButton), dot: Color(theme.fixed.logButtonDot), action: actions.logToday)
         }
 
         if content.saveFailed {

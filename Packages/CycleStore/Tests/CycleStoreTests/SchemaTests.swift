@@ -9,7 +9,7 @@ final class SchemaTests: XCTestCase {
     func testMigratesAnEmptyDatabaseToTheDesignSchema() throws {
         let test = try TestStore(self)
         try test.writer.read { db in
-            XCTAssertEqual(try Schema.migrator.appliedMigrations(db), ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9"])
+            XCTAssertEqual(try Schema.migrator.appliedMigrations(db), ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10"])
             XCTAssertTrue(try Schema.migrator.hasCompletedMigrations(db))
             for table in Schema.tables {
                 XCTAssertTrue(try db.tableExists(table), "missing table \(table)")
@@ -52,16 +52,16 @@ final class SchemaTests: XCTestCase {
         let log = try await GRDBLogStore(database: second.database).snapshot()
         XCTAssertEqual(log.days[day0]?.bleed, Bleed(flow: .light, origin: .user))
         let migrations = try await second.database.writer.read { db in try Schema.migrator.appliedMigrations(db) }
-        XCTAssertEqual(migrations, ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9"])
+        XCTAssertEqual(migrations, ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10"])
     }
 
-    /// v8 adds the trackers of step 25e with their defaults (Req 3.8): symptoms
+    /// v9 adds the trackers of step 25e with their defaults (Req 3.8): symptoms
     /// on, physical activity, digestion and stool, and the pregnancy test off.
     /// A store written before it still reads: its switches stay, and a single
     /// stored discharge value loads as a one-item selection.
-    func testV8AddsTheNewTrackersAndAStoreWrittenBeforeItStillReads() throws {
+    func testV9AddsTheNewTrackersAndAStoreWrittenBeforeItStillReads() throws {
         let queue = try DatabaseQueue()
-        try Schema.migrator.migrate(queue, upTo: "v7")
+        try Schema.migrator.migrate(queue, upTo: "v8")
         try queue.write { db in
             XCTAssertEqual(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM tracker_def"), 10)
             // Written in the old format: discharge as one bare value, mood and
@@ -228,6 +228,21 @@ final class SchemaTests: XCTestCase {
             XCTAssertTrue(try db.columns(in: "settings").map(\.name).contains("stop_all_pending_since"))
             let row = try XCTUnwrap(Row.fetchOne(db, sql: "SELECT stop_all_pending_since FROM settings"))
             XCTAssertTrue(row.hasNull(atIndex: 0))
+        }
+    }
+
+    /// v8 adds `settings.costume_last_pick`, NULL on the existing row, so a
+    /// first Shuffle excludes nothing.
+    func testV8AddsTheCostumeLastPickUnset() throws {
+        let queue = try DatabaseQueue()
+        try Schema.migrator.migrate(queue, upTo: "v7")
+        try queue.write { db in try db.execute(sql: "UPDATE settings SET theme_id = 'lagoon'") }
+        try Schema.migrator.migrate(queue)
+        try queue.read { db in
+            XCTAssertTrue(try db.columns(in: "settings").map(\.name).contains("costume_last_pick"))
+            let row = try XCTUnwrap(Row.fetchOne(db, sql: "SELECT theme_id, costume_last_pick FROM settings"))
+            XCTAssertEqual(row["theme_id"] as String?, "lagoon")
+            XCTAssertTrue(row.hasNull(atIndex: 1))
         }
     }
 
