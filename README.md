@@ -33,7 +33,22 @@ Needs Xcode 27.2 or later. The app targets iOS 17. If `xcode-select -p` points a
 - Submission closes **4 December 2026, 2:00pm PT**. No extensions.
 - The app must be built with Kiro. The rules say insufficient use of Kiro leads to disqualification.
 - The `.kiro` directory must stay at the root of the repo and must not be added to `.gitignore`.
-- Before submission this repo must be **public** and carry an open-source licence. It is private for now and has no licence yet.
+- Before submission this repo must be **public** and carry an open-source licence that GitHub shows in the About section. The licence is AGPL-3.0 (see [Licence](#licence)); the repo is private for now.
 - Category: Costume Contest.
 
 Rules: https://kiroween.devpost.com/rules
+
+## Licence
+
+Copyright (C) 2026 Ian Howlett and Diya Burman.
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License as published by the Free Software Foundation, version 3 of the License. It is distributed WITHOUT ANY WARRANTY; see [`LICENSE`](LICENSE) for the full terms.
+
+Anyone who distributes a modified version of the app, or runs a modified version of the sharing service for others to use, must publish their source under the same licence. The copyright holders can also license the code on other terms; ask them if the AGPL does not suit you.
+
+Third-party code keeps its own licence:
+
+- `Packages/GRDB.swift`: GRDB, MIT licence (see its `LICENSE`).
+- SQLCipher, fetched by Swift Package Manager: its own BSD-style licence.
+- The fonts in `Packages/CycleTheme/Sources/CycleTheme/Fonts`: SIL Open Font License, texts beside each font.
+- The sharing service's npm packages (`Services/sharing`): their own licences, listed in `package-lock.json`.
