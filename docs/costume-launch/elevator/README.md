@@ -70,9 +70,20 @@ Every contrast pair from `FixedColors.swift` holds. The worst cases are:
 | `optionBorder` on card | 3.9:1 | 3:1 |
 | `bleed` on ground and card | 5.7:1 | 3:1 |
 
-This look is light only, so dark values follow whatever task 8.13 decides for dark appearance.
+This look is light only. As built, the theme is pinned to light appearance (`Theme.appearance`), and every token has the same value in light and dark.
 
-Type in the mockup: Fraunces for the title and hero number, and DM Sans for everything else, the same as Dusk. Shapes, spacing and the hero blob are Dusk's (`ThemeShapes.standard`, `OrganicBlobShape.heroFront/heroBack`). Dark appearance is not designed yet. The start-up animation always draws on white paper.
+**Tokens chosen in the build.** These are the token names the build uses. The tab label and pill colours appear in the table above under their mockup names; the build chose the rest, and the contrast tests check them (`Tokens/CostumePalettes.swift` in CycleTheme):
+
+| Token | Hex | Why |
+|---|---|---|
+| `line` | `#E8E8E8` | Paper mixed towards ink |
+| `edge` | `#BFBFBE` | Paper mixed towards ink |
+| `fieldBorder` | `#878684` | 3.6:1 on paper and 3.2:1 on surface |
+| `link` | `#C6021A` | A darker blood: blood on stain is only 4.28:1 |
+| `navMuted` | `#CFC8C0` | The mockup's tab label grey |
+| `navSelected` / `onNavSelected` | `#D0021B` / `#FFFFFF` | The blood tab pill with white |
+
+Type in the mockup: Fraunces for the title and hero number, and DM Sans for everything else, the same as Dusk. Shapes, spacing and the hero blob are Dusk's (`ThemeShapes.standard`, `OrganicBlobShape.heroFront/heroBack`). The start-up animation always draws on white paper.
 
 ## 2. Beat sheet
 
@@ -153,6 +164,7 @@ Each track in `timeline.json` uses `startFrame` plus a list of values. `values[i
 
 - **Ding sound.** A short elevator ding, either recorded by you or licensed.
 - **"DING!" lettering.** It uses Bangers (SIL Open Font License). Either bundle the font with its licence, or convert the one word to a vector path. The path is simpler and renders the same everywhere.
+  - Built as a vector path: `DingLettering` in CycleTheme's `Sequences/Elevator/DingLettering.swift`, with the Bangers attribution in its header. Bangers is not bundled.
 
 ## 6. Acceptance checks
 

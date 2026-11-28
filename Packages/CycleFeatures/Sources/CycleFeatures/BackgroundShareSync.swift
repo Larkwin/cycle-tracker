@@ -9,13 +9,15 @@ import UIKit
 
 // Sharing sync in the background, and how the app wires sharing sync together
 // (task 6.8; design.md, "Revocation and offline Viewers": "a background
-// refresh task", and "SyncClient and Outbox"; Req 8.9, 12.2).
+// refresh task", and the `SyncClient` and `Outbox` bullet in "LogStore and view
+// models"; Req 8.9, 12.2).
 //
 // How the app wires it (task 10.1)
 // ================================
 //
 // `CycleTrackerApp` registers the task, and `SharingSession` (made by
-// `AppComposition` for each open session) follows the recipe below.
+// `AppComposition` for each open session) builds and runs the rest, as
+// below. docs/sharing-lifecycle.md has every trigger and timer.
 //
 // At launch, in `App.init()`, before the app finishes launching:
 //
@@ -33,49 +35,40 @@ import UIKit
 // Then, once delete everything has resumed (`DeleteExecutor.resume()` returned
 // `.intact`) and the database is open, which needs protected data:
 //
-// Tracker mode, with an account:
-//   1. `let secrets = KeychainSecretStore()` (the app's one store), the
-//      database from `StoreBootstrap`, `let store = GRDBLogStore(database:)`.
-//   2. `let viewerStore = try ViewerStore(database: database, secrets: secrets)`,
-//      then `let client = SyncClient(baseURL: SharingServiceConfiguration.baseURL()!,
-//          session: SharingServiceConfiguration.makeSession(), database: database,
-//          secrets: secrets, viewerStore: viewerStore)` (SyncClient.swift). It
-//      implements `SnapshotUploading`, `SnapshotFetching` and `AccountDeleting`.
-//   3. `let outbox = Outbox(database: database, log: store,
-//          today: { DayClock.system.today() }, sealer: SnapshotSealer(secrets: secrets),
-//          uploader: client, availability: SystemProtectedDataAvailability())`
-//   4. `let uploads = ShareUploadCoordinator(store: store, outbox: outbox,
-//          pathMonitor: SystemNetworkPathMonitor())`
-//   5. The Viewer side as below, with the same `viewerStore`: a tracker can
-//      also be someone's Viewer (Req 8.13).
-//   6. `backgroundSync.uploads = uploads`, `backgroundSync.viewer = viewerSync`.
-//   Without an account there is nothing to share: skip 2 to 4 and 6's uploads.
+// `SharingSession.make(_:database:store:clock:notifications:)` builds the
+// services for each open session, on the app's one `KeychainSecretStore` and
+// one path monitor (`SharingEnvironment.makePathMonitor`):
+//   - Both modes: `ViewerStore`, `SyncClient` (which implements
+//     `SnapshotUploading`, `SnapshotFetching` and `AccountDeleting`),
+//     `ViewerSyncEngine` and `ViewerReminderScheduler`. A tracker can also be
+//     someone's Viewer (Req 8.13).
+//   - Tracker mode and onboarding (a `LogStore` exists): also the `Outbox` and
+//     the `ShareUploadCoordinator`, with or without an account. Without one
+//     they find nothing to send.
+//   - Viewer-only mode (no `LogStore`, Req 8.12): no outbox and no uploads
+//     coordinator.
+//   - `SharingSession.start()` sets `backgroundSync.uploads`, `.viewer` and
+//     `.viewerReminders`; `SharingSession.stop()` clears them.
 //
-// Viewer-only mode (no `LogStore`, Req 8.12):
-//   1. The database and `KeychainSecretStore()`, with no `GRDBLogStore`.
-//   2. `SyncClient` as above.
-//   3. `let viewerSync = ViewerSyncEngine(store: viewerStore, fetcher: client)`
-//   4. `backgroundSync.viewer = viewerSync`. No outbox, no uploads coordinator.
-//
-// Triggers to forward:
-//   - `.task { await uploads.run() }` for as long as the store is open. It is a
-//     service with no screen state, so it stays alive while the app lock is
-//     shut (UnlockedScope.swift); it simply finds nothing to flush while the
-//     phone is locked.
-//   - Scene phase `.active`: `await uploads.refresh()` (a new day, jobs left
-//     from while the phone was locked). `.background`:
-//     `try? BackgroundShareSync.schedule()`.
-//   - "Shared with me" (task 8.9): build `SharedWithMeViewModel(engine:
-//     viewerSync, pathMonitor: SystemNetworkPathMonitor())` inside
-//     `UnlockedScope.make`, because its cards hold another person's data, and
-//     drive it with
-//         .task(id: scenePhase == .active) { if scenePhase == .active { await model.run() } }
-//     so polling stops in the background and every return to the foreground
-//     starts with the checking state (Req 12.4).
-//   - When the app opens: `try await client.sendPendingStopAll()` and
-//     `try await client.pollOpenInvites()` (each open invite once).
-//   - After approving a person (task 8.8): `uploads.flushNow()`.
-//   - Delete everything: stop all of the above before confirming.
+// Triggers, as wired:
+//   - `SharingSession.start()` runs `uploads.run()`, `viewerReminders.run()` and
+//     the work at app open (`sendPendingStopAll()`, then `pollOpenInvites()`)
+//     for as long as the session is open. They hold no screen state, so they
+//     stay alive while the app lock is shut (UnlockedScope.swift); uploads
+//     find nothing to flush while the phone is locked.
+//   - `AppComposition.sceneBecameActive()`: `uploads.refresh()` and
+//     `viewerReminders.refresh()`. `AppComposition.sceneEnteredBackground()`:
+//     `BackgroundShareSync.schedule()`.
+//   - "Shared with me" (task 8.9): `SharedWithMeViewModel` is made from the
+//     unlocked scope's models, because its cards hold another person's data,
+//     with the session's path monitor and Viewer reminders. Its screen runs it
+//     with `.task(id:)` on the scene phase, so polling stops in the background
+//     and every return to the foreground starts with the checking state
+//     (Req 12.4).
+//   - After approving a person (task 8.8): `CircleViewModel` calls
+//     `uploads.flushNow()` through `SharingSession.flushUploads()`.
+//   - Delete everything: `AppComposition.deleteEverything()` stops all of the
+//     above before confirming.
 
 /// What one background run does, in either mode. The launch handler is
 /// registered at launch, before the services exist, so the participants are

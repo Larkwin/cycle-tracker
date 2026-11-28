@@ -1,5 +1,13 @@
 # Implementation plan: costume themes and start-up animations
 
+> **Status, 28 November 2026: all eight phases are built and on main.** All eight phases were committed on main by 25 November 2026 (the last is 6b616b0). Main, with the costumes, was then merged into the `steps-25e-25f` branch (25f2dfa) before that branch came back to main as PR #3. The plan below is kept as it was written. Its status line and branch name are out of date.
+>
+> - The start-up sounds are still the silent placeholders from phase 7.
+> - The "with and without blood imagery" item is still open.
+> - "Play start-up" is hidden while Reduce Motion or VoiceOver is on, not only Reduce Motion.
+>
+> [`Packages/CycleTheme/README.md`](../../Packages/CycleTheme/README.md) describes the code as built.
+
 This is the agreed plan for building what this folder designs. It covers the three variants (picker names Elevator, Coffin and Shower) and their start-up animations. Read it after [`README.md`](README.md) and each variant's README.
 
 Everything goes on the branch `feature/costume-themes` as one PR, in eight phases. Each phase builds and passes every test command (see "Gate" at the end) before the next starts, and is pushed to the same PR.
@@ -64,7 +72,7 @@ Flag any that turn out wrong.
 ### 1. Spec changes (done)
 - `requirements.md`: Req 7.9 is replaced and Req 11.10 added.
 - `design.md`: the Motion exception, the test plan note and the fixed-colour exception, plus the rewordings.
-- `tasks.md`: task 8.13's bullet, the new sub-task 8.16 for the shared start-up player, and task 8.14's note.
+- `tasks.md`: task 8.13's bullet, the new sub-task 8.16 for the shared start-up player (now 8.18, because the trackers task also took 8.16), and task 8.14's note.
 
 ### 2. Theme plumbing
 **CycleTheme**

@@ -1,8 +1,10 @@
 # Sharing for the hackathon: the fastest reliable path (iPhone only)
 
+> **Historical record.** This doc records the options considered in November 2026. What was built is in [`design.md`](../../.kiro/specs/we-want-to-build-an/design.md) and [`sharing-service-aws-build-plan.md`](sharing-service-aws-build-plan.md).
+
 **Status:** analysis for the team, 18 November 2026. Nothing is decided yet.
 
-[`sharing-backend-stress-test.md`](sharing-backend-stress-test.md) tested every option against four requirements, including working on Android. This doc drops the Android requirement for the hackathon build. It asks one question: what is the fastest way to ship sharing in the iPhone app that is still reliable enough to demo, submit and leave running through judging? It goes into the same depth as the stress test, with steps and time estimates.
+[`sharing-service-cloud-options-stress-test.md`](sharing-service-cloud-options-stress-test.md) tested every option against four requirements, including working on Android. This doc drops the Android requirement for the hackathon build. It asks one question: what is the fastest way to ship sharing in the iPhone app that is still reliable enough to demo, submit and leave running through judging? It goes into the same depth as the stress test, with steps and time estimates.
 
 ## Requirements for this build
 
@@ -252,10 +254,10 @@ With CloudKit, the same move would mean building the whole server then (the stre
 
 ## Sources
 
-Checked on 18 November 2026. Earlier sources are listed in [`sharing-backend-stress-test.md`](sharing-backend-stress-test.md) and [`cloud-sharing-options.md`](cloud-sharing-options.md).
+Checked on 18 November 2026. Earlier sources are listed in [`sharing-service-cloud-options-stress-test.md`](sharing-service-cloud-options-stress-test.md) and [`sharing-service-cloud-options.md`](sharing-service-cloud-options.md).
 
 - Cloudflare: [Durable Objects limits](https://developers.cloudflare.com/durable-objects/platform/limits/), [Rules of Durable Objects](https://developers.cloudflare.com/durable-objects/best-practices/rules-of-durable-objects/), [SQLite-backed Durable Object storage](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/), [D1 Worker API (batches run as one transaction)](https://developers.cloudflare.com/d1/worker-api/d1-database/), [D1 limits (single-threaded throughput)](https://developers.cloudflare.com/d1/platform/limits/), [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/)
 - Apple: [invite external testers (TestFlight)](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers/), [TestFlight overview](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/)
-- Hackathon rules and dates: [`research/05-kiroween-rules.md`](research/05-kiroween-rules.md)
+- Hackathon rules and dates: [`research/05-kiroween-rules.md`](../research/05-kiroween-rules.md)
 
 Content from the linked sources was rephrased for compliance with licensing restrictions.

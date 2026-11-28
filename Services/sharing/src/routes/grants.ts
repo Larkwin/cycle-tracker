@@ -91,8 +91,9 @@ export async function stopAllSharing({ caller, store }: RouteContext) {
 }
 
 /**
- * Throws the refusal an upload of `seq` gets in the grant's current state, in
- * this order: `notOwner`, `grantGone`, `staleSeq`. Otherwise returns the
+ * Throws the refusal an upload of `seq` gets in the grant's current state. A
+ * grant that no longer exists is `grantGone` for any caller; otherwise the
+ * order is `notOwner`, `grantGone`, `staleSeq`. Otherwise returns the
  * owner's generation, which the write's conditions require to be unchanged.
  */
 async function uploadGeneration(store: Store, grantId: string, callerId: string, seq: number): Promise<number> {

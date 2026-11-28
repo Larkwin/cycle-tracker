@@ -4,7 +4,7 @@ import GRDB
 
 // Outbox: the persisted queue of "re-seal and upload the snapshot for grant X"
 // jobs on the owner's device (task 6.8; design.md, "LogStore and view models",
-// "SyncClient and Outbox"; Req 8.9, 12.2; Property 30).
+// its `SyncClient` and `Outbox` bullet; Req 8.9, 12.2; Property 30).
 //
 // Jobs
 // - One row per grant in `outbox`, so jobs coalesce: enqueueing a grant that

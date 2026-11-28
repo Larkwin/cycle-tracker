@@ -310,10 +310,10 @@ Scope follows the design's first version:
   - [x] 8.12 Schedule local notifications from `planReminders`
     - Request permission only when the user turns reminders on, reschedule on state changes
     - _Requirements: 10.1, 10.2, 10.3, 10.5, 10.6_
-  - [ ]* 8.13 Build the Kiroween costume theme
+  - [x]* 8.13 Build the Kiroween costume theme
     - Build the Kiroween costume variants as full themes (the elevator first; slasher and gothic vampire to follow), each with its start-up animation and Today dressing. A Costume entry in the theme picker with Shuffle or a specific variant. Not selected by default, in the hackathon build too. Same allow-list, contrast, touch-target and Reduce Motion rules; no change to app icon, name or default reminder text.
     - _Requirements: 7.9, 7.4, 10.3, 11.5, 11.6, 11.7, 11.10_
-  - [ ]* 8.16 Build the shared start-up player
+  - [x]* 8.18 Build the shared start-up player (numbered 8.16 until 28 November, when the clash with the trackers task was found)
     - One `StartUpPlayer` overlay that plays any costume variant's start-up animation (`docs/costume-launch/README.md`, sections 3 and 4): 12 drawings a second from wall-clock time, a tap skips to the end, nothing plays with Reduce Motion on, and it is skipped while VoiceOver runs
     - Plays once per cold launch, after unlock, in tracker mode with Today as the destination; never during onboarding or in viewer-only mode. The "already played" flag lives above `AppLockGate` and is not persisted
     - Measures the Today hero, the tab bar and the screen with anchor preferences, so the animation lands on the real UI
@@ -335,7 +335,7 @@ Scope follows the design's first version:
     - Sharing: no category is added or renamed, and `ShareCategory`'s raw values and the transition fixtures don't change. Pain and symptoms also carries symptoms and digestion, Mood and energy also carries physical activity, and sexual activity carries its choices. The pregnancy test is in no category and never reaches a projection, a shared copy or the Viewer card. The copy's schema goes to 2, and a Viewer still opens a schema 1 copy, whose missing fields read as empty
     - The export (version 2), the Calendar's other-entry mark and the regular sample history include the new trackers; the sample has no pregnancy test values. Delete everything removes them with the rest of the database. Insights don't change
     - Copy lint: "pregnan" only in the More reasons list and in the pregnancy test tracker's own strings, and nothing prompts anyone to take a test
-    - Tests: the stand-alone rules, each new tracker saving and clearing, reading a store written in the old format, the v8 migration, the export round trip, the projection (the pregnancy test never shared, schema 1 still opening), and render tests of the daily entry with the new trackers at the default and the largest text size
+    - Tests: the stand-alone rules, each new tracker saving and clearing, reading a store written in the old format, the v9 migration (named v8 on its branch until the 26 November merge), the export round trip, the projection (the pregnancy test never shared, schema 1 still opening), and render tests of the daily entry with the new trackers at the default and the largest text size
     - _Requirements: 3.1, 3.2, 3.3, 3.5, 3.7, 3.8, 3.9, 5.1, 7.5, 8.5, 8.10, 9.6, 9.7_
 
   - [x] 8.17 Add a Viewer's "expected soon" reminder about each owner
@@ -409,7 +409,7 @@ Scope follows the design's first version:
     { "id": 2, "tasks": ["2.2", "2.3", "2.4", "2.12", "3.2", "3.3", "4.1", "4.5", "4.8", "4.9", "4.11", "4.12", "4.13", "4.17", "4.18", "7.2", "7.4", "7.8"] },
     { "id": 3, "tasks": ["2.5", "2.6", "2.7", "2.8", "2.9", "2.10", "2.11", "2.13", "2.14", "2.15", "3.4", "3.5", "4.2", "4.3", "4.6", "4.14", "6.1", "8.1"] },
     { "id": 4, "tasks": ["4.15", "6.2", "6.3", "6.6", "6.10", "8.2"] },
-    { "id": 5, "tasks": ["6.4", "6.5", "6.7", "6.8", "7.7", "8.3", "8.4", "8.5", "8.6", "8.7", "8.11", "8.12", "8.13", "8.16"] },
+    { "id": 5, "tasks": ["6.4", "6.5", "6.7", "6.8", "7.7", "8.3", "8.4", "8.5", "8.6", "8.7", "8.11", "8.12", "8.13", "8.18"] },
     { "id": 6, "tasks": ["6.9", "7.5", "7.6", "8.10"] },
     { "id": 7, "tasks": ["7.3"] },
     { "id": 8, "tasks": ["7.9"] },

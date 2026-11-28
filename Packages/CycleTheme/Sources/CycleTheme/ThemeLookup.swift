@@ -1,11 +1,10 @@
-// Finding the theme Settings stored (task 8.10). `StoredSettings.themeId` holds
-// a `ThemeID.rawValue`, or nil when the user never chose one. The app root
-// (task 10.1) applies the result once:
+// Finding a theme by its stored id (task 8.10). `StoredSettings.themeId` holds
+// a `ThemeID.rawValue`, or nil when the user never chose one.
 //
-//     ContentView().cycleTheme(Theme.stored(log.settings.themeId))
-//
-// Any theme in `Theme.all` is found, so the Kiroween costume (task 8.13) works
-// here as soon as it is added there.
+// The app no longer uses this: it shows `Theme.resolved(themeId:costumePick:)`
+// (ThemeSelection.swift), which also handles Costume with Shuffle. Here
+// "costumeShuffle" names no theme, so it gives `Theme.default`. Only
+// ThemeLookupTests calls `stored(_:)`.
 
 extension Theme {
     /// The theme in `Theme.all` whose `id.rawValue` is `themeId`, or

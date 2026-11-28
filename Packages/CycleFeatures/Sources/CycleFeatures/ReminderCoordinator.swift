@@ -5,21 +5,20 @@ import Foundation
 // ReminderCoordinator: keeps the pending reminders in step with the log and the clock
 // (task 8.12; Req 10.5, 10.6).
 //
-// What the app root (task 10.1) wires, in tracker mode once the store is open. Viewer-only
-// mode has no LogStore and no reminders, so it makes none of this.
+// How the app wires it (AppComposition.swift). In tracker mode and onboarding,
+// `openTrackerSession` makes the app's one `ReminderScheduler` and this coordinator on the
+// session's store. `AppSession.startServices()` runs `run()` for as long as the store is
+// open, also while the app lock is shut, and `AppComposition.sceneBecameActive()` calls
+// `refresh()` after time spent suspended. Viewer-only mode has no LogStore and no owner
+// reminders, so it makes none of this (its Viewer reminders are `ViewerReminderScheduler`).
 //
-//     let scheduler = ReminderScheduler(store: store, center: SystemUserNotificationCenter())
-//     let coordinator = ReminderCoordinator(scheduler: scheduler, store: store)
-//     .task { await coordinator.run() }             // for as long as the store is open
-//     .onChange(of: scenePhase) { _, phase in       // after time spent suspended
-//         if phase == .active { Task { await coordinator.refresh() } }
-//     }
-//
-// and hands `scheduler` to Settings (task 8.10) for the "Turn on reminders" switch. Settings
+// `TrackerModels.makeSettings()` hands the same `scheduler` to Settings (task 8.10) for the
+// "Turn on reminders" switch. Settings
 // writes the other reminder choices (each switch, time, text, days ahead) with
-// `LogStore.updateSettings`; `run()` sees the change and reschedules. Deleting everything
-// should call `scheduler.removeAllReminders()`: text the user wrote for a reminder is held
-// by iOS in the pending request, outside the database.
+// `LogStore.updateSettings`; `run()` sees the change and reschedules. Delete everything
+// calls `scheduler.removeAllReminders()` before and after the delete
+// (`SettingsViewModel.deleteEverything(passcode:)`): text the user wrote for a reminder is
+// held by iOS in the pending request, outside the database.
 //
 // - `run()` reschedules for each value the store emits: settings, the word, a pause, and any
 //   edit that can move the prediction. It also reschedules when the system posts a time

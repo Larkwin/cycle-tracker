@@ -1,11 +1,13 @@
 # Beyond the hackathon: the path to a paid iPhone and Android app
 
+> **Historical record.** This doc records the options considered in November 2026. What was built is in [`design.md`](../../.kiro/specs/we-want-to-build-an/design.md) and [`sharing-service-aws-build-plan.md`](sharing-service-aws-build-plan.md).
+
 **Status:** recommendation for the team, 18 November 2026. Nothing is decided yet.
 
 The other two docs answer "what do we build for 4 December?":
 
-- [`sharing-backend-stress-test.md`](sharing-backend-stress-test.md) tests every backend option against four requirements, including working on Android.
-- [`sharing-fast-path-ios.md`](sharing-fast-path-ios.md) plans the fastest reliable path for the iPhone-only hackathon build.
+- [`sharing-service-cloud-options-stress-test.md`](sharing-service-cloud-options-stress-test.md) tests every backend option against four requirements, including working on Android.
+- [`sharing-service-fast-path-ios.md`](sharing-service-fast-path-ios.md) plans the fastest reliable path for the iPhone-only hackathon build.
 
 This doc sets the hackathon aside. It asks what the best path is if we publish on both the App Store and Google Play and aim to make real revenue. It covers the backend choice, and four decisions that matter more than the backend for a serious launch.
 
@@ -189,7 +191,7 @@ The large pieces of work are outside the backend: the Android app, the backup sc
 
 ## Sources
 
-Checked on 18 November 2026. Backend pricing and limits are in [`sharing-backend-stress-test.md`](sharing-backend-stress-test.md).
+Checked on 18 November 2026. Backend pricing and limits are in [`sharing-service-cloud-options-stress-test.md`](sharing-service-cloud-options-stress-test.md).
 
 - Cloudflare: [Durable Objects data location and jurisdictions](https://developers.cloudflare.com/durable-objects/reference/data-location/), [Data Localization Suite and Durable Objects](https://developers.cloudflare.com/data-localization/how-to/durable-objects/), [Rules of Durable Objects](https://developers.cloudflare.com/durable-objects/best-practices/rules-of-durable-objects/)
 - Apple: [`appAccountToken` purchase option](https://developer.apple.com/documentation/storekit/product/purchaseoption/appaccounttoken(_:)), [`appAccountToken` in the App Store Server API](https://developer.apple.com/documentation/appstoreserverapi/appaccounttoken), [App Store Server Notifications](https://developer.apple.com/documentation/appstoreservernotifications), [MetricKit](https://developer.apple.com/documentation/metrickit)

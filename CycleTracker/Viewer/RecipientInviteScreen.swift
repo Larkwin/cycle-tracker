@@ -15,8 +15,8 @@ struct RecipientInviteActions {
 }
 
 /// The recipient's screens for one invite (task 8.9; design.md "Invite flow"
-/// and "Viewer-only mode"; Req 8.4, 8.17, 8.18). The Viewer's first run is not
-/// designed yet, so these follow the existing screens: a title and a line of
+/// and "Viewer-only mode"; Req 8.4, 8.17, 8.18). The Viewer's first run had no
+/// mockup, so these follow the existing screens: a title and a line of
 /// help, one field or code at a time, the main button, then "Remove this
 /// invite".
 ///

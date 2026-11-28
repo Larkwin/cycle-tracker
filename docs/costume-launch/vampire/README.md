@@ -91,7 +91,18 @@ Every contrast pair from `FixedColors.swift` holds. The worst cases are:
 
 The same values apply in light and dark appearance.
 
-Type: Cormorant Garamond (bold) for the title and hero number, and DM Sans for everything else. Shapes, spacing and the hero blob are Dusk's. This look is already dark, so it can stay the same in dark appearance.
+**Tokens chosen in the build.** These are the token names the build uses. The tab label and pill colours appear in the tables above under their mockup names; the build chose the rest, and the contrast tests check them (`Tokens/CostumePalettes.swift` in CycleTheme):
+
+| Token | Hex | Why |
+|---|---|---|
+| `line` | `#2A242A` | Night mixed towards bone |
+| `edge` | `#514A4D` | Night mixed towards bone |
+| `fieldBorder` | `#716A69` | 3.6:1 on night and 3.2:1 on surface |
+| `link` | `#C97583` | A lighter crimson: crimson on night is only 2.4:1 |
+| `navMuted` | `#B8AEC0` | sec, the tab labels |
+| `navSelected` / `onNavSelected` | `#A3132B` / `#FFFFFF` | The crimson tab pill with white |
+
+Type: Cormorant Garamond (bold) for the title and hero number, and DM Sans for everything else. Shapes, spacing and the hero blob are Dusk's. As built, the theme is pinned to dark appearance (`Theme.appearance`), and every token has the same value in light and dark.
 
 **Line weights.** These are thinner than the elevator's:
 - coffin outline 2 pt, handles 2.6, lid 1.8, trim 1.2

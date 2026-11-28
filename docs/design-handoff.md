@@ -1,5 +1,12 @@
 # Design handoff: direction C, "Dusk"
 
+> **Historical record, 13 November 2026.** This handoff predates the Kiroween costume themes and the build. Its sections are folded into the "UI" section of `.kiro/specs/we-want-to-build-an/design.md`, which wins where the two differ. Since this file was written:
+> - the costume variants were designed, and they replace the fixed colours while active (`docs/costume-launch/`);
+> - the option and field borders were fixed with new tokens;
+> - eight colour tokens were added.
+>
+> [`Packages/CycleTheme/README.md`](../Packages/CycleTheme/README.md) has the token list and contrast rules as built.
+
 This file hands the agreed mockups back to the spec. It is written for Kiro to fold into `.kiro/specs/we-want-to-build-an/requirements.md` and `design.md` before the task breakdown.
 
 - Mockups: the "Cycle tracker mockups" design canvas, https://claude.ai/artifact/AY8rrrciyZGL414qZKa7GG (ask Ian for access). The screens for this handoff are the artboards whose titles start "Dusk ·". Rows A, B and D are the rejected directions and are kept only for reference.

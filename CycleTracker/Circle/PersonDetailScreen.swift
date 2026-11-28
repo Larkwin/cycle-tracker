@@ -3,9 +3,10 @@ import CycleFeatures
 import CycleTheme
 import SwiftUI
 
-/// Person detail (not designed yet; design.md, "Not designed yet": switches,
-/// preview after the invite, and remove person; Req 8.8, 8.9, 8.16). Built
-/// from the Circle artboards' parts: the person's status, the approval card
+/// Person detail (Req 8.8, 8.9, 8.16): switches, preview after the invite,
+/// and remove person. It had no mockup (design.md, "Not designed yet"), so
+/// it is built from the Circle artboards' parts: the person's status, the
+/// approval card
 /// while one is waiting, the invite's link and code while it is out ("Try
 /// again" or "Make a new invite" when it isn't), the seven switches with
 /// "Saved", the preview, and "Remove {label}" behind a confirmation.

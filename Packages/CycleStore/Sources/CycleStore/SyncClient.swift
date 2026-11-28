@@ -51,9 +51,11 @@ import GRDB
 //   used"); the recipient's poll keeps the token and drops the code
 //   ("Couldn't connect yet"); the owner's reject keeps the secrets, and the
 //   next poll decides; any other owner call deletes them.
-// - Waiting screens poll every 5 seconds while open (`watchInvite(_:)`), and
-//   the app polls each open invite once when it opens (`pollOpenInvites()`).
-//   There is no push.
+// - `watchInvite(_:)` polls every 5 seconds (`invitePollInterval`): the
+//   recipient's waiting screen and the Circle tab use it. The owner's open
+//   invite screen polls every 2 seconds (CycleFeatures,
+//   `CircleViewModel.inviteScreenPollInterval`). The app polls each open
+//   invite once when it opens (`pollOpenInvites()`). There is no push.
 //
 // The invite keys come from PBKDF2 at 600,000 iterations. They are derived
 // off the actor, kept in memory only, and reused while the code stays the same.

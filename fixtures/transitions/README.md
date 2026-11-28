@@ -3,9 +3,11 @@
 These JSON files are the single source of truth for three state machines in the design: the invite, the grant ledger and the delete-everything saga. Two test suites replay them:
 
 - the `CycleCore` reducer tests in Swift (tasks 4.7, 4.10 and 4.16, and their property tests), and
-- the Sharing Service tests (task 7.2), in `Services/sharing/test/fixture-replay.test.ts`. The service's language and hosting are chosen in [`docs/sharing-service/sharing-service-decision.md`](../../docs/sharing-service/sharing-service-decision.md).
+- the Sharing Service tests (task 7.2), in `Services/sharing/test/fixture-replay.test.ts`. The service is TypeScript on AWS Lambda with DynamoDB, as design.md "Architecture" and [`docs/sharing-service/sharing-service-aws-build-plan.md`](../../docs/sharing-service/sharing-service-aws-build-plan.md) record.
 
 If both suites pass on the same files, the client reducers and the service agree on every listed transition.
+
+Of the Swift reducers, only `DeleteSaga` runs in the app (`DeleteExecutor` in CycleStore drives it). `InviteState` and `step`, `GrantLedger` and `Authorizer.canWriteSnapshot` have no callers in the app. They are executable specifications: editing them changes no app behaviour. The service enforces the invite and grant rules with the conditional writes in `Services/sharing/src/store.ts`. See [`Packages/CycleCore/README.md`](../../Packages/CycleCore/README.md), "Runtime code and specifications".
 
 ## Files
 

@@ -1,12 +1,14 @@
 # Cloud options for sharing
 
+> **Historical record.** This doc records the options considered in November 2026. What was built is in [`design.md`](../../.kiro/specs/we-want-to-build-an/design.md) and [`sharing-service-aws-build-plan.md`](sharing-service-aws-build-plan.md).
+
 **Status:** analysis for the team, 17 November 2026. Nothing is decided yet.
 
 This widens [`sharing-service-decision.md`](sharing-service-decision.md), which proposed TypeScript on AWS Lambda and is still waiting for Ian to confirm. The local, serverless options are covered separately in the doc "Sharing without a server" (https://claude.ai/artifact/6wgVmVr2DbbSpsTR9oHSBp).
 
 ## Summary
 
-- **Cloud sharing keeps every requirement as written.** The client was built for a server. `Outbox`, `ViewerStore` and the protocols in [`SharingTransport.swift`](../Packages/CycleStore/Sources/CycleStore/SharingTransport.swift) only need a `SyncClient` (task 7.3) for whichever backend is chosen.
+- **Cloud sharing keeps every requirement as written.** The client was built for a server. `Outbox`, `ViewerStore` and the protocols in [`SharingTransport.swift`](../../Packages/CycleStore/Sources/CycleStore/SharingTransport.swift) only need a `SyncClient` (task 7.3) for whichever backend is chosen.
 - **The backend is small.** It stores sealed blobs, applies a few rules (single-use invites, owner-only writes, `seq`, revocation) and runs a staged delete. Push is optional. The hard parts are identity, local testing, and keeping it running until judging ends on 29 January 2027.
 - **Recommendation: Cloudflare Workers with Durable Objects.** It keeps the design as written and has the least setup of the custom-service options: no Docker or Java, a free plan that covers judging, and one deploy command.
 - **If the team won't add TypeScript, use the CloudKit public database.** It needs no backend code at all. The costs are that sharing needs an iCloud account and the invite rules move to the owner's phone.
@@ -116,7 +118,7 @@ Apple enforces access per participant. However, every participant needs an iClou
 
 ### Ruled out
 
-- **Firebase.** It works technically: anonymous sign-in, rules that check `request.auth.uid`, and transactions. But it puts Google's SDK and hosts into a period tracker, and the privacy research reports that Google agreed to pay $48M in the Flo class action (secondary source, [`research/03-privacy.md`](research/03-privacy.md)). The emulator needs Java 11+ and Node.js 16+. It also breaks the design's check that the app contacts only the Sharing Service host.
+- **Firebase.** It works technically: anonymous sign-in, rules that check `request.auth.uid`, and transactions. But it puts Google's SDK and hosts into a period tracker, and the privacy research reports that Google agreed to pay $48M in the Flo class action (secondary source, [`research/03-privacy.md`](../research/03-privacy.md)). The emulator needs Java 11+ and Node.js 16+. It also breaks the design's check that the app contacts only the Sharing Service host.
 - **A Swift server (Vapor or Hummingbird) on Fly.io or a VPS.** One language, but an always-on machine to run through judging. Fly.io has no free tier for new organisations; a personal organisation's monthly bill under $5 is waived. The shared reducers would also have to build on Linux without CryptoKit (see `sharing-service-decision.md`).
 
 ## Comparison
