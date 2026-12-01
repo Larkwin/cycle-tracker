@@ -116,9 +116,10 @@ Scope follows the design's first version:
   - [x] 4.7 Implement the invite state machine
     - `InviteState`, `InviteEvent`, `step` with 7-day expiry, three rejected binds, owner decline and approval
     - _Requirements: 8.4, 8.17, 8.18_
-  - [ ]* 4.8 Write property test for invite state
+  - [x]* 4.8 Write property test for invite state
     - **Property 24: Invites are single-use, expiring and bounded**
     - **Validates: Requirements 8.4, 8.18**
+    - `Property24InviteTests` (500 iterations, reference model): random events at random times, including one second either side of the deadline and a clock that goes back
   - [ ]* 4.9 Write property test for invite binding
     - **Property 25: Invite binding requires the code**
     - **Validates: Requirements 8.17**
@@ -129,12 +130,14 @@ Scope follows the design's first version:
     - **Property 26: Revocation removes access**
     - **Validates: Requirements 8.2, 8.9, 8.13, 8.15**
     - `Property26RevocationTests` (500 iterations, reference model), with the op-sequence generators in the test target's `TestSupport.swift` for 4.12 and 4.13 to reuse
-  - [ ]* 4.12 Write property test for silent removal
+  - [x]* 4.12 Write property test for silent removal
     - **Property 27: Removal produces no notice**
     - **Validates: Requirements 8.16**
-  - [ ]* 4.13 Write property test for the write authorizer
+    - `Property27SilentRemovalTests` (500 iterations), on the ledger generators in `TestSupport.swift`
+  - [x]* 4.13 Write property test for the write authorizer
     - **Property 29: Only the grant owner can write**
     - **Validates: Requirements 8.11**
+    - `Property29WriteAuthorizerTests` (500 iterations): real-length account ids and near misses of the owner's
   - [x] 4.14 Implement `ViewerCache`
     - Events syncOK, syncEmpty, offline; keep connection and last known owner name after syncEmpty; ignore older `seq`
     - _Requirements: 8.9, 8.16, 12.3_
