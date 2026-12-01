@@ -9,7 +9,8 @@
   - GRDB 7.12.0, vendored and patched in `Packages/GRDB.swift` to link SQLCipher 4.x. Nothing else may link the system SQLite: no `import SQLite3`, no `libsqlite3.tbd`, no package that depends on upstream GRDB.
   - SwiftCheck 0.12.0, test targets only.
 - Apple frameworks: CryptoKit (HPKE X25519, ChaChaPoly, HKDF, HMAC, Ed25519), CommonCrypto (PBKDF2), Keychain (`ThisDeviceOnly`), LocalAuthentication, UserNotifications, BackgroundTasks, Network (`NWPathMonitor`), Observation.
-- Fonts: Fraunces (display) and DM Sans (text), bundled in `CycleTheme` under the SIL OFL with their licence files. Text scales with Dynamic Type through `Font.custom(_:size:relativeTo:)`.
+- Fonts: Fraunces (display) and DM Sans (text), plus Bebas Neue and Cormorant Garamond for the costume looks, bundled in `CycleTheme` under the SIL OFL with their licence files. Text scales with Dynamic Type through `Font.custom(_:size:relativeTo:)`.
+- Costume start-up animations draw with SwiftUI shapes and SVG paths only: no new dependencies, and no blur, shadows, Core Image or Metal. Values come from the bundled `Timelines/*.json`, never from the reference HTML.
 - Build configs: `Config/Debug.xcconfig` points at the `SharingDev` stack, `Config/Release.xcconfig` at `SharingProd`, through `SHARING_SERVICE_HOST`.
 
 ## Sharing Service (`Services/sharing/`)
@@ -61,11 +62,11 @@ npx cdk deploy SharingDev --profile cycle --parameters AlarmEmail="$ALARM_EMAIL"
 ## Rules
 
 - `CycleCore` is pure: no UI frameworks, no I/O, no clock. Dates are parameters. `PurityTests` enforces this with a source scan.
-- Every user-facing string lives in `Packages/CycleCore/Sources/CycleCore/CopyCatalogue.swift` (`Copy` enum) and must pass `CopyLintTests`. Use `{bleed}`/`{Bleed}` for the user's word, never "period" or "bleed" literally. No gendered words, "partner", fertility, ovulation, streak, guilt, "normal", "late", diagnosis or medical jargon. "Pregnancy" only in `Copy.moreReasonsList`. New wording is draft: list it under "Draft copy needs a review" in `docs/end-of-cycle-checks.md`.
+- Every user-facing string lives in `Packages/CycleCore/Sources/CycleCore/CopyCatalogue.swift` (`Copy` enum) and must pass `CopyLintTests`. Use `{bleed}`/`{Bleed}` for the user's word, never "period" or "bleed" literally. No gendered words, "partner", fertility, ovulation, streak, guilt, "normal", "late", diagnosis or medical jargon. "Pregnancy" only in `Copy.moreReasonsList` and the pregnancy test tracker's own strings (`Copy.pregnancyTestTracker`), and no copy ever prompts the user to take a test. New wording is draft: list it under "Draft copy needs a review" in `docs/end-of-cycle-checks.md`.
 - Icons only from the `AppSymbol` allow-list in `CycleTheme` (no hearts, flowers or figures). Colours only from theme tokens and the fixed tracker/category/bleed colours; contrast tests must pass.
 - Animations at most 0.6 s and instant under Reduce Motion (costume start-up animations have their own rules in `docs/costume-launch/`). Touch targets at least 44 × 44 pt.
 - Derived data (cycles, prediction, insights, marks) is never stored. View models derive one `CycleState`/content value per store observation.
-- Store schema changes are new GRDB migrations (`v1`…`v7` so far in `Schema.swift`); never edit an existing one.
+- Store schema changes are new GRDB migrations in `Schema.swift` (`v1`…`v10` so far); never edit an existing one. Stores from older builds must upgrade.
 - Tests use XCTest (with SwiftCheck for properties). A new property test gets its own file in the `CycleCore` test target, the tag `// Feature: we-want-to-build-an, Property N: <text>`, and at least 100 iterations (500 for Properties 1, 2, 9 and 26).
 - Network: only `SyncClient` makes requests, only to the Sharing Service host (`NetworkAllowListTests`).
 - No installs (Homebrew, npm packages, tools) without the team's go-ahead. Ask before irreversible AWS actions such as deleting log groups or stacks.

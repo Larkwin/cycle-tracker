@@ -4,7 +4,7 @@ An inclusive, privacy-first cycle tracker for iPhone, built by Ian and Diya for 
 
 ## What sets it apart
 
-- **Cycle first.** No pregnancy mode, no "trying to conceive", no fertile-window or ovulation estimate anywhere in the code base.
+- **Cycle first.** No pregnancy mode, no "trying to conceive", no fertile-window or ovulation estimate anywhere in the code base. The optional pregnancy test tracker is allowed: it is off by default, like sex drive, sexual activity, digestion and physical activity, and nothing prompts the user to test.
 - **No assumptions about the user.** Never assumes gender, body, partner or relationship. The user picks their own word for a period ("bleed" is preselected, "period" or a typed word also allowed), and the UI uses it everywhere.
 - **Nothing shared by default.** The user picks people (their "Circle") and per-person categories, and can revoke at any time. Sharing is end-to-end encrypted; the service sees only ciphertext and minimal metadata.
 - **Data stays on the phone.** One encrypted database. The app works fully offline and with no account. An account exists only for sharing, and it is an anonymous device key pair (no email, no password). No analytics or ads SDKs.
@@ -31,4 +31,5 @@ An inclusive, privacy-first cycle tracker for iPhone, built by Ian and Diya for 
 
 - Submission closes 4 December 2026, 2:00pm PT.
 - The repo goes public before submission, so nothing private may be committed: no keys, AWS account ID, alarm email address or `cdk.context.json`.
+- Licence: AGPL-3.0 (`LICENSE`). Third-party code keeps its own licence (GRDB MIT, SQLCipher BSD-style, fonts SIL OFL with texts beside them).
 - `.kiro/` must stay at the repo root and must never be gitignored.

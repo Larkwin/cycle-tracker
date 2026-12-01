@@ -29,7 +29,7 @@ App target imports all four.
 ```
 
 - **CycleCore**: derivation (`Derive`), `Prediction`, `Insights`, `Projection`, `Reminders`, `ExportCodec`, `ShareCrypto`, the `Lexicon` and `CopyCatalogue`, and the state machine reducers (`InviteStateMachine`, `GrantLedger`, `DeleteSaga`). `LocalDay` is an `Int` (days since 2000-01-01), not a `Date`.
-- **CycleTheme**: `Theme` and palettes (`Tokens/`), `FixedColors`, `Typography`, `Motion`, `Shapes`, the `AppSymbol` allow-list, SwiftUI environment bridges (`SwiftUI/`), fonts.
+- **CycleTheme**: `Theme` and palettes (`Tokens/`), `FixedColors`, `Typography`, `Motion`, `Shapes`, the `AppSymbol` allow-list, SwiftUI environment bridges (`SwiftUI/`), fonts. For the costumes: the start-up clock, tracks, cues and gate (`StartUp/`), one scene and sequence per variant (`Sequences/Elevator`, `Vampire`, `Slasher`), sounds (`Sounds/`) and timeline copies (`Timelines/`, byte-identical to `docs/costume-launch/<variant>/timeline.json`, checked by `CostumeTimelineTests`).
 - **CycleStore**: `AppDatabase`, `Schema` (migrations), `GRDBLogStore`, `ViewerStore`, `AppLock`, secrets in the Keychain, `SyncClient`, `Outbox`, `DeleteExecutor`, `InviteLink`.
 - **CycleFeatures**: `AppComposition` (the composition root, from launch to delete everything) and one view model per screen (`TodayViewModel`, `CalendarViewModel`, `CircleViewModel`, …), plus coordinators for reminders, share upload and background sync.
 
@@ -37,7 +37,7 @@ Put logic in the lowest layer that can hold it. Anything that can be a pure func
 
 ## App target layout
 
-One folder per area: `App/`, `Onboarding/`, `Today/`, `DailyEntry/`, `Calendar/`, `Insights/`, `Circle/`, `Viewer/`, `Settings/`, `Lock/`, plus `Components/` (shared controls such as `Card`, `PrimaryButton`, `BottomSheet`, `FloatingTabBar`) and `Shared/` (views used by more than one area).
+One folder per area: `App/`, `Onboarding/`, `Today/`, `DailyEntry/`, `Calendar/`, `Insights/`, `Circle/`, `Viewer/`, `Settings/`, `Lock/`, `StartUp/` (the costume start-up player, cue player and Today dressing), plus `Components/` (shared controls such as `Card`, `PrimaryButton`, `BottomSheet`, `FloatingTabBar`) and `Shared/` (views used by more than one area).
 
 Each area follows the same file pattern. Copy it for new screens:
 
