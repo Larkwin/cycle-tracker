@@ -63,10 +63,11 @@ Needs Xcode 27.2 or later. The app targets iOS 17. If `xcode-select -p` points a
 - Themes, colours, type, symbols and motion (`CycleTheme`): `cd Packages/CycleTheme && swift test`, or the same `xcodebuild test` with `-scheme CycleTheme`. The fonts in `Packages/CycleTheme/Sources/CycleTheme/Fonts` are Fraunces, DM Sans, Cormorant Garamond and Bebas Neue under the SIL Open Font License; the licence texts sit beside them, and `FontRegistration.swift` records where each came from.
 - View models, app composition and sharing flows (`CycleFeatures`): `cd Packages/CycleFeatures && swift test`, or the same `xcodebuild test` with `-scheme CycleFeatures`.
 - App and app tests: `xcodebuild test -project CycleTracker.xcodeproj -scheme CycleTracker -destination 'platform=iOS Simulator,name=iPhone 17'`
+- UI tests (the main flows through the running app, and an accessibility audit): the same command with `-scheme "CycleTracker UI Tests"`. Add `TEST_RUNNER_AUDIT_REPORT_PATH=/tmp/accessibility-audit.md` in front to keep the audit's report. See [`docs/ui-conventions.md`](docs/ui-conventions.md), "UI tests".
 - Sharing Service: `cd Services/sharing && npm ci && npm test` (needs DynamoDB Local; see [`Services/sharing/README.md`](Services/sharing/README.md)).
 - Shared state-machine fixtures: `python3 fixtures/transitions/check_fixtures.py` checks them; the Swift and service tests replay them (see [`fixtures/transitions/README.md`](fixtures/transitions/README.md)).
 
-On every pull request and every push to `main`, GitHub Actions runs the four package `swift test` runs and the app tests on Xcode 27.2, the fixture lint, and the Sharing Service's typecheck and tests against DynamoDB Local in Docker ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). The packages' simulator runs stay manual. CI needs no secrets and never deploys. When the app tests fail, the run keeps the `.xcresult` bundle as an artifact for seven days.
+On every pull request and every push to `main`, GitHub Actions runs the four package `swift test` runs and the app tests on Xcode 27.2, the UI tests in a job of their own beside them, the fixture lint, and the Sharing Service's typecheck and tests against DynamoDB Local in Docker ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). The UI job puts the accessibility audit's report in the run's summary, and keeps its `.xcresult` bundle for seven days on every run. The packages' simulator runs stay manual. CI needs no secrets and never deploys. When the app tests fail, the run keeps the `.xcresult` bundle as an artifact for seven days.
 
 `main` is protected. A pull request merges only after its three CI jobs, "Swift packages and app", "Sharing Service" and "Transition fixtures", have passed. A direct push to `main` is rejected unless its commit has already passed them, so changes go in through pull requests. No review is needed, and a branch doesn't have to be up to date with `main` before it merges. Repo admins can bypass the rule in an emergency. Force pushes to `main` and deleting it are blocked.
 
@@ -143,6 +144,7 @@ The shared schemes open on Today. Each also holds a `-StartTab calendar` argumen
 `CycleTracker/App/SampleHistoryLaunch.swift` has the full details.
 
 - `-StartTab today|calendar|insights|circle`: the tab the app opens on.
+- `-UITestReset YES`: starts the app as a new install. It deletes the app's Application Support and Caches folders and its stored defaults, and first-launch cleanup then deletes the Keychain items. The UI tests pass it, with `-SampleHistory` when a test should start from sample data.
 - `-Theme <id>`: stores a theme at launch. Use a `ThemeID` such as `lagoon` or `costumeVampire`, or `costumeShuffle`. It doesn't reach viewer-only mode.
 - `-OpenScreen settings|trackers|entry|calendarDay|logToday|deleteEverything`: opens that screen once the tabs show. `logToday` logs a bleed, and `deleteEverything` erases the data.
 - `-StartUpSequence test`, `-StartUpFrame <n>` and `-StartUpPreview`: for the costume start-up animations.

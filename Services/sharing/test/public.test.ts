@@ -105,7 +105,11 @@ describe('GET /i', () => {
 describe('GET /.well-known/apple-app-site-association', () => {
   const PATH = '/.well-known/apple-app-site-association';
 
-  /** `<team>.<bundle id>` for the app target, read from the Xcode project. */
+  /**
+   * `<team>.<bundle id>` for the app target, read from the Xcode project. The
+   * test bundles' ids (`….tests` for the app tests, `….uitests` for the UI
+   * tests) are left out.
+   */
   function appIdInXcodeProject(): string {
     const project = readFileSync(
       fileURLToPath(new URL('../../../CycleTracker.xcodeproj/project.pbxproj', import.meta.url)),
@@ -113,7 +117,7 @@ describe('GET /.well-known/apple-app-site-association', () => {
     );
     const teams = [...new Set([...project.matchAll(/DEVELOPMENT_TEAM = (\w+);/g)].map((match) => match[1]!))];
     const bundleIds = [...new Set([...project.matchAll(/PRODUCT_BUNDLE_IDENTIFIER = ([\w.-]+);/g)].map((match) => match[1]!))];
-    const app = bundleIds.filter((id) => !id.endsWith('.tests'));
+    const app = bundleIds.filter((id) => !/\.(ui)?tests$/.test(id));
     expect(teams).toHaveLength(1);
     expect(app).toHaveLength(1);
     return `${teams[0]}.${app[0]}`;

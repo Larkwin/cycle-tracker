@@ -13,6 +13,7 @@ struct ContentView: View {
 
     init(backgroundSync: BackgroundShareSync) {
         #if DEBUG
+        DebugLaunchOptions.resetForUITestsIfAsked()
         _composition = State(initialValue: AppComposition(
             environment: .live(costumeShuffler: .live, prepareStore: DebugLaunchOptions.prepareStore,
                                backgroundSync: backgroundSync,

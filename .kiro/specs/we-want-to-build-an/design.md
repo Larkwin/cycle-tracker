@@ -1256,6 +1256,17 @@ Property-based testing applies to `CycleCore` and `ShareCrypto`, which are pure 
 - Fresh install in viewer-only mode shows no tracking screens and creates no `LogStore` (Req 8.12).
 - Airplane mode: logging, calendar, insights and predictions all work (Req 12.1).
 
+### UI tests
+
+`CycleTrackerUITests` drives the running Debug app on a simulator with XCUITest, and CI runs it on every pull request. Each test starts as a new install (`-UITestReset`), and takes its labels from the copy catalogue. `docs/ui-conventions.md`, "UI tests", has the details.
+
+- Onboarding: four screens, every question skipped, ending on Today with no prediction (Req 1.1 to 1.6).
+- Logging: log today, undo, log again (Req 2.1, 2.7).
+- Navigation: the four tabs and Settings from Today (Req 8.14, 11.3).
+- App lock: with a passcode set, leaving and returning shows the lock and nothing behind it, until the passcode (Req 9.4, 9.5).
+- Delete everything: confirmation, then the start screen of a new install (Req 9.7, 9.8).
+- An Xcode accessibility audit of nine screens. It reports only, until the issues it found are tidied up (Req 11.7).
+
 ### Manual checks
 
 - WCAG 2.2 AA: contrast, touch target size and VoiceOver labelling need an audit with assistive technology and an accessibility specialist. Automated Xcode accessibility audits catch only part of this (Req 11.7).

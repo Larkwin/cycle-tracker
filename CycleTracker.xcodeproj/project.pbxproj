@@ -11,10 +11,18 @@
 		6C5100000000000000000003 /* CycleStore in Frameworks */ = {isa = PBXBuildFile; productRef = 6C5100000000000000000002 /* CycleStore */; };
 		7E3E00000000000000000003 /* CycleTheme in Frameworks */ = {isa = PBXBuildFile; productRef = 7E3E00000000000000000002 /* CycleTheme */; };
 		CF6300000000000000000003 /* CycleFeatures in Frameworks */ = {isa = PBXBuildFile; productRef = CF6300000000000000000002 /* CycleFeatures */; };
+		D1A900000000000000000001 /* CycleCore in Frameworks */ = {isa = PBXBuildFile; productRef = D1A90000000000000000000D /* CycleCore */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
 		0A1C00000000000000000018 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0A1C00000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0A1C00000000000000000010;
+			remoteInfo = CycleTracker;
+		};
+		D1A900000000000000000002 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 0A1C00000000000000000001 /* Project object */;
 			proxyType = 1;
@@ -26,6 +34,7 @@
 /* Begin PBXFileReference section */
 		0A1C00000000000000000006 /* CycleTracker.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CycleTracker.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0A1C00000000000000000007 /* CycleTrackerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CycleTrackerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		D1A900000000000000000003 /* CycleTrackerUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CycleTrackerUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		5C0F00000000000000000001 /* Debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug.xcconfig; sourceTree = "<group>"; };
 		5C0F00000000000000000002 /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Release.xcconfig; sourceTree = "<group>"; };
 		5C0F00000000000000000004 /* CycleTracker.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = CycleTracker.entitlements; sourceTree = "<group>"; };
@@ -40,6 +49,11 @@
 		0A1C00000000000000000005 /* CycleTrackerTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = CycleTrackerTests;
+			sourceTree = "<group>";
+		};
+		D1A900000000000000000004 /* CycleTrackerUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = CycleTrackerUITests;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -63,6 +77,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D1A900000000000000000005 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D1A900000000000000000001 /* CycleCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -71,6 +93,7 @@
 			children = (
 				0A1C00000000000000000004 /* CycleTracker */,
 				0A1C00000000000000000005 /* CycleTrackerTests */,
+				D1A900000000000000000004 /* CycleTrackerUITests */,
 				5C0F00000000000000000003 /* Config */,
 				0A1C00000000000000000003 /* Products */,
 			);
@@ -81,6 +104,7 @@
 			children = (
 				0A1C00000000000000000006 /* CycleTracker.app */,
 				0A1C00000000000000000007 /* CycleTrackerTests.xctest */,
+				D1A900000000000000000003 /* CycleTrackerUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -147,6 +171,30 @@
 			productReference = 0A1C00000000000000000007 /* CycleTrackerTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		D1A900000000000000000008 /* CycleTrackerUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D1A90000000000000000000C /* Build configuration list for PBXNativeTarget "CycleTrackerUITests" */;
+			buildPhases = (
+				D1A900000000000000000007 /* Sources */,
+				D1A900000000000000000005 /* Frameworks */,
+				D1A900000000000000000006 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				D1A900000000000000000009 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				D1A900000000000000000004 /* CycleTrackerUITests */,
+			);
+			name = CycleTrackerUITests;
+			packageProductDependencies = (
+				D1A90000000000000000000D /* CycleCore */,
+			);
+			productName = CycleTrackerUITests;
+			productReference = D1A900000000000000000003 /* CycleTrackerUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -161,6 +209,10 @@
 						CreatedOnToolsVersion = 27.2;
 					};
 					0A1C00000000000000000011 = {
+						CreatedOnToolsVersion = 27.2;
+						TestTargetID = 0A1C00000000000000000010;
+					};
+					D1A900000000000000000008 = {
 						CreatedOnToolsVersion = 27.2;
 						TestTargetID = 0A1C00000000000000000010;
 					};
@@ -188,6 +240,7 @@
 			targets = (
 				0A1C00000000000000000010 /* CycleTracker */,
 				0A1C00000000000000000011 /* CycleTrackerTests */,
+				D1A900000000000000000008 /* CycleTrackerUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -201,6 +254,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		0A1C00000000000000000017 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D1A900000000000000000006 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -224,6 +284,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D1A900000000000000000007 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -231,6 +298,11 @@
 			isa = PBXTargetDependency;
 			target = 0A1C00000000000000000010 /* CycleTracker */;
 			targetProxy = 0A1C00000000000000000018 /* PBXContainerItemProxy */;
+		};
+		D1A900000000000000000009 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0A1C00000000000000000010 /* CycleTracker */;
+			targetProxy = D1A900000000000000000002 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -399,6 +471,44 @@
 			};
 			name = Release;
 		};
+		D1A90000000000000000000A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 5T9HH2XGH7;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = co.larkwin.cycletracker.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = CycleTracker;
+			};
+			name = Debug;
+		};
+		D1A90000000000000000000B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 5T9HH2XGH7;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = co.larkwin.cycletracker.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = CycleTracker;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -425,6 +535,15 @@
 			buildConfigurations = (
 				0A1C00000000000000000044 /* Debug */,
 				0A1C00000000000000000045 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D1A90000000000000000000C /* Build configuration list for PBXNativeTarget "CycleTrackerUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D1A90000000000000000000A /* Debug */,
+				D1A90000000000000000000B /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -470,6 +589,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = CF6300000000000000000001 /* XCLocalSwiftPackageReference "Packages/CycleFeatures" */;
 			productName = CycleFeatures;
+		};
+		D1A90000000000000000000D /* CycleCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0A1C00000000000000000020 /* XCLocalSwiftPackageReference "Packages/CycleCore" */;
+			productName = CycleCore;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

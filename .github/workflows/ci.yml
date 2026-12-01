@@ -1,7 +1,7 @@
 # Continuous integration. Runs the phase gate from .kiro/steering/tech.md
 # (the four package `swift test` runs and the app's `xcodebuild test`), the
-# fixture lint, and the Sharing Service's typecheck and tests, on every pull
-# request and every push to main.
+# UI tests, the fixture lint, and the Sharing Service's typecheck and tests,
+# on every pull request and every push to main.
 #
 # Nothing here needs a secret, deploys, or touches AWS: the SharingDev
 # integration tests stay skipped because SHARING_DEV_URL is never set, and
@@ -79,6 +79,55 @@ jobs:
         with:
           name: CycleTracker.xcresult
           path: ${{ runner.temp }}/CycleTracker.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
+
+  ui:
+    name: UI tests
+    # Runs beside the Swift job rather than after it, so a run takes no
+    # longer. It builds the app again and boots its own simulator.
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The smoke flows and the accessibility audit (CycleTrackerUITests).
+      # The audit only reports for now; its Markdown report is written to
+      # AUDIT_REPORT_PATH, which xcodebuild hands the test runner from the
+      # TEST_RUNNER_ prefixed variable.
+      - name: UI tests (iPhone 17 simulator)
+        env:
+          TEST_RUNNER_AUDIT_REPORT_PATH: ${{ runner.temp }}/accessibility-audit.md
+        run: |
+          xcodebuild test \
+            -project CycleTracker.xcodeproj \
+            -scheme "CycleTracker UI Tests" \
+            -destination 'platform=iOS Simulator,name=iPhone 17,OS=27.2' \
+            -resultBundlePath "$RUNNER_TEMP/CycleTrackerUITests.xcresult" \
+            | xcbeautify --renderer github-actions
+
+      - name: Accessibility audit report
+        if: always()
+        run: |
+          report="$RUNNER_TEMP/accessibility-audit.md"
+          if [ -f "$report" ]; then
+            cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "The accessibility audit wrote no report." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # Kept on every run, not only on failure: it holds the audit report and
+      # the screenshots and trees a failing step attaches.
+      - name: Keep the UI test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: CycleTrackerUITests.xcresult
+          path: ${{ runner.temp }}/CycleTrackerUITests.xcresult
           if-no-files-found: ignore
           retention-days: 7
 

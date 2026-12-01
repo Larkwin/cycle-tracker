@@ -41,6 +41,9 @@ cd Packages/CycleCore && xcodebuild test -scheme CycleCore -destination 'platfor
 # App and app tests
 xcodebuild test -project CycleTracker.xcodeproj -scheme CycleTracker -destination 'platform=iOS Simulator,name=iPhone 17'
 
+# UI tests (XCUITest on the running app; the accessibility audit reports only)
+xcodebuild test -project CycleTracker.xcodeproj -scheme "CycleTracker UI Tests" -destination 'platform=iOS Simulator,name=iPhone 17'
+
 # Fixture lint
 python3 fixtures/transitions/check_fixtures.py
 
@@ -57,7 +60,7 @@ npx cdk deploy SharingDev --profile cycle --parameters AlarmEmail="$ALARM_EMAIL"
 - The phase gate is all four package `swift test` runs plus the app's `xcodebuild test`, all green.
 - `SharingDevIntegrationTests` in CycleStore runs only when `SHARING_DEV_URL` is set; routine runs stay offline.
 - Render tests write PNGs to `/tmp/cycletracker-renders` only when that folder exists.
-- DEBUG launch arguments (`App/SampleHistoryLaunch.swift`): `-SampleHistory regular|early|irregular|later|paused|offer`, `-StartTab`, `-OpenScreen`. Shared schemes "CycleTracker (Sample …)" pass them.
+- DEBUG launch arguments (`App/SampleHistoryLaunch.swift`): `-SampleHistory regular|early|irregular|later|paused|offer`, `-StartTab`, `-OpenScreen`, and `-UITestReset`, which starts the app as a new install for the UI tests. Shared schemes "CycleTracker (Sample …)" pass them.
 
 ## Rules
 
