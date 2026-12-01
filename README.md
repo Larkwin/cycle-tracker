@@ -53,8 +53,6 @@ Packages depend in one direction: `CycleCore` ← `CycleStore` ← `CycleFeature
 - **Each package:** [`CycleCore`](Packages/CycleCore/README.md) (purity, prediction, names that must never change), [`CycleStore`](Packages/CycleStore/README.md) (migrations), [`CycleTheme`](Packages/CycleTheme/README.md) (tokens, contrast, adding a theme or costume), [`CycleFeatures`](Packages/CycleFeatures/README.md) (composition, view model patterns, reminders), [`Services/sharing`](Services/sharing/README.md).
 - **Costume themes:** [`docs/costume-launch/`](docs/costume-launch/README.md). The design of the three variants and their start-up animations.
 
-`docs/architecture.txt` is a transcript of the 16 November scoping session, kept as a record. It does not describe the current architecture.
-
 ## Build and test
 
 Needs Xcode 27.2 or later. The app targets iOS 17. If `xcode-select -p` points at the Command Line Tools, prefix `xcodebuild` with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
@@ -69,6 +67,8 @@ Needs Xcode 27.2 or later. The app targets iOS 17. If `xcode-select -p` points a
 - Shared state-machine fixtures: `python3 fixtures/transitions/check_fixtures.py` checks them; the Swift and service tests replay them (see [`fixtures/transitions/README.md`](fixtures/transitions/README.md)).
 
 On every pull request and every push to `main`, GitHub Actions runs the four package `swift test` runs and the app tests on Xcode 27.2, the fixture lint, and the Sharing Service's typecheck and tests against DynamoDB Local in Docker ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). The packages' simulator runs stay manual. CI needs no secrets and never deploys. When the app tests fail, the run keeps the `.xcresult` bundle as an artifact for seven days.
+
+`main` is protected. A pull request merges only after its three CI jobs, "Swift packages and app", "Sharing Service" and "Transition fixtures", have passed. A direct push to `main` is rejected unless its commit has already passed them, so changes go in through pull requests. No review is needed, and a branch doesn't have to be up to date with `main` before it merges. Repo admins can bypass the rule in an emergency. Force pushes to `main` and deleting it are blocked.
 
 ## Test phones: two simulators with sample data
 
