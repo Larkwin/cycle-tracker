@@ -14,3 +14,22 @@ xcuserdata/
 # CDK context can record account details, and the repo goes public.
 cdk.context.json
 cdk.out/
+
+# Signing material and secrets. TestFlight builds are signed on a team Mac and
+# the repo goes public, so App Store Connect API keys (AuthKey_*.p8),
+# certificates with their private keys, provisioning profiles and env files
+# never go in (.kiro/steering/privacy.md, "The repo goes public").
+*.p8
+*.p12
+*.pfx
+*.pem
+*.key
+*.mobileprovision
+*.provisionprofile
+.env
+.env.*
+
+# Claude Code's local state and worktrees (structure.md: ".claude/worktrees/ is
+# a separate git worktree"). Ignored here, not only in one person's global
+# ignore file.
+.claude/

@@ -311,6 +311,11 @@ Five reviews read every file in the four packages, the app target and the Sharin
   - Clipped text (2): the Name and Pronouns fields in Settings.
   **Plan** the tidy-up with Ian, then make `AccessibilityAuditUITests` fail on new issues. **Due:** step 29.
 - [ ] **Should "UI tests" be a required check on `main`?** `main` requires the other three CI jobs. The new job isn't required yet, so a pull request can merge while it fails. **Decide** once it has passed a few runs on CI. **Due:** step 29.
+- [x] **Secrets sweep before the repo goes public.** **Done (Kiro, 1 December):** a read-only scan of every version of every file in the 147 commits on GitHub, all branches and pull-request refs included. No private keys, certificates, provisioning profiles, App Store Connect keys, AWS access keys or account ids, tokens, `.env`, `cdk.context.json` or `cdk.out/` files, and not the alarm email address. `.kiro/settings/mcp.json` holds no tokens, and the repo has no Actions secrets, issues or releases. Public by design: the SharingDev and SharingProd API hosts, the team id and bundle id, and the commit authors' Larkwin email addresses. **Decided (Ian, 1 December):**
+  - The six `claude.ai/artifact` links in the docs and the old transcript are private to Larkwin, so they stay.
+  - `docs/architecture.txt` stays in history. It holds no secrets, only research, decisions and local paths with a Mac username, and removing it would mean rewriting history.
+  - The six old branches on GitHub are deleted. Four were merged, and the other two (`app-icon-dot`, `feature/costume-themes`) had every change already on `main`. Only `main` is left.
+  - `.gitignore` now keeps out `*.p8`, `*.p12`, `*.pfx`, `*.pem`, `*.key`, provisioning profiles, `.env` files and `.claude/`. `.claude/` was ignored before only by one person's global ignore file.
 - [ ] **The GitHub repo was renamed.** It's now `Larkwin/cycle-tracker`. A clone made before the rename still points at `Larkwin/project-destroy`, which redirects for now. `git remote set-url origin https://github.com/Larkwin/cycle-tracker.git` updates a clone. **Due:** none, note only.
 
 ## Manual checks not done yet
