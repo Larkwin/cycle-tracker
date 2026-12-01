@@ -10,7 +10,6 @@ Related documents:
 - [`sharing-protocol.md`](sharing-protocol.md) and [`sharing-lifecycle.md`](sharing-lifecycle.md): what the invite flow does once a link is open.
 - `Packages/*/README.md`: the four Swift packages the app is built on.
 - [`.kiro/specs/we-want-to-build-an/design.md`](../.kiro/specs/we-want-to-build-an/design.md): requirements-level design, screen by screen.
-- `docs/architecture.txt` is a transcript of the 16 November 2026 scoping session. It is kept as a record. It does not describe the current architecture.
 
 ## Code map
 

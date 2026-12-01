@@ -14,7 +14,7 @@
 | `spikes/` | The GRDB + SQLCipher spike and its patch script. |
 | `.kiro/specs/we-want-to-build-an/` | `requirements.md`, `design.md`, `tasks.md`: the source of truth. |
 
-Ignore `.claude/worktrees/` (a separate git worktree), `.playwright-mcp/` (local tool output) and `docs/architecture.txt` (an old agent session transcript, not an architecture doc).
+Ignore `.claude/worktrees/` (a separate git worktree) and `.playwright-mcp/` (local tool output).
 
 ## Package layers
 

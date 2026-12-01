@@ -53,8 +53,6 @@ Packages depend in one direction: `CycleCore` ← `CycleStore` ← `CycleFeature
 - **Each package:** [`CycleCore`](Packages/CycleCore/README.md) (purity, prediction, names that must never change), [`CycleStore`](Packages/CycleStore/README.md) (migrations), [`CycleTheme`](Packages/CycleTheme/README.md) (tokens, contrast, adding a theme or costume), [`CycleFeatures`](Packages/CycleFeatures/README.md) (composition, view model patterns, reminders), [`Services/sharing`](Services/sharing/README.md).
 - **Costume themes:** [`docs/costume-launch/`](docs/costume-launch/README.md). The design of the three variants and their start-up animations.
 
-`docs/architecture.txt` is a transcript of the 16 November scoping session, kept as a record. It does not describe the current architecture.
-
 ## Build and test
 
 Needs Xcode 27.2 or later. The app targets iOS 17. If `xcode-select -p` points at the Command Line Tools, prefix `xcodebuild` with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
