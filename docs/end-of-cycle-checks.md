@@ -149,7 +149,17 @@ Every open item gets a **Due:** step: the step that touches that code anyway, or
   - Property 27, `Property27SilentRemovalTests`: after every op, the effects are one content-free signal each, sorted, to exactly the Viewers whose view changed. Removing a live grant gives the same effects as changing its categories. In the last ledger, every live grant is removed, switched off and switched on in turn, and every owner stops all sharing and deletes their account. A new `GrantEffect` case stops the test compiling until someone decides whether it is a notice.
   - Property 29, `Property29WriteAuthorizerTests`: `Authorizer.canWriteSnapshot` against random grants, with real-length account ids and near misses of the owner's id (case, one character, a prefix, padding).
   - Sixteen planted bugs, eight in the invite machine, four in the ledger's effects and four in the authorizer, were each caught and shrunk, then reverted. No property failed against the real code.
-  - The other 28 properties are still to do. **Due:** none, optional.
+**Third batch (Kiro, 30 November):** tasks 4.2, 4.3, 4.5, 4.6, 4.9, 4.15 and 4.17 are done, so every sharing and delete property in CycleCore now has a test, each at 500 iterations with `cover` floors:
+  - Property 20, `Property20ProjectionLeakTests`: a grant with nothing on shares nothing. Changing data the grant can't see, data in a switched-off tracker, the pregnancy test, or entries outside the last 90 days changes nothing the Viewer gets. The notes slot holds exactly the shareable notes in the window.
+  - Property 21, `Property21WithheldLooksEmptyTests`: each category withheld equals the same category shared with its data removed, and both seal to the size their JSON's 4 KiB bucket gives.
+  - Property 22, `Property22PreviewEqualsUploadTests`: the sealed upload opens to the preview, with Unicode names, words, notes and tags, and sequence numbers up to `UInt64.max`.
+  - Property 23, `Property23SealingTests`: bytes and snapshots open only with their key, grant id and schema. A changed byte, a cut blob or another Viewer's key fails with the one promised error.
+  - Property 25, `Property25InviteBindingTests`: the invite MAC verifies exactly when token, code, Viewer key and invite id all match, and the same code typed in lower case, with separators or with a decomposed accent still matches.
+  - Property 28, `Property28ViewerCacheTests`: random syncs, empty results, offline spells and re-checks, compared after every event with the list of syncs the cache accepted. It covers replays, a removed Viewer's card, and the stored form reloading.
+  - Property 33, `Property33DeleteSagaTests`: a finite schedule of failures, crashes and stray events always ends in `erased`, never shows data or keeps the database key after confirming, and with an account needs the server's confirmation.
+  - 28 planted bugs, 7 in projection, 2 in padding and normalisation, 2 in decoding, 3 in sealing, 4 in invite keys, 5 in the Viewer cache and 5 in the delete saga, were run one at a time. 27 were caught and reverted. The one missed removed `unpad`'s bucket-multiple check, which the exact-size check after it already covers, so no input can tell the difference.
+  - No property failed against the real code. The CycleCore suite now takes about 13 s on a Mac, up from 3 s.
+  - 21 properties are still to do: derivation and prediction (1, 2, 5 to 11), insights (12), copy and reminders (15 to 18), calendar marks (19), export (32), and the five outside CycleCore (3, 4, 14, 30, 31). **Due:** none, optional.
 
 ## Found in manual testing (Diya, 24 November)
 

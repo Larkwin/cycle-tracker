@@ -98,21 +98,25 @@ Scope follows the design's first version:
   - [x] 4.1 Implement `ViewerSnapshot`, `ShareCategory` mapping and `project`
     - All seven slots always present, notes only when shareable, disabled trackers not projected, no custom trackers
     - _Requirements: 8.1, 8.5, 8.6, 8.7, 8.10_
-  - [ ]* 4.2 Write property test for projection leakage
+  - [x]* 4.2 Write property test for projection leakage
     - **Property 20: Projection leaks nothing outside enabled categories**
     - **Validates: Requirements 8.1, 8.5, 8.6, 8.7**
-  - [ ]* 4.3 Write property test for withheld equals empty
+    - `Property20ProjectionLeakTests` (500 iterations): changes data the grant can't see, in switched-off trackers, in the pregnancy test and outside the 90-day window
+  - [x]* 4.3 Write property test for withheld equals empty
     - **Property 21: Withheld looks the same as empty**
     - **Validates: Requirements 8.10**
+    - `Property21WithheldLooksEmptyTests` (500 iterations): compares each category withheld with the same category shared empty, as values and as sealed sizes
   - [x] 4.4 Implement `ShareCrypto`
     - `seal` and `open` with padding to 4 KiB buckets, HPKE wrap and unwrap, `inviteMAC` using PBKDF2 and HKDF
     - _Requirements: 9.2, 8.17_
-  - [ ]* 4.5 Write property test for sealing and key wrapping
+  - [x]* 4.5 Write property test for sealing and key wrapping
     - **Property 23: Sealing round-trips and fails closed**
     - **Validates: Requirements 9.2**
-  - [ ]* 4.6 Write property test for preview equals upload
+    - `Property23SealingTests` (500 iterations): random bytes around the 4 KiB bucket edges, random snapshots, keys, ids and Viewer key pairs
+  - [x]* 4.6 Write property test for preview equals upload
     - **Property 22: Preview equals what the Viewer receives**
     - **Validates: Requirements 8.8**
+    - `Property22PreviewEqualsUploadTests` (500 iterations): Unicode names, words, notes and tags, and sequence numbers past 2^53
   - [x] 4.7 Implement the invite state machine
     - `InviteState`, `InviteEvent`, `step` with 7-day expiry, three rejected binds, owner decline and approval
     - _Requirements: 8.4, 8.17, 8.18_
@@ -120,9 +124,10 @@ Scope follows the design's first version:
     - **Property 24: Invites are single-use, expiring and bounded**
     - **Validates: Requirements 8.4, 8.18**
     - `Property24InviteTests` (500 iterations, reference model): random events at random times, including one second either side of the deadline and a clock that goes back
-  - [ ]* 4.9 Write property test for invite binding
+  - [x]* 4.9 Write property test for invite binding
     - **Property 25: Invite binding requires the code**
     - **Validates: Requirements 8.17**
+    - `Property25InviteBindingTests` (500 iterations, PBKDF2 at one iteration): each input changed alone, and the same code typed another way
   - [x] 4.10 Implement `GrantLedger` and `Authorizer`
     - Ops: add, setCategories, remove, stopAll, deleteAccount; `canRead`; owner-only snapshot write; no alert events on removal
     - _Requirements: 8.2, 8.9, 8.11, 8.13, 8.15, 8.16_
@@ -141,15 +146,17 @@ Scope follows the design's first version:
   - [x] 4.14 Implement `ViewerCache`
     - Events syncOK, syncEmpty, offline; keep connection and last known owner name after syncEmpty; ignore older `seq`
     - _Requirements: 8.9, 8.16, 12.3_
-  - [ ]* 4.15 Write property test for the viewer cache
+  - [x]* 4.15 Write property test for the viewer cache
     - **Property 28: Viewer cache follows the last sync**
     - **Validates: Requirements 8.9, 8.16, 12.3**
+    - `Property28ViewerCacheTests` (500 iterations, reference model): small sequence numbers so replays are common, a clock that goes back, and the stored form reloaded after every event
   - [x] 4.16 Implement the `DeleteSaga` reducer
     - Phases Intact, LocalErased, AwaitingServer, Erased; `dataVisible`; identity key kept until server confirmation
     - _Requirements: 9.7, 9.10_
-  - [ ]* 4.17 Write property test for the delete saga
+  - [x]* 4.17 Write property test for the delete saga
     - **Property 33: Delete hides data at once and always finishes**
     - **Validates: Requirements 9.7, 9.10**
+    - `Property33DeleteSagaTests` (500 iterations): a finite schedule of failures, crashes with a stored-and-loaded saga, and stray events, then clean attempts
   - [x] 4.18 Implement `ExportCodec` encoding and JSON decoding
     - Versioned JSON encode and decode, CSV encode with RFC 4180 quoting; covers days, trackers, medications, notes, pauses, settings, Circle labels
     - _Requirements: 9.6_
