@@ -1,7 +1,12 @@
-// SwiftCheck generators for grant ledger op sequences (design.md, "Testing
-// Strategy", "Property-based tests": "ledger operation sequences"). Written
-// for Property 26 and meant to be shared by the other ledger properties
-// (27 and 29).
+// Shared SwiftCheck generators for the CycleCore property tests (design.md,
+// "Testing Strategy", "Property-based tests"; .kiro/steering/property-testing.md).
+// Generators that more than one property needs live here, so every property
+// meets the same edge cases.
+//
+// MARK: - Grant ledger op sequences
+//
+// "Ledger operation sequences" from design.md's generator list. Written for
+// Property 26, and meant for Properties 27 and 29 as well.
 
 import CycleCore
 import SwiftCheck

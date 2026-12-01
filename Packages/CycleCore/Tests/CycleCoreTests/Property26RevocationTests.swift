@@ -1,7 +1,8 @@
 // Feature: we-want-to-build-an, Property 26: Revocation removes access
+// Validates: Requirements 8.2, 8.9, 8.13, 8.15
 //
 // design.md, "Correctness Properties" and "Revocation and offline Viewers";
-// Req 8.2, 8.9, 8.13, 8.15; task 4.11. The scripted cases are in
+// task 4.11. The generators are in TestSupport.swift. The scripted cases are in
 // GrantLedgerFixtureTests and GrantLedgerTests. This test replays random op
 // sequences instead, and compares every read after every op with a simple
 // reference model, as design.md "Property-based tests" asks for Property 26.
@@ -13,7 +14,7 @@ import XCTest
 /// On a failure, the XCTest message shows the first failing op sequence. The
 /// shrunk sequence, usually a few ops long, is printed in the test log after
 /// "*** Failed!".
-final class RevocationPropertyTests: XCTestCase {
+final class Property26RevocationTests: XCTestCase {
     /// design.md, "Property-based tests": Property 26 runs 500 iterations.
     private let arguments = CheckerArguments(maxAllowableSuccessfulTests: 500)
 
