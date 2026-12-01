@@ -1,0 +1,136 @@
+# Continuous integration. Runs the phase gate from .kiro/steering/tech.md
+# (the four package `swift test` runs and the app's `xcodebuild test`), the
+# fixture lint, and the Sharing Service's typecheck and tests, on every pull
+# request and every push to main.
+#
+# Nothing here needs a secret, deploys, or touches AWS: the SharingDev
+# integration tests stay skipped because SHARING_DEV_URL is never set, and
+# AWS access stays with the `cycle` profile on a developer's Mac.
+#
+# Actions are pinned to full commit SHAs, with the release tag beside each,
+# because the repo goes public.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A newer push to a pull request replaces the run in progress. Runs on main
+  # always finish, so every commit there gets a result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    # `shell: bash` adds `-o pipefail`, so a failing xcodebuild fails its step
+    # even when its output is piped through xcbeautify.
+    shell: bash
+
+jobs:
+  swift:
+    name: Swift packages and app
+    # The runner image with Xcode 27. Its default is 27.1, so DEVELOPER_DIR
+    # picks 27.2, the version tech.md requires.
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: CycleCore tests
+        run: swift test --package-path Packages/CycleCore
+
+      - name: CycleStore tests
+        run: swift test --package-path Packages/CycleStore
+
+      - name: CycleTheme tests
+        run: swift test --package-path Packages/CycleTheme
+
+      - name: CycleFeatures tests
+        run: swift test --package-path Packages/CycleFeatures
+
+      - name: App tests (iPhone 17 simulator)
+        run: |
+          xcodebuild test \
+            -project CycleTracker.xcodeproj \
+            -scheme CycleTracker \
+            -destination 'platform=iOS Simulator,name=iPhone 17,OS=27.2' \
+            -resultBundlePath "$RUNNER_TEMP/CycleTracker.xcresult" \
+            | xcbeautify --renderer github-actions
+
+      - name: Keep the app test results
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: CycleTracker.xcresult
+          path: ${{ runner.temp }}/CycleTracker.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
+
+  fixtures:
+    name: Transition fixtures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Lint the fixtures
+        run: python3 fixtures/transitions/check_fixtures.py
+
+  sharing-service:
+    name: Sharing Service
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: Services/sharing
+    services:
+      # The tests use the DynamoDB Local at DYNAMODB_ENDPOINT instead of
+      # starting their own with Java (test/support/dynamodb-local.ts).
+      dynamodb:
+        image: amazon/dynamodb-local:3.3.2
+        ports:
+          - 8000:8000
+    env:
+      DYNAMODB_ENDPOINT: http://127.0.0.1:8000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: Services/sharing/.nvmrc
+          cache: npm
+          cache-dependency-path: Services/sharing/package-lock.json
+
+      # Installs exactly what package-lock.json lists. npm 11 holds back
+      # install scripts nobody approved, so esbuild's and fsevents' stay
+      # unapproved, as on a developer's Mac (Services/sharing/README.md).
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      # Includes test/stack.test.ts, which synthesizes both stacks, bundling
+      # the Lambda with esbuild, and needs no AWS account.
+      - name: Tests
+        run: npm test

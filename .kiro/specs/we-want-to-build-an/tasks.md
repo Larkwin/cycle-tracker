@@ -125,9 +125,10 @@ Scope follows the design's first version:
   - [x] 4.10 Implement `GrantLedger` and `Authorizer`
     - Ops: add, setCategories, remove, stopAll, deleteAccount; `canRead`; owner-only snapshot write; no alert events on removal
     - _Requirements: 8.2, 8.9, 8.11, 8.13, 8.15, 8.16_
-  - [ ]* 4.11 Write property test for revocation
+  - [x]* 4.11 Write property test for revocation
     - **Property 26: Revocation removes access**
     - **Validates: Requirements 8.2, 8.9, 8.13, 8.15**
+    - `RevocationPropertyTests` (500 iterations, reference model), with the op-sequence generators in `GrantLedgerGenerators.swift` for 4.12 and 4.13 to reuse
   - [ ]* 4.12 Write property test for silent removal
     - **Property 27: Removal produces no notice**
     - **Validates: Requirements 8.16**
