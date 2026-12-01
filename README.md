@@ -68,6 +68,8 @@ Needs Xcode 27.2 or later. The app targets iOS 17. If `xcode-select -p` points a
 - Sharing Service: `cd Services/sharing && npm ci && npm test` (needs DynamoDB Local; see [`Services/sharing/README.md`](Services/sharing/README.md)).
 - Shared state-machine fixtures: `python3 fixtures/transitions/check_fixtures.py` checks them; the Swift and service tests replay them (see [`fixtures/transitions/README.md`](fixtures/transitions/README.md)).
 
+On every pull request and every push to `main`, GitHub Actions runs the four package `swift test` runs and the app tests on Xcode 27.2, the fixture lint, and the Sharing Service's typecheck and tests against DynamoDB Local in Docker ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). The packages' simulator runs stay manual. CI needs no secrets and never deploys. When the app tests fail, the run keeps the `.xcresult` bundle as an artifact for seven days.
+
 ## Test phones: two simulators with sample data
 
 Manual testing uses two simulated iPhones on one Mac:
