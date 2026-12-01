@@ -302,6 +302,15 @@ Five reviews read every file in the four packages, the app target and the Sharin
   - Admins can bypass the rule.
   - Force pushes to `main` and deleting it are blocked.
 - [ ] **Admins can bypass `main`'s protection.** Left on so a fix can go straight to `main` near the deadline without waiting for CI. **Decide** whether to turn on "Do not allow bypassing" in the branch settings once the hackathon build is in. **Due:** step 29.
+- [x] **No UI tests.** **Done (Kiro, 30 November):** a `CycleTrackerUITests` target and "CycleTracker UI Tests" scheme, run by a `ui` job in CI beside the Swift job (Ian chose parallel). Five smoke tests drive onboarding, logging and undo, the tabs and Settings, the app lock, and delete everything. Every test starts as a new install through a new DEBUG launch argument, `-UITestReset`. A sixth test runs Xcode's accessibility audit on nine screens and only reports, as Ian chose; the report goes in the CI run's summary. Locally all six pass in about 3½ minutes. design.md, "UI tests", and docs/ui-conventions.md, "UI tests", describe them.
+- [ ] **Tidy up what the accessibility audit found.** The first report (30 November, iPhone 17, iOS 27.2) lists 46 distinct issues on nine screens:
+  - Dynamic Type (21): text that doesn't fully scale, including the tab bar's labels, the cycle history rows ("Sep 26", "29 days · bleed 5 days"), the theme names in Settings, the passcode screens' titles and the daily entry's card titles, "Pick any" and "Saved". Some may be the deliberate caps in docs/ui-conventions.md, "Accessibility as built".
+  - Contrast (19): mostly secondary text such as the cycle history rows, "Mood, pain, sleep and more", the Insights explanation and "Add a person". Three mood options "nearly passed". The theme contrast tests check token pairs, so these may be text drawn over a surface the tests don't pair it with.
+  - Element description (3): an unlabelled element on the start screen, and two on the lock screen.
+  - Hit region (1): the passcode dots, "0 of 4 digits entered", are smaller than the audit's minimum.
+  - Clipped text (2): the Name and Pronouns fields in Settings.
+  **Plan** the tidy-up with Ian, then make `AccessibilityAuditUITests` fail on new issues. **Due:** step 29.
+- [ ] **Should "UI tests" be a required check on `main`?** `main` requires the other three CI jobs. The new job isn't required yet, so a pull request can merge while it fails. **Decide** once it has passed a few runs on CI. **Due:** step 29.
 - [ ] **The GitHub repo was renamed.** It's now `Larkwin/cycle-tracker`. A clone made before the rename still points at `Larkwin/project-destroy`, which redirects for now. `git remote set-url origin https://github.com/Larkwin/cycle-tracker.git` updates a clone. **Due:** none, note only.
 
 ## Manual checks not done yet

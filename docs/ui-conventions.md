@@ -212,7 +212,7 @@ The theme package is described in [`Packages/CycleTheme/README.md`](../Packages/
 
 ## Testing the app
 
-App tests are in `CycleTrackerTests/`. The command is in the root `README.md`, "Build and test".
+App tests are in `CycleTrackerTests/`, and UI tests in `CycleTrackerUITests/` (see "UI tests" below). The commands are in the root `README.md`, "Build and test".
 
 - **App-hosted:** the tests run inside the app (`TEST_HOST` is `CycleTracker.app`).
 - **The composition never launches under test:** while the app hosts the tests, `ContentView` does not call `launch()` (`DebugLaunchOptions.isHostingUnitTests`). So the composition never touches the real Keychain items, database or pending notifications. `SystemNotificationCenterTests` is the exception on purpose: it adds real pending requests in the host app and removes them at teardown.
@@ -238,3 +238,26 @@ App tests are in `CycleTrackerTests/`. The command is in the root `README.md`, "
   - The lock and shields: `AppLockGateTests`, `SceneShieldTests`, `LockShieldTests`, `LockScreenModelTests`, `PasscodeFlowModelTests`, with helpers in `LockTestSupport.swift` (`LockTestRig`, `LockFlakySecretStore`, `LockAnnouncementLog`).
   - The rest: the start-up player and cue player, notification taps, the system notification centre, the Keychain store, Settings' appearance, the invite screen's poll (`CircleInviteWatchTests`), calendar marks, Today's text, the Viewer card's lines, a smoke test, and the copy lint above.
 - **Where logic is tested:** in the packages, with `swift test`. App tests cover what needs UIKit, the bundle or the simulator.
+
+### UI tests
+
+`CycleTrackerUITests/` drives the running app on a simulator with XCUITest. It has its own scheme, "CycleTracker UI Tests", so the app tests' scheme stays as fast as before, and CI runs it as a job of its own.
+
+- **Every test starts as a new install.** `CycleApp.launch` passes `-UITestReset` (`SampleHistoryLaunch.swift`), and `-SampleHistory regular` when the test should start on Today with sample data. No test depends on another, or on what an earlier run left on the simulator.
+- **Labels come from the copy catalogue.** The target links CycleCore, and `text(.todayLogButton)` renders the label with the default word. A copy change moves the tests with it, and the tests never repeat a sentence. Rows with help text read title and help together, so `button(startingWith:)` finds them.
+- **Hidden tabs stay in the tree.** All four tabs are in the accessibility tree whichever is showing, so check a tab's button `isSelected`, or an element's `isHittable`, not only that it `exists`.
+- **A failed wait attaches the screen.** `expect(_:_:)` adds the accessibility tree and a screenshot to the result bundle. On CI, download the `CycleTrackerUITests.xcresult` artifact and run `xcrun xcresulttool export attachments --path <bundle> --output-path <folder>`.
+- **Unlocking returns to Today.** The lock drops everything behind it, Settings included (`docs/security-model.md`, "App lock").
+- **"Start again" opens a new store**, and `-SampleHistory` seeds every new store, so a test that deletes everything onboards for real instead of starting from a sample.
+
+| Test | What it drives |
+|---|---|
+| `testSkippingEveryQuestionEndsOnToday` | Onboarding's four screens, skipping each question, to Today with no prediction |
+| `testLoggingUndoingAndLoggingAgain` | Log today, Undo from the toast, log again |
+| `testEveryTabAndSettingsOpen` | Calendar, Insights, Circle and back to Today, then Settings and Done |
+| `testTheLockCoversEverythingUntilThePasscode` | Set a passcode, leave the app and come back: the lock shows and nothing behind it, until the passcode |
+| `testDeleteEverythingEndsOnTheStartScreen` | Delete everything from Settings, through the confirmation, to "Start again" and the start screen |
+| `testAccessibilityAuditReport` | `performAccessibilityAudit` on nine screens: the start screen, the four tabs, Settings, choosing a passcode, the lock screen and the daily entry |
+
+The accessibility audit **reports only**: its handler returns `true`, so no issue fails the run. It writes a Markdown report, attached to the result and, with `TEST_RUNNER_AUDIT_REPORT_PATH` set, to that file, which CI adds to the job summary. Each distinct issue is listed once with the screens it showed on. Once the tidy-up has cleared the list, make the handler return `false` so new issues fail CI (`docs/end-of-cycle-checks.md`, "CI and repo settings").
+

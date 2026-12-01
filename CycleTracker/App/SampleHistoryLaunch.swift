@@ -40,6 +40,14 @@ import os
 ///   model as the confirmation screen would (only without an app passcode), so
 ///   it ERASES the data. For checking screens without tapping.
 ///
+/// - `-UITestReset`: before anything else runs, deletes the app's Application
+///   Support and Caches folders and its stored defaults, so this launch is a
+///   first launch after install. `StoreBootstrap`'s first-launch cleanup then
+///   deletes the Keychain items an earlier launch left (docs/security-model.md,
+///   "First launch after an install"), exactly as for a reinstall. The UI tests
+///   (CycleTrackerUITests) pass it so every test starts from a new install.
+///   Combine it with `-SampleHistory` to start from a seeded store instead.
+///
 /// - `-ViewerReminderInSeconds <n>` (step 25f): every Viewer reminder fires n
 ///   seconds after it is planned, instead of on its day, so a reminder about
 ///   someone who shares with you can be seen arriving. Send the app to the
@@ -114,6 +122,32 @@ enum DebugLaunchOptions {
     }
 
     @MainActor private static var openScreenTaken = false
+
+    /// `-UITestReset`: makes this launch a first launch after install, by
+    /// deleting what an install keeps in its container. Keychain items survive
+    /// a reinstall, so they are left for `FirstLaunchCleanup`, which deletes
+    /// them because the install marker and the database are gone. Call it
+    /// before the composition is made.
+    static func resetForUITestsIfAsked() {
+        guard UserDefaults.standard.bool(forKey: "UITestReset") else { return }
+        let files = FileManager.default
+        for directory in [FileManager.SearchPathDirectory.applicationSupportDirectory, .cachesDirectory] {
+            guard let url = files.urls(for: directory, in: .userDomainMask).first,
+                  let contents = try? files.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)
+            else { continue }
+            for item in contents {
+                do {
+                    try files.removeItem(at: item)
+                } catch {
+                    logger.error("-UITestReset: couldn't delete \(item.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                }
+            }
+        }
+        if let domain = Bundle.main.bundleIdentifier {
+            UserDefaults.standard.removePersistentDomain(forName: domain)
+        }
+        logger.notice("-UITestReset: this launch starts as a new install")
+    }
 
     /// True when this process is the host of the app's unit tests. The app then
     /// does not launch its composition, so tests never touch the real
