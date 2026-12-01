@@ -224,6 +224,60 @@ Diya's retest after main (Ian's costume themes) was merged into `steps-25e-25f`,
 - [x] **Removing a person and Stop all sharing, on the Viewer's side.** Checked by Diya: a removed Viewer's card stays under the owner's name with "Nothing to show right now.", and Stop all sharing empties every card. Both are now in the testing guide as group M, for Ian.
 - [ ] **What a removed Viewer sees.** Raised by Diya (26 November): should a removed Viewer lose the card entirely, not just see "Nothing to show right now"? Today's behaviour is what Req 8.16 requires: a removed person's app shows the same view as when nothing is shared, so removal is never revealed (research 04, silent revoke). The snapshot and grant key are already deleted (Req 8.9); only the owner's name and word stay. Making the card disappear would tell the Viewer they were removed. An option that reveals nothing: a "Remove from Shared with me" action on every card, so a Viewer can tidy up themselves (`ViewerStore.removeConnection` exists; no screen uses it yet). Not needed for the first version; Diya to decide.
 - [x] **"[App name]" on Welcome.** **Decided by Diya (26 November):** "CycleTracker" for now; the real name comes later, before step 27.
+- **More on what a removed Viewer sees (found in the documentation review, 28 November).** These facts bear on the decision above:
+  - The removed connection is still fetched on every "Shared with me" poll and every background run. `ViewerSyncEngine.syncAll()` (in `SharedWithMeViewModel.swift`) fetches every connection, and a revoked grant just keeps answering `204`.
+  - If the owner invites the same person again, the Viewer gets a second card. `ViewerStore.addConnection` refuses only a grant id it already holds, and a new invite makes a new grant. The old card stays beside it with "Nothing to show right now."
+  - The one-minute clear (Req 8.9) is met only while "Shared with me" is open. Otherwise the copy clears at the next of these:
+    - the next time "Shared with me" is opened;
+    - the sync when the app becomes active, which covers only connections with a reminder on;
+    - a background run, which iOS schedules.
+
+## Found in the documentation review (Claude, 28 November)
+
+Five reviews read every file in the four packages, the app target and the Sharing Service, and compared them with design.md and the other docs. The new developer guides are listed in the README under "For developers", and the drift found in design.md and the older docs is fixed on the same branch. Nothing below changes the TestFlight build. These are the items that need a decision or a code change.
+
+- [ ] **Deleting the app while "Delete everything" waits for the server leaves the account live.**
+  - What happens:
+    - In `awaitingServer` the intent file and the identity signing key are what let the app send `DELETE /account` later.
+    - Deleting the app removes the intent file with the app's container, but the Keychain keeps the key.
+    - The next install's `FirstLaunchCleanup` finds no install marker and no database, so it removes every leftover secret, the signing key included.
+  - Result: `DELETE /account` is never sent. The account and its grants stay on the service, and Viewers keep the last copy they received.
+  - This is the same as deleting the app without using Delete everything, which design.md accepts as a lost phone (Req 9.9). But here the person asked for sharing to end, and Req 9.10 says it ends once the service can be reached.
+  - Options:
+    1. Accept it, and say so in design.md "Delete everything" and in the privacy summary.
+    2. Before removing the leftover secrets, have `FirstLaunchCleanup` send `DELETE /account` when a signing key is present. That ends the sharing of anyone who reinstalls.
+  - Details are in `docs/security-model.md`, "Known gaps". **Due:** step 29.
+- [ ] **Delete everything doesn't retry when the network comes back.** `DeleteExecutor`, `DeleteEverything` and `SettingsDeleteProgressView` all say the root should call `retryNow()` when the network path returns. Nothing does. Only the app becoming active and "Try again" cut the backoff short, so after reconnecting the server step can wait up to 5 minutes. The fix is small: call `AppComposition.retryDelete()` when the path monitor reports a path. **Due:** step 29.
+- [ ] **Two rules the docs say are tested, and aren't.**
+  - `Symbols.swift` said the tests check that no symbol comes from the excluded groups. They only check that each symbol exists. The comment is corrected.
+  - The costume README said the theme tests check the 44 pt touch target. Nothing does: `ThemeShapes.minimumTouchTarget` is a constant that each screen applies itself. design.md states the rule but claims no test.
+  - The comments and the costume README now say what is and isn't tested. Add the tests if they're wanted. **Due:** step 29 (with the WCAG audit).
+- [ ] **The costume start-up sounds are silent.** All nine WAV files in `Packages/CycleTheme/Sources/CycleTheme/Sounds` are placeholders with no audio, and only a comment in `StartUpSounds.swift` says so. `ThemeSound` is declared but no theme sets it. Ian's area (Req 7.9). **Due:** step 27.
+- [ ] **A new answer on a shared tracker breaks older Viewers.**
+  - A Viewer decodes each snapshot into fixed Swift enums. An option value its build doesn't know makes `open` throw, and `ProjectionTests.testADayThatLacksTheNewFieldsDecodes` pins that behaviour.
+  - Raising the snapshot schema doesn't help, because a build reads only the schemas it lists (`ViewerSnapshot.readableSchemas`, now 2 and 1).
+  - So once builds are in testers' hands, adding a mood, symptom or any other option to a shared tracker leaves every older Viewer stuck on its last copy until it updates.
+  - Before the first change like that: decide whether the Viewer should skip values it doesn't know, or whether the owner should hold back new values for a while.
+  - `docs/sharing-protocol.md`, "Bumping the snapshot schema", has the checklist. **Due:** before any option is added after submission.
+- [ ] **A recipient's invite in progress doesn't come back after a relaunch in tracker mode.** In viewer-only mode the app shows the invite's screen again after a relaunch. In tracker mode it doesn't: the person has to open the link again. The poll at app open still moves the invite along, and an approval still adds the connection to "Shared with me". This is minor. `docs/sharing-lifecycle.md`, step 2, describes it. **Due:** step 29.
+- [ ] **Some sheets aren't hidden from VoiceOver while the scene is inactive.**
+  - `SceneShield`'s window covers every sheet visually, but VoiceOver hiding goes through the `sheetShielded` environment value and `SheetShield`, and they are applied unevenly.
+  - These sheets have neither:
+    - "More reasons" (`TodayView`);
+    - Settings' passcode and delete confirmation sheets (`SettingsScreen`);
+    - the export share sheet;
+    - the two onboarding sheets.
+  - Probably inert too: on viewer-only Settings, `ViewerOnlyRootView` sets `sheetShielded` on its content beneath the `.sheet(item:)`, and a presented sheet may not see that value. Tracker mode avoids that with an explicit overlay on `lock.isShielded`.
+  - Not yet checked with VoiceOver on a simulator. Check first, then fix as tracker mode's Settings does. **Due:** step 29 (with the WCAG audit).
+- [ ] **The Viewer reminder sheet doesn't pin a costume's appearance.**
+  - Ian's costume commits d3ab687 and 7409102 (25 November) added `.pinnedAppearance(theme)` to the Settings, Today and Circle sheets. The Viewer reminder page (`ViewerReminderPage`, presented by `SharedWithMeScreen`) arrived later that day, in step 25f, without it, and the tracker-mode invite sheet (`AppRootView`) never had it.
+  - With the Coffin on a light device it probably opens light.
+  - Check on a simulator, then add `.pinnedAppearance(theme)` to the sheet's content. **Due:** step 29.
+- [ ] **Two preview files ship in Release.**
+  - `CirclePreviewSupport.swift` and `ViewerPreviewSupport.swift` have no `#if DEBUG`, so their sample people and check code compile into the Release build. Only previews and the Debug render tests (`ViewerRenderTests`) use them.
+  - Wrapping just those two files breaks the Release build: two `#Preview` blocks in `CircleInviteView.swift` use them outside `#if DEBUG`, so wrap those too. **Due:** step 29.
+- [ ] **A latent path in `AppComposition`.** If `confirm` fails during onboarding, the code rebuilds the tracker tabs. That can't happen today, because onboarding has no delete. Worth a guard if onboarding ever gains one. **Due:** none, note only.
+- [x] **Docs that described plans as still to come.** The costume-launch docs, design.md's "Not designed yet", "Navigation map", "Motion", "Theme tokens" and on-device data model, and the sharing-service option papers now say what was built. Code comments that pointed at stale designs are corrected; those edits change comments only, no code.
 
 ## Manual checks not done yet
 

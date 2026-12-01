@@ -1,9 +1,9 @@
 import Foundation
 import Security
 
-// Secrets on the device: the database key now, and later the passcode hash,
-// identity keys, grant keys and invite secrets (design.md, "Data Models",
-// Keychain items).
+// Secrets on the device: the database key, the app lock's items, the identity
+// keys, grant keys and invite secrets (design.md, "Data Models", Keychain
+// items; docs/security-model.md lists when each is created and deleted).
 //
 // Every app secret goes through a `SecretStore`, stored as a generic password
 // under one service. That is what lets `FirstLaunchCleanup` and delete

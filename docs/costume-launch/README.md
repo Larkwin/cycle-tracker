@@ -1,77 +1,54 @@
 # Kiroween costume themes and their start-up animations
 
-The costume theme is opt-in. It is a family of costume variants. Each variant is a full theme with its own look: palette, type and the small horror touches on Today. Each also has its own start-up animation.
+> **Status: built.** This folder was the design, written before the build. The three variants are built and on main. This README is now the record of what was decided. [`Packages/CycleTheme/README.md`](../../Packages/CycleTheme/README.md) describes the code as built, and it wins where the two differ. The costume themes are Ian's area.
+
+The costume theme is opt-in. It is a family of costume variants. Each variant is a full theme with its own look: palette, fixed colours, display type and the small horror touches on Today. Each also has its own start-up animation.
 
 In Settings, someone picks Costume and then either **Shuffle** or one specific variant. Shuffle picks a different variant on each cold launch.
 
-The variants planned so far:
+| Variant | Name in Settings | `ThemeID` | Start-up idea | Status | Folder |
+|---|---|---|---|---|---|
+| The elevator | Elevator | `costumeElevator` | The elevator dings, the doors open, and a wave of blood drains into the Today hero | Built | [`elevator/`](elevator/README.md) |
+| Gothic vampire | Coffin | `costumeVampire` | Lightning, then a coffin seen from above. The lid creaks and slides off, bats burst out, and a second strike shows Today. | Built | [`vampire/`](vampire/README.md) |
+| Slasher | Shower | `costumeSlasher` | In film greys. A shower curtain slides aside onto subway tiles and a shadow raising its hands, a knife swings down, then a slow push in on the drain with an iris, and the plughole becomes the dot. | Built | [`slasher/`](slasher/README.md) |
 
-| Variant | Start-up idea | Status | Folder |
-|---|---|---|---|
-| The elevator | Elevator dings, the doors open, and a wave of blood drains into the Today hero | Designed and ready to build | [`elevator/`](elevator/README.md) |
-| Gothic vampire | Lightning, then a coffin seen from above. The lid creaks and slides off, bats burst out, and a second strike shows Today. | Designed and ready to build | [`vampire/`](vampire/README.md) |
-| Slasher | In film greys. A shower curtain slides aside onto subway tiles and a shadow raising its hands, a knife swings down, then a slow push in on the drain with an iris, and the plughole becomes the dot. | Designed and ready to build | [`slasher/`](slasher/README.md) |
+The names are final:
+- The variants' names are their themes' names (`Theme.name` in `Packages/CycleTheme/Sources/CycleTheme/Theme.swift`), as for the neutral themes.
+- "Costume", "Shuffle" and "Play start-up" are in `CopyCatalogue`.
 
-The user-facing names are placeholders until the copy is written. Whatever they become goes in `CopyCatalogue` and has to pass `CopyLintTests`.
-
-This README covers what is shared by every variant: the decisions, the spec changes they need, and one start-up player that plays any variant's animation. Each variant's folder has its own look and animation, a reference player, frame data and a contact sheet.
+This README covers what is shared by every variant: the decisions, and the rules every start-up animation follows. Each variant's folder has its own look and animation, a reference player, frame data and a contact sheet. Key-frame screenshots of the build are in [`screenshots/`](screenshots/).
 
 ## 1. Decisions
 
 - **Opt-in, not the default.**
   - Dusk stays the default theme, in the hackathon build too.
   - Costume appears in the theme picker like any other theme, so the start-up animation is never the first thing someone sees.
-- **A family of variants, each with its own look.** Each variant is a complete `Theme`: colours, type, shapes, motion caps and sound. It meets the same allow-list, contrast, touch-target and Reduce Motion rules as every other theme.
+- **A family of variants, each with its own look.**
+  - Each variant is a complete `Theme`, with its own palette, fixed colours, display face and start-up animation.
+  - Shapes, spacing, the hero blob and the motion durations are Dusk's. No variant has a `ThemeSound`.
+  - Each meets the same allow-list, contrast and Reduce Motion rules as every other theme. `Packages/CycleTheme/README.md` lists what the tests check, and two rules the tests do not check (the symbol exclusions and touch targets).
+- **Each look is pinned to the appearance it was designed in.** The Elevator and the Shower are light, and the Coffin is dark. While a variant is active, the app asks for that colour scheme, so the status bar and system controls match. Every other theme follows the device.
 - **Shuffle or pick.**
   - Choosing Costume shows a choice of Shuffle or one specific variant. Shuffle is selected when Costume is first chosen.
   - Shuffle picks a variant at random on each cold launch, never the same one twice in a row. The whole look changes with it.
 - **The start-up animation is a one-off exception to the 600 ms rule.** It is not a state-change animation and does not go through `ThemeMotion`. It is bounded instead by the rules in section 3.
 - **Built natively in SwiftUI.** There is no Lottie or video and no new dependency.
 - **Colours stay consistent across the app while a variant is active.**
-  - A costume variant can replace the fixed tracker, category and bleed colours with its own set, matched to its look, so no screen breaks the theme.
-  - The replacement set must meet the same contrast pairs as the standard set.
-  - All three variants do this, and each variant's README lists its set:
-    - the elevator: muted inky hues, with blood-red bleed marks
-    - the vampire: jewel tones on night, with bright crimson bleed marks
-    - the slasher: greys
+  - Each variant replaces the fixed tracker, category and bleed colours with its own set, matched to its look, so no screen breaks the theme.
+  - The replacement set meets the same contrast pairs as the standard set.
+  - Each variant's README lists its set:
+    - the elevator: muted inky hues, with blood-red bleed marks;
+    - the vampire: jewel tones on night, with bright crimson bleed marks;
+    - the slasher: greys only, so no colour appears anywhere in it.
 
-## 2. Spec changes to apply
+## 2. Spec changes (applied)
 
-These are the wording changes the decisions need. Apply them first and get Diya's agreement, as they change agreed requirements.
+The decisions above changed agreed requirements. The changes were agreed and applied before the build:
+- `requirements.md`: Requirement 7, criterion 9 was replaced (at least three variants, never the default, one variant or Shuffle). Requirement 11, criterion 10 was added (the start-up animation's rules and limits).
+- `design.md`: the costume decision in "Decisions from the design round", "Rules that hold on every screen", "Tracker and category colours", and the test plan's animation check, which now excludes start-up animations.
+- `tasks.md`: task 8.13, a sub-task for the shared start-up player, and task 8.14's animation-cap note.
 
-**requirements.md, Requirement 7, criterion 9.** Replace:
-
-> THE app SHALL include a Kiroween costume theme, and the hackathon build SHALL start in that theme. The user SHALL be able to switch to any other theme, and the costume theme SHALL meet Requirements 7.4, 10.3 and 11.5 to 11.7 like every other theme.
-
-with:
-
-> THE app SHALL include a Kiroween costume theme with at least three variants, each with its own look and start-up animation. THE costume theme SHALL NOT be selected by default. WHEN the user selects it THEN the user SHALL be able to choose one variant or Shuffle, and Shuffle SHALL pick a different variant at each cold launch. Every variant SHALL meet Requirements 7.4, 10.3 and 11.5 to 11.7 like every other theme.
-
-**requirements.md, Requirement 11.** Add a criterion:
-
-> 10. WHERE a costume variant is the active theme THE app MAY play that variant's start-up animation once per cold launch, after the app is unlocked. IT SHALL be skippable with a tap, SHALL NOT play when Reduce Motion is on, SHALL make Today usable within 2.5 seconds (4 seconds for the slasher variant, whose drain shot is deliberately slow), and SHALL end within 6 seconds. Criterion 4's 600 millisecond limit does not apply to it.
-
-**design.md, "Motion" (line 466).** After "Animations are at most 0.6 s and become instant when Reduce Motion is on.", add:
-
-> The one exception is a costume variant's start-up animation (Req 11.10): it plays once per cold launch after unlock, a tap skips it, and it never plays with Reduce Motion on. See `docs/costume-launch/`.
-
-**design.md, test plan (line 1172).** Change "Animation constant is at most 0.6 s, and Reduce Motion disables it (Req 11.4, 11.5)" to:
-
-> Animation constant is at most 0.6 s, and Reduce Motion disables it (Req 11.4, 11.5). Start-up animations are excluded and have their own checks (Req 11.10).
-
-**tasks.md, task 8.13.** Replace its first bullet with:
-
-> Build the Kiroween costume variants as full themes (the elevator first; slasher and gothic vampire to follow), each with its start-up animation and Today dressing. A Costume entry in the theme picker with Shuffle or a specific variant. Not selected by default, in the hackathon build too. Same allow-list, contrast, touch-target and Reduce Motion rules; no change to app icon, name or default reminder text.
-
-Add a sub-task for the shared start-up player, section 4 below.
-
-**design.md, "Tracker and category colours" (line 505).** Replace "These do not change with the theme." with:
-
-> These do not change with the theme, except that a costume variant may replace them with its own set while it is active. Each costume variant has one, matched to its look. A replacement set meets the same contrast pairs listed in `FixedColors.swift`, and the same colour still marks a tracker, its category and that category in a Viewer's view on the same phone.
-
-**tasks.md, task 8.14.** In the bullet list, change "600 ms animation cap" to "600 ms animation cap, with start-up animations checked against Req 11.10 instead".
-
-**Still open.** The test plan on design.md line 725 and tasks.md line 375 mentions the costume theme "with and without blood imagery".
+**Still open.** Whether to offer the costume without blood imagery (design.md, "Not designed yet"; the open design items in `tasks.md`). No such option exists.
 - Does a no-blood option exist? If so, is it per variant, or does it turn the start-up animation off?
 - The gothic variant could be the low-blood one.
 
@@ -86,16 +63,19 @@ Add a sub-task for the shared start-up player, section 4 below.
   - The Today dressing (drips, bats, cobwebs) is drawn in the same style. The app's own UI stays clean and readable.
 - **When it plays.**
   - The active theme must be a costume variant.
-  - It plays on a cold launch, once the app is unlocked and Today is the destination. It never plays during onboarding or in viewer-only mode.
+  - It plays on a cold launch, once the app is unlocked and Today is the destination, with nothing (such as an invite) over Today. It never plays during onboarding or in viewer-only mode.
   - With no lock set, it plays right after launch.
 - **It never plays over the lock.**
   - The player lives inside `AppLockGate`'s unlocked content, so no cycle data is ever visible before unlock.
-  - The "already played" flag lives above `AppLockGate`, in the app root or composition, and is not persisted. `AppLockGate` drops its content subtree when it locks, so a flag inside the content would replay the animation after every unlock.
-- **Once per cold launch.** It does not replay when returning from the background or unlocking again.
-- **Tap to skip.** A tap anywhere jumps to the end state at once, and Today is usable. That covers Req 11.8.
+  - The "already played" flag lives above `AppLockGate`, on `AppComposition`, and is not persisted. `AppLockGate` drops its content subtree when it locks, so a flag inside the content would replay the animation after every unlock.
+- **Once per cold launch.** It does not replay when returning from the background or unlocking again. The first unlocked appearance of the tabs takes the flag, whether or not the animation then plays.
+- **Tap to skip.** Before Today is usable, a tap anywhere jumps to the end state at once. After that, a tap reaches Today and also finishes the animation. That covers Req 11.8.
 - **Reduce Motion: none.** Today appears in the variant's finished state.
-- **VoiceOver: proposed to skip.** The animation is purely visual, and focus should land on Today straight away.
-- **Bounded.** Today must be usable by 2.5 s, everything must settle by 6 s, and Today stays hidden from VoiceOver until then. The slasher is the one agreed exception: Today is usable at 3.9 s, because its slow drain shot is the point of it.
+- **VoiceOver: none.** While VoiceOver is on, the animation does not play and focus lands on Today straight away.
+- **Bounded.**
+  - Today must be usable by 2.5 s (frame 30), and everything must settle by 6 s. Today stays hidden from VoiceOver until it is usable.
+  - The slasher is the one agreed exception, because its slow drain shot is the point of it. Its Today is usable at frame 47 (3.9 s), under a limit of frame 48 (4 s, Req 11.10).
+- **Play start-up.** Settings has a "Play start-up" button in the Costume row. It closes Settings, selects Today and plays the active variant under the same rules. It is hidden while Reduce Motion or VoiceOver is on.
 - **Timing.**
   - Draw on twos: 12 drawings a second, `frame = floor(seconds × 12)`, from wall-clock time. If the main thread hitches, frames are skipped and the animation never slows down.
   - Values are held per frame with no tweening, and no implicit animations or springs on top.
@@ -108,8 +88,9 @@ Add a sub-task for the shared start-up player, section 4 below.
   - Each variant's scene is drawn in a 390 × 844 pt design space, scaled to fit and centred.
   - Anything that lands on the real UI (the Today hero, the tab bar, the screen edges) is measured at runtime with anchor preferences, not hard-coded.
 - **Sound and haptics.**
-  - Cues sit on specific frames.
+  - Cues sit on specific frames. Every frame crossed fires its cues once, so a hitch never drops one. A skip stops every sound.
   - Sound uses the `.ambient` audio session, so it respects the silent switch and doesn't stop the user's music.
+  - The bundled sounds are still silent placeholders until the real files are supplied.
 - **Today dressing.**
   - Leftovers such as drips and spatter are part of the variant's Today look whenever that variant is active, drawn at their final size.
   - The start-up animation is the only time they move.
@@ -118,38 +99,25 @@ Add a sub-task for the shared start-up player, section 4 below.
 
 ## 4. Architecture
 
-- **`ThemeID`.** Add one case per variant, for example `costumeElevator`, `costumeSlasher` and `costumeVampire`.
-  - Each is a full `Theme` in `Theme.all`, so every existing theme test (contrast, touch targets, motion caps) covers it.
-  - Add the variants as they are built. The elevator is first.
+[`Packages/CycleTheme/README.md`](../../Packages/CycleTheme/README.md) describes the architecture as built, with checklists for adding a variant. In short:
+- **Themes.** Each variant is a `ThemeID` case and a full `Theme` in `Theme.costumes`, so the palette, fixed-colour and motion tests cover it. Each `Theme` has these optional parts:
+  - `fixedColors`, a `FixedColorSet`;
+  - `startUp`, a `StartUp`, which wraps a `StartUpSequence`;
+  - `appearance`, its pinned appearance.
+
+  Screens read the fixed colours as `theme.fixed`.
 - **Stored selection.**
-  - The existing `theme_id` setting keeps a theme ID, or one new value for Shuffle, for example `costumeShuffle`.
-  - Store the last variant Shuffle picked next to it in the settings table, not `UserDefaults`, so it stays inside the encrypted store with the other settings.
-- **Resolving the theme at launch.**
-  - If the setting is Shuffle, pick at random from the costume variants, excluding the last pick, and save the pick.
-  - Do this once per cold launch, before the first themed view draws, so the whole app comes up in that variant.
-- **`Theme.startUp: StartUpSequence?`.** Optional, the way `ThemeSound` is optional. The neutral themes have none.
-- **`Theme.fixedColors: FixedColorSet?`.** Optional. When set, it replaces `ColorFamily.colors`, `FixedColors.bleed`, `FixedColors.logButtonDot` and `FixedColors.onStrong` for that theme.
-  - The app currently reads those statics directly in about 22 places, `CalendarDayMark` among them. Route every one through the theme environment.
-  - Extend the theme tests so every set, standard or replacement, meets the contrast pairs in `FixedColors.swift`.
-- **`StartUpSequence` protocol.** Each variant provides:
-  - `lastFrame` and `interactiveFrame` (Today is usable from this frame, at most frame 30)
-  - sound and haptic cues by frame
-  - `draw(frame:context:size:anchors:)` for the scene
-  - the Today dressing at a given frame, plus its final static state
-- **`StartUpPlayer`.** One overlay that plays any `StartUpSequence`. It owns everything in section 3: the clock, skip, the Reduce Motion and VoiceOver paths, the once-per-launch flag, lock gating, and the anchor measurement for the hero blob, tab bar and screen.
-- **Theme picker.**
-  - `SettingsThemePicker` shows the six neutral swatches plus one Costume swatch.
-  - Choosing Costume shows a row below it: Shuffle and each variant by name, each with its own small swatch.
-  - Proposal: a "Play start-up" button there, so people can see an animation without relaunching. It is hidden with Reduce Motion on.
+  - `settings.theme_id` holds a theme ID, or `costumeShuffle` for Shuffle.
+  - `settings.costume_last_pick` holds Shuffle's last pick, in the encrypted settings table.
+  - `AppComposition` re-picks once per cold launch, before the first themed view draws. After that, the theme is `Theme.resolved(themeId:costumePick:)`.
+- **`StartUpSequence`** (in CycleTheme). Each variant provides:
+  - `lastFrame`, `interactiveFrame` and `todayAppearFrame`;
+  - its cues;
+  - `drawScene(frame:context:size:anchors:)`;
+  - `dressing(frame:in:)`;
+  - `hero(frame:)`, for the handover to the real hero.
+- **When it plays.** `StartUpGate.shouldPlay` in CycleTheme is a pure function of the conditions in section 3. `TrackerRootView` builds those conditions.
+- **The player** (in the app's `CycleTracker/StartUp/`). `StartUpPlayer` is one overlay that plays any sequence: the clock, tap to skip, and hiding Today until it may show. Beside it are `StartUpCuePlayer` (sound and haptics) and `StartUpAnchors` (what Today measures).
+- **Theme picker.** Settings shows the six neutral swatches plus one Costume swatch. Choosing Costume shows a row: Shuffle and each variant by name, each with its own small swatch, then "Play start-up".
 
-## 5. Starting the code session
-
-Paste this into a Claude session in the repo:
-
-> Read `docs/costume-launch/README.md`, then `docs/costume-launch/elevator/README.md` and `elevator/timeline.json`. Treat `elevator/reference.html` and `elevator/frames.png` as the visual source of truth. Look at `frames.png` yourself, and ask me to check `reference.html` in a browser when you need motion compared.
->
-> Before writing code, read `Theme.swift`, `ThemeLookup.swift`, `Motion.swift`, `SettingsThemePicker.swift`, `SettingsRecordStore.swift`, `AppLockGate.swift`, `AppRootView.swift`, `TrackerRootView.swift`, `HeroBlob.swift`, `OrganicBlobShape.swift` and `FloatingTabBar.swift`. Then propose a plan.
->
-> Order: apply the spec changes in section 2 once I confirm them. Then build the shared `StartUpPlayer` with the elevator as its first sequence, then the elevator theme and its Today dressing, then the Costume picker with Shuffle. Then add the vampire variant from `docs/costume-launch/vampire/` and the slasher from `docs/costume-launch/slasher/`.
->
-> Work in small commits on a branch, with unit tests for the timeline lookups and the Shuffle pick (never the same twice in a row).
+The build followed the [implementation plan](implementation-plan.md). It was started from a prompt that pointed a Claude Code session at this folder.

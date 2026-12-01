@@ -17,7 +17,7 @@ import Observation
 //
 // The `settings` table's `app_lock_enabled` and `biometrics_enabled` columns
 // are not read. The lock decision is made at launch, before any view model
-// exists, and must work in viewer-only mode where no database is opened, so
+// exists, and must work in viewer-only mode, which has no `LogStore`, so
 // the Keychain is the only source. A flag in the database could also disagree
 // with the hash: "on" with no hash locks the user out for good, and "off" with
 // a hash would skip the lock. Settings (task 8.10) shows `isEnabled` and

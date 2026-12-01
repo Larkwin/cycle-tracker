@@ -7,7 +7,8 @@ import UIKit
 
 // ShareUploadCoordinator: keeps what each Viewer can read in step with the
 // owner's log, with no user action (task 6.8; Req 8.9, 12.2; design.md,
-// "SyncClient and Outbox"). The outbox itself is in CycleStore (Outbox.swift);
+// "LogStore and view models", its `SyncClient` and `Outbox` bullet). The outbox
+// itself is in CycleStore (Outbox.swift);
 // this decides when to fill it and when to flush it. How the app wires it is
 // in BackgroundShareSync.swift.
 //

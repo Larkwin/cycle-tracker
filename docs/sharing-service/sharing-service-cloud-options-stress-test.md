@@ -1,8 +1,10 @@
 # Sharing backend: stress test and build plan
 
+> **Historical record.** This doc records the options considered in November 2026. What was built is in [`design.md`](../../.kiro/specs/we-want-to-build-an/design.md) and [`sharing-service-aws-build-plan.md`](sharing-service-aws-build-plan.md).
+
 **Status:** analysis for the team, 18 November 2026. Nothing is decided yet.
 
-This tests every option in [`cloud-sharing-options.md`](cloud-sharing-options.md) and [`sharing-service-decision.md`](sharing-service-decision.md) against the four requirements below, set on 18 November. The best option is not the AWS Lambda proposal in `sharing-service-decision.md`, so the second half plans both in detail, with steps and time estimates.
+This tests every option in [`sharing-service-cloud-options.md`](sharing-service-cloud-options.md) and [`sharing-service-decision.md`](sharing-service-decision.md) against the four requirements below, set on 18 November. The best option is not the AWS Lambda proposal in `sharing-service-decision.md`, so the second half plans both in detail, with steps and time estimates.
 
 The serverless options in "Sharing without a server" are not covered here.
 
@@ -328,7 +330,7 @@ The client track (K1 to K3, then tasks 8.8 and 8.9) runs from 19 to 25 November 
 
 ## Sources
 
-Checked on 18 November 2026. Earlier sources are listed in [`cloud-sharing-options.md`](cloud-sharing-options.md).
+Checked on 18 November 2026. Earlier sources are listed in [`sharing-service-cloud-options.md`](sharing-service-cloud-options.md).
 
 - Cloudflare: [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/), [Durable Objects limits](https://developers.cloudflare.com/durable-objects/platform/limits/), [Durable Object lifecycle](https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/), [SQLite in Durable Objects GA with 10 GB per object](https://developers.cloudflare.com/changelog/post/2025-04-07-sqlite-in-durable-objects-ga/), [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/)
 - AWS: [DynamoDB pricing](https://aws.amazon.com/dynamodb/pricing/), [DynamoDB capacity modes](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/capacity-mode.html), [Lambda web function endpoints and custom domains](https://docs.aws.amazon.com/lambda/latest/dg/web-functions-endpoints.html), [CloudFront with Lambda function URLs](https://aws.amazon.com/blogs/networking-and-content-delivery/secure-your-lambda-function-urls-using-amazon-cloudfront-origin-access-control/)

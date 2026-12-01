@@ -84,7 +84,7 @@ flowchart TB
 Layers:
 
 - CycleCore. No UIKit, no I/O, no clock access (the date is a parameter). Every rule in the requirements that can be a function is one.
-- LogStore. Persists raw data in one SQLCipher database. Exposes an async write API and one observation that publishes an immutable `CycleState`.
+- LogStore. Persists raw data in one SQLCipher database. Exposes an async write API and one observation that publishes an immutable `RawLog`; `LogViewModel` derives the `CycleState` from it.
 - ShareCrypto. Key generation, HPKE wrapping, snapshot sealing, invite key confirmation.
 - SyncClient. REST client with a persisted outbox. Used only when an account exists.
 - Sharing Service. A small stateless API plus one DynamoDB table with conditional writes and TTL. It is TypeScript on Lambda (Node.js 24, arm64) behind an API Gateway HTTP API, with the infrastructure in CDK, in `us-east-1`. It is deployed as two stacks, `SharingDev` and `SharingProd`, each with its own table and API. Dependencies are pinned to exact versions in `package.json` with a lockfile, and `.nvmrc` names Node 24. The service stores only ciphertext and the metadata listed in "Data Models".
@@ -110,7 +110,7 @@ History, calendar marks, prediction, insights, reminders and the Viewer projecti
 
 ### Sharing and encryption
 
-Key hierarchy, all held in the Keychain with `ThisDeviceOnly` accessibility:
+Key hierarchy, all held in the Keychain with `WhenUnlockedThisDeviceOnly` accessibility (`docs/security-model.md` lists every item):
 
 - Identity: an X25519 agreement key pair and an Ed25519 signing key pair. The public keys are the account. Every request is signed with the Ed25519 key. There are no sessions and no challenge login. The account id is `base64url(SHA-256(signingPub))`, so the service checks a signature without looking anything up (see "Request signing").
 - Grant key: 256 random bits per (owner, viewer) grant. It is wrapped to the viewer's X25519 public key with HPKE and uploaded as an opaque blob.
@@ -127,7 +127,7 @@ sequenceDiagram
   participant O as Owner app
   participant S as Service
   participant V as Recipient app
-  O->>S: POST /accounts (first share only)
+  O->>S: POST /accounts (once per SyncClient, when a call first needs an account)
   O->>O: make invite id, token (128 bit) and code (8 chars, 40 bit)
   O->>O: redeemKey = HKDF(token), redeemHash = SHA-256(redeemKey)
   O->>S: POST /invites with inviteId and redeemHash
@@ -199,7 +199,7 @@ The Viewer app must also delete its local copy. The one-minute target "while onl
 2. Background: a background refresh task. iOS decides when it runs, so it is best effort. The first version has no push.
 3. Offline: nothing can be learned, so the last snapshot stays visible with its last-synced time (Req 12.3). The next successful sync wipes it if access was revoked.
 
-When a sync returns the empty result, the app deletes the cached snapshot and the grant key. The connection stays in "Shared with me" under the owner's last known name and word, which the app keeps separately from the snapshot, and it shows the same empty card used for "nothing shared" (Req 8.16). The Viewer receives no explanation, and can remove the connection themselves. The owner's removal or toggle sends no notification of any kind (Req 8.16). The first version sends no push at all.
+When a sync returns the empty result, the app deletes the cached snapshot and the grant key. The connection stays in "Shared with me" under the owner's last known name and word, which the app keeps separately from the snapshot, and it shows the same empty card used for "nothing shared" (Req 8.16). The Viewer receives no explanation. As built, the Viewer cannot remove the connection: `ViewerStore.removeConnection` exists but no screen calls it, so the empty card stays and the app keeps fetching it. Whether a removed Viewer should be able to clear the card, or lose it, is an open decision ([`docs/end-of-cycle-checks.md`](../../../docs/end-of-cycle-checks.md), "What a removed Viewer sees"). The owner's removal or toggle sends no notification of any kind (Req 8.16). The first version sends no push at all.
 
 "Last updated" on a Viewer screen is the time of the Viewer's last successful sync, not the owner's last edit. A sync that returns the empty result counts as successful, so the time keeps moving for a removed Viewer too. That value is identical whether data is withheld or just not logged. The mockup shows it on the empty card as well. That is not required in the first version (see "Out of scope for the first version" in `requirements.md`).
 
@@ -220,13 +220,25 @@ stateDiagram-v2
 ```
 
 - On confirmation the app writes a `delete_intent` record to a minimal file outside the main database, then destroys the SQLCipher key in the Keychain. Destroying the key is a single operation that makes the log data unreadable at once, even if the later file deletion is interrupted.
-- Local cleanup then deletes the database files, grant keys and caches. A crash during cleanup resumes from the intent record on the next launch.
+- Local cleanup then deletes the database files, the caches (`Library/Caches` and `tmp`) and every Keychain item except the identity signing key, the app lock's passcode included. A crash during cleanup resumes from the intent record on the next launch.
 - The identity signing key is kept until the server step succeeds, because it is needed to authenticate `DELETE /account`. It is deleted, with the intent record, on reaching `Erased`.
 - Server step: `DELETE /account` is idempotent. It first sets the account's `status` to `deleting` in one conditional write, which instantly kills all reads. It then deletes the invites, grants and copies it finds through the `byOwner` and `byViewer` indexes, retrying unprocessed items. That includes grants made to the account and invites it redeemed that were never approved. Index reads are only eventually consistent, so before deleting the account item it queries both indexes again and deletes anything new. It repeats until both come back empty, for up to 3 more passes, and after the last pass it goes on regardless. It deletes the account item last, and answers success only when the purge is complete. A retry after a partial purge continues the purge. A call that finds no account, a retry included, still runs the purge for the key in `X-Key`, then answers success.
 - Some items can still escape the purge, and the first version accepts that. One case is a grant to the account that another owner approves after the last `byViewer` query. The other is an item written just before a query that the index doesn't show yet. TTL removes a leftover invite. A leftover grant or copy stays, but the service never serves it: reading a copy needs the Viewer's signing key and an active owner account, and a deleted account has neither.
 - From confirmation onwards the UI shows no data. In `AwaitingServer` it shows "Your data is erased from this phone. Sharing has not ended yet and will end when you are back online" and retries with backoff (Req 9.10). Until then, Viewers keep the last snapshot they received.
 - A user with no account goes straight from local cleanup to `Erased`.
 - The user can start again once the saga reaches `Erased`.
+
+On the phone the steps run in this order (`SettingsViewModel.deleteEverything(passcode:)`, then `AppComposition.deleteEverything()`):
+
+1. With the app lock on, Settings checks the passcode with `AppLock.changePasscode(current:to:)` and the same code. It counts as an attempt, with the usual escalating delay.
+2. Settings cancels pending text saves, waits for writes in flight and removes every pending notification.
+3. The app composition stops everything that reads the database: sharing (uploads, Viewer reminders and the background task's participants), the reminder coordinator and the shared log. It removes the Viewer reminders and suspends them, then shows the delete progress screen.
+4. `DeleteExecutor.confirm(closing:)` runs with the open database.
+5. If `confirm` throws, nothing was deleted: the same session starts again, and Settings schedules the reminders again.
+6. Settings removes every pending notification once more, in case anything was scheduled meanwhile.
+7. "Start again" launches afresh with a new app lock, then shows onboarding.
+
+Viewer-only mode runs the same steps with no `LogStore` and no owner reminders.
 
 ### Viewer-only mode (Req 8.11, 8.12)
 
@@ -238,6 +250,16 @@ stateDiagram-v2
 - The service enforces it too: `PUT snapshot` is allowed only for the grant's owner. A Viewer's attempt returns 403.
 - A viewer-only user can later choose "Start tracking" to move to `.tracker`. Their connections stay, and once onboarding is done they show in the "Shared with me" row at the bottom of Circle. Mutual sharing (Req 8.13) is two independent grants, one in each direction, each with its own key and categories. A tracker who accepts someone's invite finds that connection in the same row.
 - What a Viewer sees follows the owner's chosen word and optional name and pronouns, which travel inside the encrypted snapshot (Req 1.7, 7.2).
+
+### Owner reminders (Req 10.1 to 10.6)
+
+- **Planning** (`planReminders`, CycleCore, pure). It plans from the reminder settings, the derived `CycleState`, whether a pause span is open, the time now, the time zone and the word as typed. Tracker mode and onboarding only: viewer-only mode makes neither a `ReminderScheduler` nor a `ReminderCoordinator`.
+- **Scheduling** (`ReminderScheduler`, CycleFeatures). Each pass makes the pending requests whose identifiers start `reminder.` match the plan, and is skipped when the plan and the time zone equal the last complete pass. Reminders are pending only while "Turn on reminders" is on and iOS allows notifications.
+- **When it re-plans** (`ReminderCoordinator`). On every value the store emits, on the system's time zone, clock and day change notifications, and when the app becomes active, which also catches notifications turned on or off in iOS Settings. It keeps running while the app lock is shut.
+- **Permission** is asked only when the user turns on "Turn on reminders" in Settings (Req 10.1). If they decline, or notifications are off in iOS Settings, the switch stays off.
+- **Time zones.** Daily reminders carry an hour and minute and no calendar, so they fire at that wall-clock time in any zone. "Expected soon" carries a Gregorian date and time. iOS fixes its zone when the request is added, so a pass in a new zone adds it again. If the app isn't opened after a change of zone, it fires at the chosen time in the old zone.
+- **Content** is the body only, with the default sound: no title, badge or user info.
+- **Delete everything** removes every pending request, Viewer reminders included, without listing them first.
 
 ### Viewer reminders (Req 10.7 to 10.11)
 
@@ -267,7 +289,7 @@ struct CycleState: Equatable {
     var currentCycleDay: Int?           // Req 11.1
     var prediction: PredictionState
     var marks: [LocalDay: Set<CalendarMark>]
-    var stats: InsightStats?            // nil until 3 full cycles
+    var stats: InsightStats?            // nil until 3 valid full cycles
 }
 
 func derive(days: [LocalDay: DayEntry], pauses: [PauseSpan],
@@ -286,15 +308,15 @@ Derivation rules:
 enum PredictionState: Equatable {
     case none(reason: NoPredictionReason)       // .noUserBleedYet, .paused
     case estimate(range: ClosedRange<LocalDay>, early: Bool, irregular: Bool)  // the two labels are independent
-    case later(range: ClosedRange<LocalDay>, recentLengths: ClosedRange<Int>)  // Req 4.5
+    case later(range: ClosedRange<LocalDay>, recentLengths: ClosedRange<Int>?)  // Req 4.5; nil when no valid full cycle exists
 }
 ```
 
-Prediction algorithm, with `S` the latest bleed start and `L` the valid lengths of the last up to six full cycles:
+Prediction algorithm, with `S` the latest bleed start, whatever its origin, and `L` the lengths of the six newest valid full cycles (fewer when fewer exist). Leaving out an invalid cycle brings in the next older valid one:
 
 1. If no bleed day has `origin == .user`, return `.none(.noUserBleedYet)` (Req 1.5, 1.10).
-2. If today is inside an open pause span, return `.none(.paused)` (Req 4.7).
-3. Let `n = |L|` and `c = round(mean(L))`. If `n == 0`, `c` is the typical length from onboarding, else 28 (assumption 1).
+2. If any pause span is open, return `.none(.paused)` (Req 4.7). This includes a span that starts after today, which happens only when the clock moved backwards.
+3. Let `n = |L|` and `c = round(mean(L))`, rounding half up (28.5 gives 29). If `n == 0`, `c` is the typical length from onboarding when it is 10 to 90 days, else 28 (assumptions 1 and 2).
 4. Labels: `early = n < 3` (Req 4.3) and `irregular = n >= 2 && max(L) - min(L) > 7` (Req 4.4). The two are independent, so a short, uneven history carries both labels.
 5. Base range: `[S + c - h, S + c + h]`, with `h = 4` when `early` and `h = 2` otherwise.
 6. When `irregular`, the range is `[S + min(L) - 1, S + max(L) + 1]` instead. This always contains every observed length and is wider than either base range.
@@ -324,16 +346,17 @@ func insights(from cycles: [Cycle]) -> InsightStats?
 Insight text comes from templates that describe the user's own data ("Your cycles ran 26 to 31 days") and never compare to a norm or name a condition (Req 6.3, 6.4).
 
 ```swift
-struct Lexicon { var periodWord: String? }        // nil -> "bleed"
-func isReserved(_ word: String) -> Bool   // true for a word the fixed labels already use, such as "cycle", in any letter case (Req 1.11)
-func render(_ copy: Copy, lexicon: Lexicon) -> String   // fills {bleed} everywhere (Req 1.8, 1.9, 7.2)
+struct Lexicon { var periodWord: String? }        // nil, blank or a reserved word -> "bleed"
+func isReserved(_ word: String) -> Bool   // true for a word the fixed labels already use, such as "cycle", or its singular or plural, in any letter case (Req 1.11)
+func render(_ copy: Copy, lexicon: Lexicon, values: [CopyArgument: String] = [:]) -> String   // fills {bleed} everywhere, and other placeholders from values (Req 1.8, 1.9, 7.2)
 
 func discreetReminderText(for kind: ReminderKind, userWord: String?) -> String
-// Picks the first of several neutral candidates that neither contains the word nor is contained by it.
+// Picks the first of several neutral candidates that contains none of "period", "bleed" or "cycle" and neither contains the word nor is contained by it.
+// discreetReminderText(for:avoiding:) does the same for several words (Viewer reminders).
 // Final fallback is a symbol-only string, so the result is always safe (Req 10.3).
 
-func planReminders(settings: ReminderSettings, state: CycleState,
-                   paused: Bool, now: Date) -> [ReminderRequest]
+func planReminders(settings: ReminderSettings, state: CycleState, paused: Bool,
+                   now: Date, timeZone: TimeZone, userWord: String?) -> [ReminderRequest]
 // Nothing enabled -> []. Paused -> no "expected soon" reminder; daily log and medication reminders still fire.
 // "Expected soon" fires at range.lowerBound - k days, k clamped to 1...5.
 // A reminder with user-written text uses that text verbatim in place of the discreet default (Req 10.4).
@@ -342,7 +365,8 @@ func planReminders(settings: ReminderSettings, state: CycleState,
 ```swift
 struct ShareGrantSettings: Equatable { var categories: Set<ShareCategory> }
 func project(state: CycleState, days: [LocalDay: DayEntry], owner: OwnerDisplay,
-             grant: ShareGrantSettings, today: LocalDay) -> ViewerSnapshot
+             grant: ShareGrantSettings, trackers: TrackerSettings,
+             today: LocalDay, seq: UInt64 = 0) -> ViewerSnapshot
 ```
 
 `project` is the only function that builds what a Viewer sees. The preview screen (Req 8.8) and the upload both call it, so the preview matches reality by construction. The owner sees the preview by running `project` for a draft grant before any invite exists.
@@ -381,8 +405,9 @@ func step(_ s: InviteState, _ e: InviteEvent, now: Date, expiresAt: Date) -> Inv
 struct GrantLedger { func apply(_ op: GrantOp) -> GrantLedger; func canRead(viewer:, grant:) -> Bool }
 // ops: add, setCategories, remove, stopAll, deleteAccount
 
-struct ViewerCache { mutating func apply(_ e: SyncEvent); var visible: CachedSnapshot?; var lastSyncedAt: Date? }
-// events: syncOK(snapshot), syncEmpty, offline
+struct ViewerCache { mutating func apply(_ e: SyncEvent); var visible: CachedSnapshot?; var lastSyncedAt: Date?
+                     var lastSeq: UInt64?; var freshness: ViewerFreshness; var card: ViewerCard; var keepsGrantKey: Bool }
+// events: syncOK(snapshot, at:), syncEmpty(at:), offline, needsCheck
 
 enum Authorizer { static func canWriteSnapshot(account: AccountID, grant: Grant) -> Bool }
 
@@ -454,13 +479,17 @@ protocol LogStore {
 - `LogViewModel.logToday()` rejects dates after today before any write (Req 2.5) and keeps an `UndoToken` for 6 seconds. Undo is a compensating write that restores the previous `DayEntry` (Req 2.7).
 - `AppLock`: passcode (PBKDF2 hash in Keychain) and optional `LocalAuthentication`. While locked, the view-model tree is torn down and a blank shield is shown. The app also shields the task-switcher snapshot (Req 9.4, 9.5). The shield is a window above the app's own, so it covers every sheet and full-screen cover too, in both modes; when the app locks, everything presented is dismissed.
 - `ExportCodec`: `encodeJSON`, `decodeJSON`, `encodeCSV`, `decodeCSV`, both versioned, covering days, trackers, medications, notes, pauses, settings and Circle labels (Req 9.6).
-- `SyncClient` and `Outbox`: a persisted queue of "re-seal and upload snapshot for grant X" jobs, coalesced per grant. It flushes when `NWPathMonitor` reports a connection and on a background task, with no user action (Req 12.2).
+- `SyncClient` and `Outbox`: a persisted queue of "re-seal and upload snapshot for grant X" jobs, coalesced per grant. `ShareUploadCoordinator` enqueues a job only for a grant whose projected snapshot changed, compared by digest, so a change no Viewer can see uploads nothing. It flushes with no user action (Req 12.2): after a change while online, when `NWPathMonitor` reports a connection, when the app becomes active, on a time zone, clock or day change, when protected data becomes available, right after an approve, and on the background refresh task. It flushes only while protected data is available: every Keychain item is `WhenUnlockedThisDeviceOnly`, so while the phone is locked the jobs wait for the next unlock. [`docs/sharing-lifecycle.md`](../../../docs/sharing-lifecycle.md) lists every trigger and timer.
 
 ### UI
 
 The visual direction is C, "Dusk". Ian and Diya agreed it on 13 November 2026 from the mockups. This section folds in [`docs/design-handoff.md`](../../../docs/design-handoff.md), which links the mockup canvas. The artboards are the ones whose titles start "Dusk ·", and each screen below names its artboard.
 
 The mockups are HTML and use made-up sample data (day 11 of a cycle, next bleed 27 to 29 November, past cycles of 26 and 28 days). Treat them as a visual and behavioural reference, not as code. Where a mockup and `requirements.md` disagree, the requirements win.
+
+#### App root
+
+As built, `AppRootView` shows one screen per `AppComposition` phase: launching, unavailable ("Can't open right now"), deleting, onboarding, tracker and viewer-only. The last three sit behind `AppLockGate`, which builds their view models only while the app is unlocked and drops them when it locks, and a separate shield window covers every sheet while the scene is not active. Tracker mode is one navigation stack over the four tabs, with Settings as a sheet that has its own stack; viewer-only mode is "Shared with me" alone. The lock screen, the shield, onboarding, the launching and "Can't open right now" screens (`LaunchingView`, `StartupUnavailableView`) and the delete progress screen use the default theme, so nothing before unlock shows the chosen one. A costume's start-up animation plays after unlock, in the stored theme. [`docs/app-architecture.md`](../../../docs/app-architecture.md) has the launch order, how the mode is chosen, model lifetimes and every route and sheet; [`docs/ui-conventions.md`](../../../docs/ui-conventions.md) has the rules for building a screen.
 
 #### Decisions from the design round
 
@@ -471,7 +500,7 @@ The mockups are HTML and use made-up sample data (day 11 of a cycle, next bleed 
 | Neutral themes | Six: Dusk (default), Lagoon, Moss, Saffron, Sky, Plum. All pass the contrast checks under "Accessibility". None is pink (Req 7.3). |
 | Colour coding | Each built-in tracker and each share category has its own fixed colour that does not change with the theme, except that a costume variant may replace the whole set with its own while it is active. The same colour marks a tracker in the daily entry, its category in Circle, and that category in what a Viewer sees. |
 | Bleed colour | One fixed colour, `#C2410C`, for logged and predicted bleed marks in every neutral theme. A costume variant's own set has its own bleed colour. |
-| Navigation | A floating, rounded tab bar with Today, Calendar, Insights and Circle. The selected tab is a filled pill in the theme accent. |
+| Navigation | A floating, rounded tab bar with Today, Calendar, Insights and Circle. The selected tab is a filled pill in the theme accent (the `navSelected` token; the Shower costume's pill is paper with ink). |
 | Kiroween costume | Designed in a later round: three variants, each with its own look and start-up animation, in [`docs/costume-launch/`](../../../docs/costume-launch/README.md). Opt-in and never the default (Req 7.9, 11.10). |
 
 #### Rules that hold on every screen
@@ -491,19 +520,24 @@ Tracker mode (a person tracking their own cycle):
 
 - First run: Welcome → Your word → Your cycle → About you → Today. Every step after Welcome can be skipped (Req 1.1 to 1.9).
 - Tabs: Today, Calendar, Insights, Circle. Circle is one tap from Today (Req 8.14).
-- Today → Settings (button, top right). Today → Daily entry ("Fill in today").
-- Calendar → Daily entry for a tapped day, today or earlier only (Req 2.5, 5.3).
+- Today → Settings (button, top right), a sheet with its own pages: word, trackers, reminders and the privacy summary. Today → Daily entry ("Fill in today").
+- Daily entry → Settings, opened on its trackers page ("Manage trackers").
+- Calendar → Daily entry for a tapped day, today or earlier only (Req 2.5, 5.3). Its back link then reads "Calendar".
 - Circle → Add a person → Preview → Invite → back to Circle, where the person shows as invited.
-- Circle → a person (person detail, not designed yet).
+- Circle → Add a person → Invite, when "Create invite" is tapped without a preview.
+- Circle → a person (person detail) → Preview, or → Invite when a new invite is made; "Done" on that invite returns to person detail. Removing the person returns to Circle.
+- Circle → Invite, from a person's card ("Try again" or "Make a new invite"); "Done" returns to Circle.
 - Circle → "Shared with me" (the row at the bottom of Circle, shown only while the phone has a connection as someone's Viewer) → back to Circle (Req 8.13).
+- A tap on a Viewer reminder notification → Circle → "Shared with me", behind the app lock when it is on.
+- An invite link → the recipient's screens, in a sheet over the tabs.
 
-Viewer-only mode: one screen, "Shared with me", with no tab bar (Req 8.12). It is the same screen tracker mode opens from Circle.
+Viewer-only mode: one screen, "Shared with me", with no tab bar (Req 8.12). It is the same screen tracker mode opens from Circle. While a recipient's invite is in progress, its screens take the whole screen in place of it. Settings opens from it in a sheet. [`docs/app-architecture.md`](../../../docs/app-architecture.md) lists every route and sheet as built.
 
 #### Visual system
 
 ##### Theme tokens
 
-A theme is one value. These are the colour tokens of the six neutral themes, light appearance only. Dark appearance is not designed yet (see "Not designed yet").
+A theme is one value. These are the design's ten colour tokens for the six neutral themes, light appearance only. The code adds eight more that the design implies but does not name: `card`, `fieldBorder`, `link`, `onAccentPrimary`, `primaryFill`, `onPrimary`, `navSelected` and `onNavSelected`. [`Packages/CycleTheme/README.md`](../../../Packages/CycleTheme/README.md) lists all 18 with their rules and the contrast pairs the tests enforce. Two rules matter most: `accent` is a fill, never text on `ground` or `card` (coloured text uses `link`), and control borders use `fieldBorder`, not `edge`. Dark values exist in the code but are provisional; dark appearance is not designed yet (see "Not designed yet").
 
 | Token | Use | Dusk | Lagoon | Moss | Saffron | Sky | Plum |
 |---|---|---|---|---|---|---|---|
@@ -513,16 +547,16 @@ A theme is one value. These are the colour tokens of the six neutral themes, lig
 | `accent` | Hero shape, selected tab, today in the calendar | `#3B3FB6` | `#0F6E6E` | `#3F6B2E` | `#8C5300` | `#1D5FA8` | `#6B3F8A` |
 | `soft` | Shape behind the hero, info panels, step bar track | `#DADDF5` | `#CDE6E3` | `#DCE7D0` | `#F2E2BC` | `#D3E2F4` | `#E4D8EE` |
 | `line` | Dividers | `#E3E5F3` | `#DCEBE9` | `#E2E9D9` | `#EFE5CC` | `#DDE7F3` | `#EAE1F0` |
-| `edge` | Field and outline-button borders, history bars | `#B9BDDB` | `#A9CBC7` | `#BCCDAE` | `#DCC79A` | `#ADC4E2` | `#CDBBDB` |
+| `edge` | History bars. Field and outline-button borders use `fieldBorder` instead (see "Accessibility") | `#B9BDDB` | `#A9CBC7` | `#BCCDAE` | `#DCC79A` | `#ADC4E2` | `#CDBBDB` |
 | `onAccent` | Secondary text and outlines on `accent` | `#E4E5FA` | `#D4ECEA` | `#E1EBD8` | `#F6E7C8` | `#DCE8F6` | `#EADFF2` |
 | `nav` | Tab bar fill | `#1E2148` | `#0F2E2E` | `#1F2D17` | `#2F2410` | `#12253D` | `#2A1838` |
 | `navMuted` | Unselected tab labels and icons | `#B4B8E0` | `#A9CFCB` | `#BFD0B0` | `#E0CFA8` | `#A9C2E0` | `#CDB8DD` |
 
-Cards and fields are white (`#FFFFFF`) in every theme. Text on `accent` and on `ink` is white.
+Cards and fields (`card`) are white (`#FFFFFF`) in every neutral theme in light appearance, and the primary button's text (`onPrimary` on `primaryFill`, which is `ink`) and `onAccentPrimary` are white there. `onAccent`, for other text on `accent`, is a pale tint of the accent (Dusk `#E4E5FA`). The costume variants have their own `card` colours, and in dark appearance the primary button inverts.
 
 ##### Tracker and category colours
 
-These do not change with the theme, except that a costume variant may replace them with its own set while it is active. Each costume variant has one, matched to its look. A replacement set meets the same contrast pairs listed in `FixedColors.swift`, and the same colour still marks a tracker, its category and that category in a Viewer's view on the same phone. `soft` is the card or chip fill; `strong` is the dot, the selected option fill and the switch-on fill. White text on `strong` passes 4.5:1 in every case.
+These do not change with the theme, except that a costume variant may replace them with its own set while it is active. Each costume variant has one, matched to its look. A replacement set meets the same contrast pairs listed in `FixedColors.swift`, and the same colour still marks a tracker, its category and that category in a Viewer's view on the same phone. `soft` is the card or chip fill; `strong` is the dot, the selected option fill and the switch-on fill. Text on `strong` uses the set's `onStrong` colour and passes 4.5:1 in every case. `onStrong` is white in the standard set; the Coffin uses night (`#140E17`) and the Shower a pale grey (`#F2F0EC`).
 
 | Tracker | Share category | `soft` | `strong` |
 |---|---|---|---|
@@ -540,21 +574,22 @@ These do not change with the theme, except that a costume variant may replace th
 
 Where a category covers several trackers (Mood and energy, Pain and symptoms), the category chip uses the colour of its first tracker: Mood for "Mood and energy" and Pain for "Pain and symptoms". The tracker-to-category mapping follows the category mapping table above (sleep sits under Mood and energy, discharge under Pain and symptoms). The trackers added later borrow the colours of a tracker in the same category until they are designed: symptoms takes pain's, physical activity energy's, and digestion and stool discharge's. The pregnancy test, which is in no category, takes the neutral notes colours.
 
-Two more fixed colours: the dot on the "Log {word} today" button is `#F08A5D`, and the flow card's unselected option border is `#E2B9A4` (see the contrast fix under "Accessibility").
+Two more fixed colours: the dot on the "Log {word} today" button is `#F08A5D`, and each family has an unselected option border (`optionBorder`) that reaches at least 3:1 against its `soft` colour and the card. It replaced the mockup's `#E2B9A4` for flow (see "Accessibility"); the standard flow border is `#CC6135`.
 
 ##### Type
 
 - Display: Fraunces (semibold, 600) for screen titles, the hero number, section titles and large codes.
 - Text: DM Sans (400 to 700) for everything else.
-- Both are published under the SIL Open Font License, so they can be bundled with the app; include the licence files. If the team would rather not bundle fonts, Apple's New York (serif) and SF Pro are the closest system pair.
-- Sizes in the mockups, at the default text size: screen title 30, hero number 92 (84 for "Day 1"), hero subline 24, section title 20, body 15 to 17, labels and chips 13 to 15, tab labels 11. All text must scale with Dynamic Type (`Font.custom(_:size:relativeTo:)`).
+- Two costume variants change only the display face: the Coffin uses Cormorant Garamond Bold and the Shower Bebas Neue. The Elevator uses Fraunces.
+- Both are published under the SIL Open Font License, so they can be bundled with the app; include the licence files. They are bundled in `Packages/CycleTheme/Sources/CycleTheme/Fonts`, with each licence beside its font.
+- Sizes in the mockups, at the default text size: screen title 30, hero number 92 (84 for "Day 1"), hero subline 24, section title 20, body 15 to 17, labels and chips 13 to 15, tab labels 11. The build fixes one size per role: body 17, smaller body 15, labels 13, chips 14, large codes 34 (`Typography.style(_:)`). All text must scale with Dynamic Type (`Font.custom(_:size:relativeTo:)`).
 
 ##### Shape and spacing
 
-- Screen side padding 16 to 24 pt. Top padding leaves the system status bar clear; the mockups draw no status bar.
-- Corner radii: cards 24, small cards and fields 14 to 18, chips and option buttons fully rounded, primary buttons fully rounded (height 56 to 64).
+- Screen side padding 16 to 24 pt in the mockups; the build uses 20 (`ThemeShapes.standard`). Top padding leaves the system status bar clear; the mockups draw no status bar.
+- Corner radii: cards 24, small cards and fields 14 to 18, chips and option buttons fully rounded, primary buttons fully rounded (height 56 to 64). The build uses cards 24, small cards 16, fields 14 and a primary button height of 56, in every theme.
 - The hero is an organic blob: an `accent` shape over a slightly rotated `soft` shape. Approximate radii, as CSS percentages: front `58% 42% 52% 48% / 46% 54% 46% 54%`, back `46% 54% 41% 59% / 55% 43% 57% 45%` rotated −8°.
-- Every touch target is at least 44 × 44 pt.
+- Every touch target is at least 44 × 44 pt (`ThemeShapes.minimumTouchTarget`). Screens apply it themselves; no theme test checks it.
 - Icons are simple line icons. They must come from the SF Symbols allow-list (no hearts, flowers or figures).
 
 #### Screens
@@ -565,7 +600,7 @@ Each item names the artboard on the canvas, what the screen shows, how it behave
 
 - Hero blob with the three calendar marks and the app name. The name is "CycleTracker" for now (Diya, 26 November 2026); the real name comes later.
 - Heading "Track your cycle, your way." Body: "No account and no email. What you log stays on this phone unless you choose to share it."
-- Primary button "Get started". Text link "How we look after your data" opens the privacy summary (not designed yet).
+- Primary button "Get started". Text link "How we look after your data" opens the privacy summary (`PrivacySummaryView`) in a sheet. It had no mockup.
 
 ##### Your word (artboard "2 · Your word") — Req 1.8, 1.9, 7.2
 
@@ -622,7 +657,7 @@ The log button once today is logged (Req 2.1, 2.7, 11.1): it keeps the log butto
 
 ##### Daily entry (artboard "Daily entry (full scroll)") — Req 3.1, 3.2, 3.5 to 3.8, 8.7, 11.2
 
-- Back link "Today". Title is the date (for example "Wednesday 11 November"). Subtitle "Each answer saves as you tap. Tap again to clear it."
+- Back link "Today", or "Calendar" when opened from a Calendar day. Title is the date (for example "Wednesday 11 November"). Subtitle "Each answer saves as you tap. Tap again to clear it."
 - One card per tracker that is switched on, filled with its `soft` colour and marked with a `strong` dot. A selected option fills with `strong` and white text. After a tap, the card shows "Saved" (announced to VoiceOver).
 - The cards, in this order (Req 3.1), with their options. The first six were proposed for the team to confirm (open question 1); the trackers added later and the longer mood and discharge lists were decided by Diya on 25 November 2026. A tracker that takes any number of choices says "Pick any" under its title and stores a set in `tracker_value.value`. A choice marked "stands alone" clears the card's other choices when it is picked, and picking any other choice clears it (Req 3.9):
 
@@ -668,9 +703,9 @@ The log button once today is logged (Req 2.1, 2.7, 11.1): it keeps the log butto
 
 - Title "Circle". Intro: "Nothing is shared until you switch it on, one person and one category at a time."
 - Approval card, shown when someone redeems an invite: "{label} accepted your invite", "They chose the name {display name}. Check their screen shows the same code before you approve.", the check code in large type, and buttons "Approve" and "Decline" (Req 8.18). The check code is four digits; the mockup shows three. "Decline" ends the invite at once.
-- A card per person: a round avatar with their initial, the label, a status ("Active" or "Invited · waiting for them to accept"), and a chip for each category that is switched on, in that category's colour. Tapping a card opens person detail (not designed yet).
+- A card per person: a round avatar with their initial, the label, a status ("Active" or "Invited · waiting for them to accept"), and a chip for each category that is switched on, in that category's colour. Tapping a card opens person detail (`PersonDetailScreen`, built without a mockup from the Circle artboards' parts).
 - Primary button "Add a person".
-- Text button "Stop all sharing" with "Removes everyone at once. Nobody is told." It needs a confirmation (not designed yet).
+- Text button "Stop all sharing" with "Removes everyone at once. Nobody is told." It asks first, in a sheet built without a mockup that follows the delete everything confirmation.
 - A "Shared with me" section at the bottom, below "Stop all sharing", shown only while the phone has at least one connection as someone's Viewer (Req 8.13). It is not in the mockup. Under the heading "Shared with me", one row names who shares, for example "Alex and Jo share with you", and opens "Shared with me" (below). The names are the owners' names from the last copies received. Before a connection's first copy arrives, or when its owner gave no name, the row can't name them and says "Someone shares with you" (or "Alex and someone else share with you" with other names). The row reads what the phone has stored and fetches nothing. The section keeps what can only be read apart from the Circle's controls. It covers a tracker who accepted someone's invite and a Viewer who chose "Start tracking", whose connections show there once onboarding is done. In tracker mode Settings stays on Today.
 
 ##### Add a person (artboard "Add a person") — Req 8.2, 8.3, 8.5, 8.6
@@ -722,14 +757,14 @@ Contrast was calculated for every text and colour pair in sections 4.1 and 4.2:
 
 - All text pairs pass 4.5:1. The lowest are Lagoon `muted` on `soft` (4.8:1) and Lagoon `onAccent` on `accent` (4.9:1).
 - White on every tracker `strong` colour passes, lowest 4.9:1 (Mood).
-- **Fix before build:** the borders of unselected option buttons and text fields are about 1.8:1 against white (`edge` and `#E2B9A4`). WCAG 2.2 asks for 3:1 for the visual boundary of a control. Darken those borders to at least 3:1, for example by using the tracker's `strong` colour at reduced strength, or give unselected options a fill that differs by 3:1.
+- **Fixed in the build** (this was a "fix before build"): the borders of unselected option buttons and text fields were about 1.8:1 against white (`edge` and `#E2B9A4`), and WCAG 2.2 asks for 3:1 for the visual boundary of a control. Text fields, outline buttons and unselected options on theme surfaces now use the `fieldBorder` token, and each tracker family has an `optionBorder` (in the standard set, its `strong` colour mixed with white). Both reach at least 3:1, and the theme tests check them.
 - The mockups use real buttons, switches and labelled fields. In SwiftUI: option buttons get the selected trait, the share switches are toggles, the hero reads as one element, "Saved" and the undo toast are announced, and codes are read one character at a time.
 - Colour is never the only signal: calendar marks differ by shape, and every category chip carries its name.
 - A WCAG audit with assistive technology is still needed (see "Manual checks").
 
 #### Motion
 
-Not mocked yet. Proposed, within Req 11.4, 11.5 and 11.8:
+Not mocked. Built as proposed, within Req 11.4, 11.5 and 11.8 (`ThemeMotion.standard` in `Packages/CycleTheme/Sources/CycleTheme/Motion.swift`): logging 0.4 s, toast and sheet 0.25 s, small fades 0.2 s, taps instant, and a 0.4 s shake for a wrong passcode. Every duration is capped at 0.6 s, animations ease in and out with no springs, and Reduce Motion makes them instant. The design's proposal was:
 
 - Logging: the hero content cross-fades to the "Day 1" state while the blob scales from 0.96 to 1, about 400 ms in total.
 - Toast and bottom sheet slide in over about 250 ms.
@@ -738,21 +773,26 @@ Not mocked yet. Proposed, within Req 11.4, 11.5 and 11.8:
 
 #### Not designed yet
 
-Each of these still needs a design before or during the build:
+These had no mockup in the design round. Most are now built, following the Dusk system and the screens around them:
 
-- Insights, in both states: averages, and "N more cycles needed" (Req 6).
-- Settings: word, themes, trackers, reminders, app lock, pause predictions, export, privacy summary, delete everything (Req 3.2, 7.2, 9, 10).
-- Lock screen shield and the task-switcher snapshot (Req 9.4, 9.5).
-- Privacy summary screen (Req 9.9).
-- Delete everything: the confirmation and the offline "sharing has not ended yet" message (Req 9.7, 9.8, 9.10).
-- Person detail: switches, preview after the invite, and remove person (Req 8.8, 8.9, 8.16).
-- "Stop all sharing" confirmation (Req 8.15).
-- The Viewer's first run: open the link, enter the code, choose a display name, see the check code, wait for approval, and the "Couldn't connect yet" screen that lets the recipient enter the code again after a rejected bind. Both waiting screens have a "Remove this invite" button (Req 8.4, 8.12, 8.17).
-- Sex drive, sexual activity, symptoms, physical activity, digestion and stool, and pregnancy test cards, with their colours (Req 3.1, 3.5, 3.8, 3.9), and adding a medication item.
-- Dark appearance for all six themes (Req 11.6).
-- The Kiroween costume theme, with and without blood imagery (Req 7.9).
+| Item | As built |
+|---|---|
+| Insights, in both states: averages, and "N more cycles needed" (Req 6) | `InsightsView` |
+| Settings: word, themes, trackers, reminders, app lock, pause predictions, export, privacy summary, delete everything (Req 3.2, 7.2, 9, 10) | `SettingsScreen`, a sheet with its own pages. Viewer-only mode leaves out the tracker sections and export. |
+| Lock screen shield and the task-switcher snapshot (Req 9.4, 9.5) | `LockScreenView`, `LockShieldView` and `SceneShield` (see `docs/app-architecture.md`) |
+| Privacy summary screen (Req 9.9) | `PrivacySummaryView` |
+| Delete everything: the confirmation and the offline "sharing has not ended yet" message (Req 9.7, 9.8, 9.10) | `SettingsDeleteConfirmView` and `SettingsDeleteProgressScreen` |
+| Person detail: switches, preview after the invite, and remove person (Req 8.8, 8.9, 8.16) | `PersonDetailScreen` |
+| "Stop all sharing" confirmation (Req 8.15) | A sheet from `CircleScreen` |
+| The Viewer's first run, including "Couldn't connect yet" and "Remove this invite" on both waiting screens (Req 8.4, 8.12, 8.17) | `RecipientInviteScreen` |
+| Sex drive, sexual activity, symptoms, physical activity, digestion and stool, and pregnancy test cards, with their colours, and adding a medication item (Req 3.1, 3.5, 3.8, 3.9) | The daily entry cards in `DailyEntryCards.swift`: sex drive, sexual activity and medication from 16 November, the other four at step 25e |
+| The Kiroween costume theme (Req 7.9) | Designed in a later round in [`docs/costume-launch/`](../../../docs/costume-launch/README.md), and built as three variants plus Shuffle. Whether to offer it without blood imagery is still open. |
+
+Still not designed:
+
+- Dark appearance for all six themes (Req 11.6). The build ships provisional dark values, derived from the light tokens so that every contrast rule passes, with two known gaps (`accent` on the dark `card`, and the switch thumb on the dark `link`); see `Packages/CycleTheme/README.md`.
 - Error states from the "Error Handling" table.
-- Layout at the largest Dynamic Type sizes.
+- Layout at the largest Dynamic Type sizes. Each screen has its own layout at accessibility text sizes, and several render tests check them, but none has been designed.
 
 ### Sharing Service API
 
@@ -823,7 +863,8 @@ The link is `https://<api host>/i#<inviteId>.<token>`, with the token in base64u
 
 - `InviteLink` in `CycleStore` is the one place that makes and reads it. The owner's phone makes it from `SyncClient`'s `CreatedInvite`, with the invite id in lower case.
 - The recipient's phone reads it strictly: `https`, this build's API host with no port or user, exactly `/i` with no query, and a fragment of a UUID and a base64url token of at least 16 bytes, joined by one `.`. It ignores anything else.
-- The Associated Domains entitlement is `applinks:<api host>`, with `?mode=developer` in Debug builds only. `.onOpenURL` in `AppRootView` receives universal links and hands a valid link to the app composition.
+- The Associated Domains entitlement is `applinks:<api host>`, with `?mode=developer` in Debug builds only. `.onOpenURL` in `AppRootView` receives universal links and hands a valid link to the app composition, which holds it in memory only until a session can store it. A link for another build's host is ignored, so a Debug phone ignores production links and the reverse. There is no custom URL scheme.
+- The Sharing Service serves the universal-links file at `/.well-known/apple-app-site-association` (app id `5T9HH2XGH7.co.larkwin.cycletracker`, path `/i`), and a plain install page at `/i`. [`docs/app-architecture.md`](../../../docs/app-architecture.md), "Invite links", traces the host from the xcconfig files to the entitlement and lists the tests that also hard-code it.
 
 #### ETag and polling
 
@@ -845,8 +886,8 @@ Expiry is checked inside each write's condition. TTL only cleans up later. The r
   - puts the grant, on condition `attribute_not_exists`, and its first copy;
   - runs a `ConditionCheck` that the owner's account is `active` and at the expected `generation`.
 
-  The `bindMac` condition means a grant only ever goes to the bind the owner checked. When the transaction is cancelled, the service reads the invite. If it is `active`, the caller is its owner, and its `grantId` and `bindMac` match the request, the approve is an exact repeat and answers `204`. Otherwise the invite's own conditions win: when any of them fails, the answer is the generic invite error, even if the grant id is also taken, because an approve for a bind the owner didn't check can't succeed with any grant id. A cancelled transaction answers `duplicateId` only when the invite's conditions held and the grant id is taken.
-- `PUT` a copy: one transaction. It updates the grant on condition that the caller is the owner, the grant is not revoked, `seq < :seq` and the generation matches, then puts the copy. A `ConditionCheck` on the owner's account goes in the same transaction. When the transaction is cancelled, its reasons map to `403 notOwner`, `409 staleSeq` or `410 grantGone`.
+  The `bindMac` condition means a grant only ever goes to the bind the owner checked. When the transaction is cancelled, the service reads the invite. If it is `active`, the caller is its owner, and its `grantId` and `bindMac` match the request, the approve is an exact repeat and answers `204`. Otherwise the invite's own conditions win: when any of them fails, the answer is the generic invite error, even if the grant id is also taken, because an approve for a bind the owner didn't check can't succeed with any grant id. A cancelled transaction answers `duplicateId` only when the invite's conditions held and the grant id is taken. When the owner's account is not `active` at the expected generation, the answer is the generic invite error. A cancellation that none of the conditions explains answers `500 internal`.
+- `PUT` a copy: one transaction. It updates the grant on condition that the caller is the owner, the grant is not revoked, `seq < :seq` and the generation matches, then puts the copy. A `ConditionCheck` on the owner's account goes in the same transaction. The service reads the grant and the owner's account first. A grant that no longer exists is `grantGone` for any caller; otherwise it refuses in the order `notOwner`, `grantGone`, `staleSeq`. When the transaction is cancelled anyway, it reads them again to choose among those answers, and answers `500 internal` when nothing in the state explains the cancellation.
 - `GET` a copy: a strongly consistent `Query` on `GRANT#<id>`, which returns the grant and its copy together, plus a `GetItem` on the owner's account. Then `canRead` decides between the copy and the empty result.
 - Remove one person (`DELETE /grants/{id}`): one transaction sets `revoked` on the grant, on condition that the caller is its owner, with a `ConditionCheck` that the owner's account is `active`. Then the copy is deleted. When the transaction is cancelled (another caller, an unknown grant, or an owner whose account is `deleting`), nothing changes, and the call still answers `204`. A repeat from the owner sets `revoked` again and deletes the copy again, so a retry finishes a removal whose copy delete failed.
 - Stop all sharing (`DELETE /grants`): add one to the account's `generation`, on condition that the account is `active`, which kills every read at once. Then delete the copies of the grants found through `byOwner` that are now dead: revoked, made at an older generation, or whose grant item is gone. A grant's generation never changes after approve, so a grant approved just after the bump is live and keeps its copy. Deleting it would break that grant. Unprocessed deletes are retried with backoff. If some still remain, the call answers `500 internal`, and the phone's retry finishes them. While the account is `deleting`, or when there is no account, nothing changes, and the call still answers `204`. Reads have already stopped, and the account's purge deletes the grants anyway.
@@ -891,20 +932,22 @@ Once a build with sharing reaches testers, the service must keep accepting the r
 
 | Table | Columns |
 |---|---|
-| `day_entry` | `day` (PK), `bleed_flow` (null, spotting, light, medium, heavy; null means not a bleed day), `has_bleed` bool, `origin` (user, onboarding), `updated_at` |
-| `tracker_def` | `id`, `builtin_kind`, `name`, `icon`, `enabled`. One row per built-in tracker. The symptoms, digestion and stool, physical activity and pregnancy test rows come from a later migration (v9), on with symptoms only, so stores made before it get those trackers with their defaults |
+| `day_entry` | `day` (PK), `bleed_flow` (null, spotting, light, medium, heavy; null means no flow was given; a row exists only for a bleed day), `has_bleed` bool (1 on every row the store writes), `origin` (user, onboarding), `updated_at` |
+| `tracker_def` | `id`, `builtin_kind`, `enabled`. For a built-in tracker `id` equals `builtin_kind`; `name` and `icon` wait for custom trackers. One row per built-in tracker. The symptoms, digestion and stool, physical activity and pregnancy test rows come from a later migration (v9), on with symptoms only, so stores made before it get those trackers with their defaults |
 | `tracker_value` | `(tracker_id, day)` PK, `value`. A one-choice tracker stores the option's raw value. A several-choice tracker (mood, symptoms, physical activity, discharge, digestion and stool) stores a JSON array of raw values in option order, never empty. Discharge was one choice before; a stored bare value still reads as a one-item selection, so no migration rewrites it. For sexual activity the row is a yes, `{"tags":[...]}` with optional user-defined tags and, when any are picked, `"choices":[...]`, or a No, `{"happened":false,"tags":[]}`, which records that it didn't happen and has no choices (Req 3.5) |
-| `medication_item` / `medication_taken` | item name; `(item_id, day)` |
-| `note` | `id`, `day`, `text`, `shareable` bool (default false) |
+| `medication_item` / `medication_taken` | item `name` and `position`; `(item_id, day)` |
+| `note` | `id`, `day`, `text`, `shareable` bool (default false), `position` |
 | `pause_span` | `from_day`, `to_day` (null while open) |
-| `settings` | period word, name, pronouns, theme, `costume_last_pick` (the costume variant Shuffle picked at the last cold launch, as a theme id, so the next launch picks a different one; null until Shuffle first picks), reminder settings, typical length, `offer_state`, lock settings, `onboarding_completed_at`, `app_mode`, `stop_all_pending_since` (set before `DELETE /grants` is sent, cleared once it answers `204`; see "Repeated writes") |
-| `circle_member` | `id`, `label` (local only), `grant_id`, `grant_bind_mac` (the `bindMac` of the bind `grant_id` was made for; see "Repeated writes"), `categories` bitset, `status` (invited; bound, once a grant id is stored for an approve; active, once approve answered `204`) |
+| `settings` | period word, name, pronouns, theme, `costume_last_pick` (the costume variant Shuffle picked at the last cold launch, as a theme id, so the next launch picks a different one; null until Shuffle first picks), reminder settings, typical length, `offer_state`, `app_lock_enabled` and `biometrics_enabled` (always 0: nothing sets or uses them; the app lock's state lives only in the Keychain, and the export takes it from `AppLock`), `onboarding_completed_day`, `app_mode`, `later_hidden_from` and `later_hidden_to` (unused since step 25c), `stop_all_pending_since` (set before `DELETE /grants` is sent, cleared once it answers `204`; see "Repeated writes") |
+| `circle_member` | `id`, `label` (local only), `grant_id`, `grant_bind_mac` (the `bindMac` of the bind `grant_id` was made for; see "Repeated writes"), `categories` bitset, `position`, `status` (invited; bound, once a grant id is stored for an approve; active, once approve answered `204`) |
 | `invite_local` | One row per open invite, on the owner's phone and on the recipient's phone: `invite_id` (PK), `role` (owner, recipient), `member_id` (owner only: the Circle member the invite is for), `redeem_accepted` (recipient only: the redeem answered `204`, and no poll has dropped the code since). It holds no secrets and no expiry (see "Invite secrets" below). |
-| `viewer_connection` | `connection_id`, `grant_id`, `owner_display` (last known name and word, kept after the snapshot is cleared), `cache_blob` (encrypted), `last_synced_at`, `last_seq` |
-| `outbox` | `grant_id`, `reason`, `enqueued_at` |
-| `delete_intent` | single row, kept in a minimal file outside the main database |
+| `viewer_connection` | `connection_id`, `grant_id`, `owner_display` (last known name and word, kept after the snapshot is cleared), `cache_blob` (the sealed blob exactly as the service returned it), `last_synced_at`, `last_seq`, `position` |
+| `outbox` | `grant_id` (PK, so jobs coalesce), `reason`, `enqueued_at`, `revision` (bumped by each change folded into the job; a flush removes the job only if the revision it read is unchanged) |
+| `grant_upload` | `grant_id`, `last_seq` (the last snapshot `seq` used, written before each upload and never lowered; rows are never deleted), `uploaded_digest` (digest of the last projection the service accepted) |
+| `viewer_reminder` | `connection_id` (at most one row per connection, deleted with it), `is_on`, `days_before`, `hour`, `minute`, `custom_text` (see "Viewer reminders") |
+| `delete_intent` | Not a table: a JSON file, `Application Support/delete-intent.json`, holding `hasAccount` and `phase` (see `docs/security-model.md`) |
 
-Keychain items: `db_key`, identity key pairs, one grant key per grant (owner side) or per connection (viewer side), passcode hash, and one invite item per open invite.
+Keychain items, all under the service `CycleTracker.secrets` with `WhenUnlockedThisDeviceOnly`: `db_key`; the identity private keys `identity_signing_key` and `identity_agreement_key`; `grant_key.<grant id>`, one per grant (owner side) or per connection (viewer side); the app lock's `passcode_hash`, `passcode_attempts` and `biometrics_state`; and `invite.<invite id>`, one per open invite. `docs/security-model.md` lists when each is created and deleted.
 
 Invite secrets:
 
@@ -940,7 +983,7 @@ Not present on the service, by design: labels, category settings, names, pronoun
 
 ### Export schema
 
-`{ "version": 2, "days": [...], "trackers": [...], "trackerValues": [...], "medications": [...], "notes": [...], "pauses": [...], "settings": {...}, "circle": [{ "label", "categories" }] }`. The CSV export has one row per day with a column per tracker, with RFC 4180 quoting for commas, quotes and newlines in notes. Version 2 adds the symptoms, physical activity, digestion and stool, pregnancy test and sexual activity choice columns, writes discharge as a list, and orders trackers as the daily entry does. Every tracker is exported, the pregnancy test included: the file is the user's own. The app has no import, so it reads only the current version.
+`{ "version": 2, "days": [...], "trackers": [...], "trackerValues": [...], "medications": [...], "notes": [...], "pauses": [...], "settings": {...}, "circle": [{ "label", "categories" }] }`. The CSV export has 25 fixed columns, and its `record` column says what each row holds: one `version` row, one `day` row per day with a column per tracker, then `tracker`, `medication`, `pause`, `setting` and `circle` rows. It uses RFC 4180 quoting for commas, quotes and newlines. The full layout is documented on `ExportCodec.encodeCSV`. Version 2 adds the symptoms, physical activity, digestion and stool, pregnancy test and sexual activity choice columns, writes discharge as a list, and orders trackers as the daily entry does. Every tracker is exported, the pregnancy test included: the file is the user's own. The app has no import, so it reads only the current version.
 
 
 ## Correctness Properties
@@ -1111,7 +1154,7 @@ For any ledger and any operation that removes access or switches a category off,
 
 ### Property 28: Viewer cache follows the last sync
 
-For any sequence of sync-success, sync-empty and offline events, the cached snapshot is visible exactly when the last online sync returned a snapshot, and `lastSyncedAt` equals the time of the last successful sync, where a sync-empty event counts as successful. Offline events never change either value. The connection and the owner's last known name stay listed after a sync-empty event.
+For any sequence of sync-success, sync-empty and offline events, the cached snapshot is visible exactly when the last online sync returned a snapshot, and `lastSyncedAt` equals the time of the last successful sync, where a sync-empty event counts as successful. Offline events never change either value. The connection and the owner's last known name stay listed after a sync-empty event. A sync-success whose `seq` is lower than the last accepted one, or equal to it when that snapshot is no longer held, is a replay and changes nothing.
 
 **Validates: Requirements 8.9, 8.16, 12.3**
 
@@ -1157,7 +1200,7 @@ For any schedule of server failures, local failures, crashes and restarts, the s
 | Viewer sync returns empty for a known connection | Delete cache and grant key. Keep the connection listed under its last known name. Show the same empty card as "nothing shared". No explanation. |
 | Viewer offline | Show cached data marked with the last-synced time (Req 12.3). |
 | Snapshot fails to open (tamper, wrong key) | Discard it. Keep showing the previous cache. Retry on the next sync. Do not tell the Viewer anything that distinguishes this from "nothing shared". |
-| Snapshot `seq` older than last seen | Ignore it. This blocks replay by the service. |
+| Snapshot `seq` older than last seen | Ignore it. This blocks replay by the service. The same `seq` is accepted only while that snapshot is still held, so after an empty result only a higher `seq` is accepted. |
 | Invite expired, used or unknown | One generic "This invite can't be used" screen when a redeem gets the generic invite error. A waiting screen that gets it after an accepted redeem shows "Couldn't connect yet" instead, with a way to enter the code again and a "Remove this invite" button (see "Wrong invite code"). |
 | Wrong invite code | Recipient: the redeem is accepted, then the waiting screen gets the generic invite error and shows "Couldn't connect yet. Check the code with the person who invited you, then enter it again.", with a way to enter the code again and a "Remove this invite" button. The phone keeps the token and drops the code. "Remove this invite" deletes the invite's Keychain item and `invite_local` row on the phone, returns the recipient to where they started, and does not contact the service. On a phone with nothing else on it, such as a new install made only to accept this invite, it leads to the start screen a new install shows, and nothing else on the phone changes. Owner: asked to reject the bind. After three rejected binds the invite is dead, the owner is told to make a new one, and the recipient's next redeem gets "This invite can't be used". |
 | Invite redeemed on a device that reports the MAC invalid | Owner sees "Couldn't confirm this person" with a reject button. |
@@ -1171,7 +1214,7 @@ For any schedule of server failures, local failures, crashes and restarts, the s
 | Passcode attempts fail repeatedly | Escalating delay. Biometric fallback remains. There is no recovery path, and the privacy summary says so. |
 | Biometrics change or are unavailable | Fall back to the passcode. |
 | Time zone or clock change | Days are civil dates. A device date earlier than the latest logged bleed makes new bleeds on dates after it still valid, and `derive` takes the date as input, so it stays deterministic. |
-| Import or export file errors | Export writes to a temporary file and shows a system share sheet. Failure shows a plain error and leaves the data untouched. |
+| Export file errors | Export writes to a temporary file and shows a system share sheet. Failure shows a plain error and leaves the data untouched. The first version has no import. |
 
 ## Testing Strategy
 
@@ -1185,7 +1228,7 @@ Property-based testing applies to `CycleCore` and `ShareCrypto`, which are pure 
 - Each test carries a comment tag in this form: `// Feature: we-want-to-build-an, Property N: <property text>`.
 - Generators: day sets with gaps, long runs, ten-year spans and empty sets; pause spans that overlap, touch and miss cycles; arbitrary Unicode strings for words, names, labels and notes, including words like "the" and "cycle"; ledger operation sequences; event sequences with failures for the invite, viewer cache and delete state machines.
 - Reference models: Properties 12, 24, 26, 28 and 33 compare the implementation to an obviously correct, simple model.
-- The state machines in Properties 24, 26, 28 and 33 run as pure reducers, so the tests need no network. The service implements the same transitions with conditional writes. Integration tests replay the same transition tables against it, so the client reducers and the service are checked against one source.
+- The state machines in Properties 24, 26, 28 and 33 run as pure reducers, so the tests need no network. For Properties 24, 26 and 33 the service implements the same transitions with conditional writes, and its tests replay the same transition tables (`fixtures/transitions/`) against it, so the client reducers and the service are checked against one source. Property 28 (the Viewer cache) is client-only and has no shared fixture.
 
 ### Unit and example tests
 
@@ -1257,7 +1300,7 @@ Diya and Ian settled the Sharing Service contract after a review of the sharing 
 | Request signing | Ed25519 over method, path, time and body hash, with a 5-minute window, `clockSkew` for a clock that is off, and no sessions. | Sharing Service API, "Request signing"; Sharing and encryption |
 | Ids and expiry | The owner's phone makes random UUIDs, the service refuses duplicates, and the service sets the 7-day expiry from its own clock. | Sharing Service API, "Bodies, ids and expiry" |
 | Invite link | `https://<api host>/i#<inviteId>.<token>`, so the token stays in the part no server receives. | Sharing Service API, "Invite link" |
-| ETag and polling | The ETag is the copy's `seq` in quotes. "Shared with me" polls every 15 seconds, the owner's invite screen every 2 seconds, the Circle and the recipient's waiting screen every 5 seconds, and open invites once at app open. | Sharing Service API, "ETag and polling" |
+| ETag and polling | The ETag is the copy's `seq` in quotes. "Shared with me" polls every 15 seconds, the owner's invite screen every 2 seconds (changed from 5 on 26 November 2026), the Circle and the recipient's waiting screen every 5 seconds, and open invites once at app open. | Sharing Service API, "ETag and polling" |
 | Errors | `{"error": "<code>"}` from a fixed list, with one generic invite error that is identical for every unusable invite. | Sharing Service API, "Errors" |
 | Deleting an account | It deletes everything tied to the account, including grants made to it and invites it redeemed that were never approved. | Delete everything; Sharing Service API, "The writes that carry the rules" |
 | Push, sessions and device tokens removed | All removed from the first version. Every request is signed instead, and Viewers poll. | Architecture, Sharing and encryption, Revocation and offline Viewers, Data Models, Error Handling, Testing Strategy |

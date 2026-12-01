@@ -27,7 +27,7 @@ Greys only, with no pure black or white anywhere and no colour accent. The blood
 |---|---|---|
 | paper | `#E9E7E3` | App ground |
 | ink | `#1E1D1C` | Text, streak edges, the iris edge |
-| sec | `#5C5A57` | Dates, supporting text |
+| sec | `#5C5A57` | Dates, supporting text. Built as `#4A4845` instead (see below). |
 | surface | `#D6D3CE` | Chips, the settings button, the "Fill in today" row |
 | hero | `#2F2E2D` | The hero blob, the log button, the plughole |
 | herotext / herosoft | `#F2F0EC` / `#C9C6C0` | Hero text, and its softer lines |
@@ -58,9 +58,39 @@ Contrast checks:
 | Tab labels | 6.2:1 |
 | Bleed dot on its chip | 7.7:1 |
 
+**Built differently: secondary text.** `sec` `#5C5A57` is only 3.8:1 on `soft` `#C4C1BB`, below the 4.5:1 that secondary text on `soft` needs. The build uses the shadow grey `#4A4845` as `muted`: 7.4:1 on paper, 6.1:1 on surface and 5.1:1 on `soft`. `metal` stays `#5C5A57`.
+
+**Tokens chosen in the build.** These are the token names the build uses. The tab label and pill colours appear in the table above under their mockup names; the build chose the rest, and the contrast tests check them (`Tokens/CostumePalettes.swift` in CycleTheme):
+
+| Token | Hex | Why |
+|---|---|---|
+| `line` | `#D5D3CF` | Paper mixed towards ink |
+| `edge` | `#B0AEAB` | Paper mixed towards ink |
+| `fieldBorder` | `#737270` | 3.9:1 on paper and 3.2:1 on surface |
+| `link` | `#2F2E2D` | The hero grey, as `link` equals `accent` in the neutral light palettes |
+| `navMuted` | `#A8A5A0` | tablabel |
+| `navSelected` / `onNavSelected` | `#E9E7E3` / `#1E1D1C` | The active pill, paper with ink |
+
+As built, the theme is pinned to light appearance (`Theme.appearance`), and every token has the same value in light and dark.
+
 Type: Bebas Neue for the title and hero number, and DM Sans for everything else. Shapes, spacing and the hero blob are Dusk's.
 
-**Decision needed.** The app keeps bleed, tracker and category colours fixed across every theme (`FixedColors.swift`). As things stand, Calendar and Insights would still show colour in this otherwise grey variant. Either the slasher gets an approved exception with grey equivalents, or it accepts those colours. The marks already differ by shape, so greys wouldn't lose meaning.
+**Decided: grey fixed colours.** The README asked whether the slasher gets grey equivalents of the fixed bleed, tracker and category colours, or keeps the standard colours. It gets greys (`FixedColorSet.slasher` in CycleTheme's `Tokens/CostumeFixedColors.swift`). There are ten warm greys, one per family, chosen to pass every pair in `FixedColors.swift`. The marks already differ by shape, so the greys lose no meaning.
+
+| Family | `soft` | `strong` | `optionBorder` |
+|---|---|---|---|
+| Flow (and bleed days) | `#DEDBD6` | `#3B3937` | `#74726F` |
+| Pain | `#D9D6D1` | `#55524E` | `#75726D` |
+| Mood | `#E0DDD8` | `#625F5A` | `#75726D` |
+| Energy | `#D4D1CB` | `#4A4844` | `#72706B` |
+| Sleep | `#DBD8D3` | `#2F2E2D` | `#74726F` |
+| Discharge | `#D1CEC8` | `#5C5A56` | `#706E69` |
+| Sex drive, sexual activity | `#DDDAD5` | `#44423F` | `#73716D` |
+| Medication and hormones | `#D6D3CD` | `#514F4B` | `#74716D` |
+| Notes | `#E2DFDB` | `#67645F` | `#75726D` |
+| Cycle phase and prediction | `#CFCCC6` | `#1E1D1C` | `#6F6D6A` |
+
+`bleed` is the blood `#3B3937`, `logButtonDot` is herosoft `#C9C6C0`, and `onStrong` is herotext `#F2F0EC`, so no pure black or white appears.
 
 ## 2. Beat sheet
 
@@ -136,6 +166,6 @@ These come on top of the shared checks in `../README.md`.
 - [ ] Frames 6, 11, 17, 19, 34, 46, 50 and 61 match `frames.png` and `reference.html` by eye.
 - [ ] Today is usable from frame 47.
 - [ ] The cut to Today is never visible: it happens under the closed iris at frame 46.
-- [ ] No colour appears anywhere in the start-up animation or on Today, other than the fixed colours, if they are kept (section 1).
+- [ ] No colour appears anywhere in the start-up animation or on Today. The fixed colours are greys too (section 1). `CostumeAcceptanceTests.testTheShowerHasNoColour` checks this.
 - [ ] No ring or spatter covers text, icons or touch targets on the settled Today at the largest Dynamic Type size.
 - [ ] Unit tests check the timeline lookups against `timeline.json` at frames 0, 8, 14, 20, 34, 46, 48 and 61.

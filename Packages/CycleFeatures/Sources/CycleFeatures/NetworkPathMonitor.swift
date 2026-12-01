@@ -1,8 +1,9 @@
 import Foundation
 import Network
 
-// Network path changes for sharing (task 6.8; design.md, "SyncClient and
-// Outbox": the outbox "flushes when `NWPathMonitor` reports a connection").
+// Network path changes for sharing (task 6.8; design.md, "LogStore and view
+// models", the `SyncClient` and `Outbox` bullet: the outbox flushes "when
+// `NWPathMonitor` reports a connection").
 //
 // The upload coordinator and the "Shared with me" view model read this
 // protocol, so their tests drive path changes by hand with a fake.

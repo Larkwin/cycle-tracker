@@ -1,9 +1,11 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
-// CycleTheme is the app's visual system (design.md, "UI"): the six neutral
-// themes, the fixed tracker, category and bleed colours, type, the SF Symbols
-// allow-list and the motion rules.
+// CycleTheme is the app's visual system (design.md, "UI"; README.md here):
+// the six neutral themes and the three Kiroween costume variants, the fixed
+// tracker, category and bleed colours, type, the SF Symbols allow-list, the
+// motion rules, and the costume start-up animations with their timelines and
+// sounds.
 //
 // It is a package rather than part of the app target so that the token and
 // contrast tests run with `swift test` on the Mac, without a simulator, as

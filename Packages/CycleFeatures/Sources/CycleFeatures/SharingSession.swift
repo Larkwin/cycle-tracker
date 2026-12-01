@@ -3,8 +3,9 @@ import CycleStore
 import Foundation
 import Observation
 
-// Sharing in the running app (task 10.1, sharing parts; design.md, "SyncClient
-// and Outbox", "Invite flow" and "Viewer-only mode"). It follows the recipe in
+// Sharing in the running app (task 10.1, sharing parts; design.md, "LogStore
+// and view models" (the `SyncClient` and `Outbox` bullet), "Invite flow" and
+// "Viewer-only mode"; docs/sharing-lifecycle.md). It follows the recipe in
 // the header of BackgroundShareSync.swift:
 //
 // - One `ViewerStore` and one `SyncClient` per open database, in either mode.

@@ -10,8 +10,8 @@ import SwiftUI
 /// on screen and the app is active (`isWatching`), which is when an approval
 /// card can be acted on.
 ///
-/// "Stop all sharing" asks first, in a sheet (not designed yet; it follows the
-/// delete everything confirmation).
+/// "Stop all sharing" asks first, in a sheet. It had no mockup, so it follows
+/// the delete everything confirmation.
 struct CircleScreen: View {
     let model: CircleViewModel
     /// The Circle tab is selected and the app is active.

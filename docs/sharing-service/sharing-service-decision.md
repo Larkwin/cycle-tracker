@@ -1,8 +1,10 @@
 # Sharing Service language
 
+> **Historical record.** This doc records the options considered in November 2026. What was built is in [`design.md`](../../.kiro/specs/we-want-to-build-an/design.md) and [`sharing-service-aws-build-plan.md`](sharing-service-aws-build-plan.md).
+
 **Status:** proposed on 13 November 2026 (task 1.3). Waiting for Ian to confirm.
 
-The state-machine fixtures in [`fixtures/transitions/`](../fixtures/transitions/README.md) are plain JSON and work with any language. Changing this decision later costs only the service code, not the fixtures or the client tests.
+The state-machine fixtures in [`fixtures/transitions/`](../../fixtures/transitions/README.md) are plain JSON and work with any language. Changing this decision later costs only the service code, not the fixtures or the client tests.
 
 ## Recommendation
 

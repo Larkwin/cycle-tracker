@@ -6,9 +6,10 @@ import SwiftUI
 // and not "camera.macro", which draws a tulip. Circle avatars show the person's
 // initial, not a figure.
 //
-// To add an icon, add a case here; the theme tests check every name exists and
-// that none is from the excluded groups. Use `Image(symbol:)` or
-// `Label(_:symbol:)` rather than `Image(systemName:)`.
+// To add an icon, add a case here; the theme tests check every name exists
+// (ResourceTests, and ThemeIntegrationTests on iOS). No test checks the
+// exclusions above, so check a new name against them by hand. Use
+// `Image(symbol:)` or `Label(_:symbol:)` rather than `Image(systemName:)`.
 
 /// Every SF Symbol the app may show. The raw value is the symbol name.
 public enum AppSymbol: String, CaseIterable, Hashable, Sendable {
