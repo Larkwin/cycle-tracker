@@ -279,6 +279,16 @@ Five reviews read every file in the four packages, the app target and the Sharin
 - [ ] **A latent path in `AppComposition`.** If `confirm` fails during onboarding, the code rebuilds the tracker tabs. That can't happen today, because onboarding has no delete. Worth a guard if onboarding ever gains one. **Due:** none, note only.
 - [x] **Docs that described plans as still to come.** The costume-launch docs, design.md's "Not designed yet", "Navigation map", "Motion", "Theme tokens" and on-device data model, and the sharing-service option papers now say what was built. Code comments that pointed at stale designs are corrected; those edits change comments only, no code.
 
+## CI and repo settings
+
+- [x] **Nothing ran the tests automatically.** **Done (Kiro, 30 November):** `.github/workflows/ci.yml` (PR #7) runs the four package `swift test` runs and the app tests on Xcode 27.2, the fixture lint, and the Sharing Service's typecheck and tests, on every pull request and every push to `main`. A run takes about 10 macOS minutes. While the repo is private, the Team plan's $18 monthly allowance covers about 29 runs, and later runs cost about $0.62 each. Once the repo is public, standard runners are free. At Ian's request, `main` is protected:
+  - The three jobs are required checks, tied to the GitHub Actions app so nothing else can report them.
+  - No review is required, and a branch needn't be up to date with `main` before it merges.
+  - Admins can bypass the rule.
+  - Force pushes to `main` and deleting it are blocked.
+- [ ] **Admins can bypass `main`'s protection.** Left on so a fix can go straight to `main` near the deadline without waiting for CI. **Decide** whether to turn on "Do not allow bypassing" in the branch settings once the hackathon build is in. **Due:** step 29.
+- [ ] **The GitHub repo was renamed.** It's now `Larkwin/cycle-tracker`. A clone made before the rename still points at `Larkwin/project-destroy`, which redirects for now. `git remote set-url origin https://github.com/Larkwin/cycle-tracker.git` updates a clone. **Due:** none, note only.
+
 ## Manual checks not done yet
 
 - [ ] **In the simulator, by hand:** the lock screen with a passcode and with Face ID; the task-switcher shield; the reminder permission prompt and a reminder arriving; the export share sheet; "Start again" after "Delete everything".

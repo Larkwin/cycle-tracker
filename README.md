@@ -70,6 +70,8 @@ Needs Xcode 27.2 or later. The app targets iOS 17. If `xcode-select -p` points a
 
 On every pull request and every push to `main`, GitHub Actions runs the four package `swift test` runs and the app tests on Xcode 27.2, the fixture lint, and the Sharing Service's typecheck and tests against DynamoDB Local in Docker ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). The packages' simulator runs stay manual. CI needs no secrets and never deploys. When the app tests fail, the run keeps the `.xcresult` bundle as an artifact for seven days.
 
+`main` is protected. A pull request merges only after its three CI jobs, "Swift packages and app", "Sharing Service" and "Transition fixtures", have passed. A direct push to `main` is rejected unless its commit has already passed them, so changes go in through pull requests. No review is needed, and a branch doesn't have to be up to date with `main` before it merges. Repo admins can bypass the rule in an emergency. Force pushes to `main` and deleting it are blocked.
+
 ## Test phones: two simulators with sample data
 
 Manual testing uses two simulated iPhones on one Mac:
