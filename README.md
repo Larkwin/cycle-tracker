@@ -8,6 +8,17 @@ Three things set it apart from the large existing apps:
 - **No assumptions about who you are.** The app never assumes gender, body, partner or relationship shape.
 - **You decide who sees what.** Nothing is shared by default. The user picks the people and the categories, and can take access back at any time.
 
+## Try it
+
+For Kiroween judges, and anyone else with an iPhone on iOS 17 or later:
+
+- **Install:** join the TestFlight beta at https://testflight.apple.com/join/rYQy9Fj6. There's no account and no login. The build is 0.1.0 (2), made from commit `e7d7ea6`.
+- **Start with the costumes.** After the first-run screens, open Settings, then Theme, then Costume. Pick Elevator, Coffin or Shower and tap "Play start-up": each costume has its own hand-drawn start-up and restyles the whole app. Pick Shuffle and every cold start plays a different one.
+- **Give it some history.** A new install has no data, so Today waits for your first log. In Calendar, tap a past day and switch on "Bleed on this day". Four starts about four weeks apart, the last about six weeks ago, put "Later than usual" on Today and fill in Insights.
+- **The Circle needs two iPhones.** On the first, Circle, then Add a person: send the link and tell them the code another way. On the second, tap the link, type the code, then approve on the first. Just after installing, wait a minute before tapping an invite link, or it opens in Safari.
+- **Known issue:** the invite code field doesn't show its hyphen as you type. Type the 8 characters; the code still works.
+- **No iPhone?** https://cycle.lark.win shows every feature, and the demo video is https://youtu.be/DlD2dmnx__0.
+
 ## Where things are
 
 - **Requirements:** [`.kiro/specs/we-want-to-build-an/requirements.md`](.kiro/specs/we-want-to-build-an/requirements.md)
@@ -193,7 +204,7 @@ Some things work differently in this pass:
 - Submission closes **4 December 2026, 2:00pm PT**. No extensions.
 - The app must be built with Kiro. The rules say insufficient use of Kiro leads to disqualification.
 - The `.kiro` directory must stay at the root of the repo and must not be added to `.gitignore`.
-- Before submission this repo must be **public** and carry an open-source licence that GitHub shows in the About section. The licence is AGPL-3.0 (see [Licence](#licence)); the repo is private for now.
+- Before submission this repo must be **public** and carry an open-source licence that GitHub shows in the About section. The licence is AGPL-3.0 (see [Licence](#licence)), and the repo is public.
 - Category: Costume Contest.
 
 Rules: https://kiroween.devpost.com/rules
